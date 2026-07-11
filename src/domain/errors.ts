@@ -47,3 +47,27 @@ export class ImportFileError extends AppError {
     super("IMPORT_FILE_ERROR", message, options);
   }
 }
+
+export class ParserChangedError extends AppError {
+  constructor(message: string, options?: ErrorOptions) {
+    super("PARSER_CHANGED", message, options);
+  }
+}
+
+export class AuthenticationError extends AppError {
+  constructor(message: string, options?: ErrorOptions) {
+    super("AUTHENTICATION_FAILED", message, options);
+  }
+}
+
+export class MissingCredentialsError extends AppError {
+  constructor() {
+    super("MISSING_CREDENTIALS", "尚未配置教务系统账号密码");
+  }
+}
+
+export class RemoteRequestError extends AppError {
+  constructor(message: string, options?: ErrorOptions) {
+    super("REMOTE_REQUEST_FAILED", message, options);
+  }
+}

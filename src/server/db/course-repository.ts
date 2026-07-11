@@ -73,7 +73,8 @@ export class CourseRepository {
     });
   }
 
-  upsertMany(courses: readonly Course[]): void {
+  upsertMany(courses: readonly Course[]): { readonly inserted: number; readonly updated: number } {
+    const exists = this.database.prepare("SELECT 1 AS found FROM courses WHERE dedupe_key = ?");
     const statement = this.database.prepare(`
       INSERT INTO courses (
         id, external_id, dedupe_key, course_code, name, term_code, term_name,
@@ -105,8 +106,12 @@ export class CourseRepository {
     `);
 
     this.database.exec("BEGIN IMMEDIATE");
+    let inserted = 0;
+    let updated = 0;
     try {
       for (const course of courses) {
+        if (exists.get(courseDedupeKey(course)) === undefined) inserted += 1;
+        else updated += 1;
         statement.run(
           course.id,
           course.externalId,
@@ -129,6 +134,7 @@ export class CourseRepository {
       this.database.exec("ROLLBACK");
       throw error;
     }
+    return { inserted, updated };
   }
 
   setInclusion(id: string, inclusionStatus: InclusionStatus): void {
