@@ -90,10 +90,14 @@ export class CourseRepository {
         category = COALESCE(excluded.category, courses.category),
         inclusion_status = CASE
           WHEN courses.inclusion_source = 'manual' THEN courses.inclusion_status
+          WHEN excluded.inclusion_status = 'pending' AND courses.inclusion_status != 'pending'
+            THEN courses.inclusion_status
           ELSE excluded.inclusion_status
         END,
         inclusion_source = CASE
           WHEN courses.inclusion_source = 'manual' THEN courses.inclusion_source
+          WHEN excluded.inclusion_status = 'pending' AND courses.inclusion_status != 'pending'
+            THEN courses.inclusion_source
           ELSE excluded.inclusion_source
         END,
         source = excluded.source,

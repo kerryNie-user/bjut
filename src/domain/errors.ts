@@ -31,3 +31,19 @@ export class CredentialStoreError extends AppError {
     super("CREDENTIAL_STORE_ERROR", message, options);
   }
 }
+
+export class ImportRowError extends AppError {
+  constructor(
+    readonly rowNumber: number,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super("IMPORT_ROW_ERROR", `第 ${rowNumber} 行：${message}`, options);
+  }
+}
+
+export class ImportFileError extends AppError {
+  constructor(message: string, options?: ErrorOptions) {
+    super("IMPORT_FILE_ERROR", message, options);
+  }
+}

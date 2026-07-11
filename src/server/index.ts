@@ -3,9 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
 import Fastify from "fastify";
+import multipart from "@fastify/multipart";
 
 import { registerErrorHandler } from "./api/error-handler.js";
 import { registerGradeRoutes } from "./api/grades.js";
+import { registerImportRoute } from "./api/import.js";
 import { registerSettingsRoutes } from "./api/settings.js";
 import type { CredentialStore } from "./credentials/keychain.js";
 import { KeychainCredentialStore } from "./credentials/keychain.js";
@@ -31,6 +33,7 @@ export function buildServer(options: BuildServerOptions = {}) {
   seedNumbersData(courses, ranks);
 
   const app = Fastify({ logger: options.logger ?? true });
+  void app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
   registerErrorHandler(app);
   app.get("/api/health", async () => ({ status: "ok" as const }));
   const csrfToken = randomBytes(32).toString("hex");
@@ -40,6 +43,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     csrfToken,
   });
   registerSettingsRoutes(app, { settings, credentials, csrfToken });
+  registerImportRoute(app, courses, csrfToken);
   app.addHook("onClose", async () => database.close());
   return app;
 }

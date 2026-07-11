@@ -57,4 +57,18 @@ describe("CourseRepository", () => {
       inclusionSource: "manual",
     });
   });
+
+  it("does not replace a confirmed Numbers decision with a pending import", () => {
+    const repository = new CourseRepository(createDatabase(":memory:"));
+    repository.upsertMany([course({ inclusionStatus: "excluded", inclusionSource: "numbers_import" })]);
+
+    repository.upsertMany([
+      course({ inclusionStatus: "pending", inclusionSource: "rule", source: "excel" }),
+    ]);
+
+    expect(repository.list()[0]).toMatchObject({
+      inclusionStatus: "excluded",
+      inclusionSource: "numbers_import",
+    });
+  });
 });

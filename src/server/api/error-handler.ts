@@ -7,6 +7,8 @@ const statusByCode: Readonly<Record<string, number>> = {
   INVALID_CSRF: 403,
   INVALID_REQUEST: 400,
   INVALID_COURSE: 400,
+  IMPORT_FILE_ERROR: 400,
+  IMPORT_ROW_ERROR: 400,
   DATA_INTEGRITY: 409,
 };
 
