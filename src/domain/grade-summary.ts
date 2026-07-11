@@ -8,6 +8,13 @@ export interface GradeSummary {
   readonly pendingCount: number;
 }
 
+export interface SemesterSummary extends GradeSummary {
+  readonly termCode: string;
+  readonly termName: string;
+  readonly completedCourseCount: number;
+  readonly totalCourseCount: number;
+}
+
 export function calculateGradeSummary(courses: readonly Course[]): GradeSummary {
   let includedCredits = 0;
   let weightedPoints = 0;
@@ -33,4 +40,26 @@ export function calculateGradeSummary(courses: readonly Course[]): GradeSummary 
     weightedPoints,
     pendingCount,
   };
+}
+
+export function calculateSemesterSummaries(courses: readonly Course[]): SemesterSummary[] {
+  const grouped = new Map<string, Course[]>();
+  for (const course of courses) {
+    const group = grouped.get(course.termCode);
+    if (group === undefined) {
+      grouped.set(course.termCode, [course]);
+    } else {
+      group.push(course);
+    }
+  }
+
+  return [...grouped.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([termCode, termCourses]) => ({
+      termCode,
+      termName: termCourses[0]?.termName ?? termCode,
+      completedCourseCount: termCourses.filter((course) => course.scoreNumeric !== null).length,
+      totalCourseCount: termCourses.length,
+      ...calculateGradeSummary(termCourses),
+    }));
 }
