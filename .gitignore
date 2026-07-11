@@ -4,6 +4,7 @@ work/
 outputs/
 node_modules/
 dist/
+dist-server/
 coverage/
 *.log
 *.sqlite

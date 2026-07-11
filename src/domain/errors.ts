@@ -13,3 +13,9 @@ export class InvalidCourseError extends AppError {
     super("INVALID_COURSE", `课程 ${courseId} 无效：${reason}`);
   }
 }
+
+export class DataIntegrityError extends AppError {
+  constructor(message: string, options?: ErrorOptions) {
+    super("DATA_INTEGRITY", message, options);
+  }
+}
