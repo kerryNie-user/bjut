@@ -28,6 +28,8 @@ pnpm build
 pnpm install-agent
 ```
 
+安装脚本会把构建产物和运行依赖复制到 `~/Library/Application Support/GradeArchive/app`，避免 macOS 后台进程读取 Documents 目录时受隐私权限限制。
+
 卸载：
 
 ```bash
