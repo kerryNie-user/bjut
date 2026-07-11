@@ -1,0 +1,13 @@
+.DS_Store
+.superpowers/
+work/
+outputs/
+node_modules/
+dist/
+coverage/
+*.log
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+
