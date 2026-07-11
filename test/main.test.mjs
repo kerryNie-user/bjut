@@ -30,6 +30,10 @@ function harness({ probe, credentials = null, loginResult = { success: true } } 
       load: async () => savedState,
     },
     retryLoginImpl: async (operation) => operation(),
+    agentManager: {
+      installAgent: async () => { calls.push({ adapter: "agent-install" }); },
+      uninstallAgent: async () => { calls.push({ adapter: "agent-uninstall" }); },
+    },
   };
   return { options, messages, calls, credentials: () => savedCredentials, state: () => savedState };
 }
@@ -39,6 +43,13 @@ test("does nothing when Internet access already exists", async () => {
   assert.equal(await main(["login"], h.options), 0);
   assert.equal(h.calls.length, 0);
   assert.match(h.messages.join(" "), /已经联网/);
+});
+
+test("routes LaunchAgent install and uninstall commands", async () => {
+  const h = harness();
+  assert.equal(await main(["install-agent"], h.options), 0);
+  assert.equal(await main(["uninstall-agent"], h.options), 0);
+  assert.deepEqual(h.calls.map((call) => call.adapter), ["agent-install", "agent-uninstall"]);
 });
 
 test("interactive first login stores credentials and routes to dorm adapter", async () => {

@@ -1,4 +1,5 @@
 import * as campus from "./campus.mjs";
+import * as agent from "./agent.mjs";
 import { HELP, parseArgs } from "./cli.mjs";
 import { CredentialStore, promptCredentials } from "./credentials.mjs";
 import { probeNetwork } from "./discovery.mjs";
@@ -21,6 +22,7 @@ export async function main(
     dormAdapter = dorm,
     stateStore = new StateStore(),
     retryLoginImpl = retryLogin,
+    agentManager = agent,
   } = {},
 ) {
   const args = parseArgs(argv);
@@ -33,6 +35,18 @@ export async function main(
     const credentials = await promptCredentialsImpl();
     await credentialStore.set(credentials);
     io.log("凭据已安全保存到 macOS 钥匙串。");
+    return 0;
+  }
+
+  if (args.command === "install-agent") {
+    await agentManager.installAgent();
+    io.log("后台自动登录已安装，每 60 秒检查一次网络状态。");
+    return 0;
+  }
+
+  if (args.command === "uninstall-agent") {
+    await agentManager.uninstallAgent();
+    io.log("后台自动登录已卸载，钥匙串凭据已保留。");
     return 0;
   }
 
