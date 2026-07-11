@@ -83,4 +83,8 @@ export class SyncRepository {
   latest(): SyncRun | null {
     return this.list()[0] ?? null;
   }
+
+  latestSuccessful(): SyncRun | null {
+    return this.list().find((run) => run.status === "succeeded") ?? null;
+  }
 }

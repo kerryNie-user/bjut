@@ -13,6 +13,7 @@ const statusByCode: Readonly<Record<string, number>> = {
   AUTHENTICATION_FAILED: 401,
   PARSER_CHANGED: 502,
   REMOTE_REQUEST_FAILED: 502,
+  INVALID_SETTINGS: 400,
   DATA_INTEGRITY: 409,
 };
 

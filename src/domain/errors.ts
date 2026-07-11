@@ -71,3 +71,9 @@ export class RemoteRequestError extends AppError {
     super("REMOTE_REQUEST_FAILED", message, options);
   }
 }
+
+export class SettingsError extends AppError {
+  constructor(message: string) {
+    super("INVALID_SETTINGS", message);
+  }
+}
