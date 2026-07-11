@@ -19,3 +19,9 @@ export class DataIntegrityError extends AppError {
     super("DATA_INTEGRITY", message, options);
   }
 }
+
+export class RequestRejectedError extends AppError {
+  constructor(code: "FORBIDDEN_ORIGIN" | "INVALID_CSRF" | "INVALID_REQUEST", message: string) {
+    super(code, message);
+  }
+}

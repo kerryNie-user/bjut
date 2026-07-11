@@ -1,0 +1,29 @@
+import type { FastifyInstance } from "fastify";
+
+import { AppError } from "../../domain/errors.js";
+
+const statusByCode: Readonly<Record<string, number>> = {
+  FORBIDDEN_ORIGIN: 403,
+  INVALID_CSRF: 403,
+  INVALID_REQUEST: 400,
+  INVALID_COURSE: 400,
+  DATA_INTEGRITY: 409,
+};
+
+export function registerErrorHandler(app: FastifyInstance): void {
+  app.setErrorHandler((error, request, reply) => {
+    request.log.error({ err: error }, "request failed");
+    if (error instanceof AppError) {
+      void reply.status(statusByCode[error.code] ?? 500).send({
+        code: error.code,
+        message: error.message,
+      });
+      return;
+    }
+
+    void reply.status(500).send({
+      code: "INTERNAL_ERROR",
+      message: error instanceof Error ? error.message : `抛出了非 Error 值：${String(error)}`,
+    });
+  });
+}
