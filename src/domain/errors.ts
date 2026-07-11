@@ -25,3 +25,9 @@ export class RequestRejectedError extends AppError {
     super(code, message);
   }
 }
+
+export class CredentialStoreError extends AppError {
+  constructor(message: string, options?: ErrorOptions) {
+    super("CREDENTIAL_STORE_ERROR", message, options);
+  }
+}

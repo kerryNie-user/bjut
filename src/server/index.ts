@@ -6,31 +6,40 @@ import Fastify from "fastify";
 
 import { registerErrorHandler } from "./api/error-handler.js";
 import { registerGradeRoutes } from "./api/grades.js";
+import { registerSettingsRoutes } from "./api/settings.js";
+import type { CredentialStore } from "./credentials/keychain.js";
+import { KeychainCredentialStore } from "./credentials/keychain.js";
 import { CourseRepository } from "./db/course-repository.js";
 import { createDatabase } from "./db/database.js";
 import { RankRepository } from "./db/rank-repository.js";
+import { SettingsRepository } from "./db/settings-repository.js";
 import { seedNumbersData } from "./import/seed-database.js";
 
 interface BuildServerOptions {
   readonly database?: DatabaseSync;
   readonly databasePath?: string;
   readonly logger?: boolean;
+  readonly credentialStore?: CredentialStore;
 }
 
 export function buildServer(options: BuildServerOptions = {}) {
   const database = options.database ?? createDatabase(options.databasePath);
   const courses = new CourseRepository(database);
   const ranks = new RankRepository(database);
+  const settings = new SettingsRepository(database);
+  const credentials = options.credentialStore ?? new KeychainCredentialStore();
   seedNumbersData(courses, ranks);
 
   const app = Fastify({ logger: options.logger ?? true });
   registerErrorHandler(app);
   app.get("/api/health", async () => ({ status: "ok" as const }));
+  const csrfToken = randomBytes(32).toString("hex");
   registerGradeRoutes(app, {
     courses,
     ranks,
-    csrfToken: randomBytes(32).toString("hex"),
+    csrfToken,
   });
+  registerSettingsRoutes(app, { settings, credentials, csrfToken });
   app.addHook("onClose", async () => database.close());
   return app;
 }

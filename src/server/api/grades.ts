@@ -1,10 +1,11 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { calculateGradeSummary, calculateSemesterSummaries } from "../../domain/grade-summary.js";
 import { RequestRejectedError } from "../../domain/errors.js";
 import type { CourseRepository } from "../db/course-repository.js";
 import type { RankRepository } from "../db/rank-repository.js";
+import { assertLocalMutation } from "./mutation-guard.js";
 
 interface GradeRouteServices {
   readonly courses: CourseRepository;
@@ -12,26 +13,9 @@ interface GradeRouteServices {
   readonly csrfToken: string;
 }
 
-const allowedOrigins = new Set([
-  "http://127.0.0.1:4318",
-  "http://localhost:4318",
-  "http://127.0.0.1:4319",
-  "http://localhost:4319",
-]);
-
 const inclusionBodySchema = z.object({
   inclusionStatus: z.enum(["included", "excluded", "pending"]),
 });
-
-function assertLocalMutation(request: FastifyRequest, csrfToken: string): void {
-  const origin = request.headers.origin;
-  if (origin === undefined || !allowedOrigins.has(origin)) {
-    throw new RequestRejectedError("FORBIDDEN_ORIGIN", `不允许的请求来源：${origin ?? "缺失"}`);
-  }
-  if (request.headers["x-csrf-token"] !== csrfToken) {
-    throw new RequestRejectedError("INVALID_CSRF", "CSRF 令牌无效");
-  }
-}
 
 function escapeCsv(value: string | number | null): string {
   if (value === null) return "";
