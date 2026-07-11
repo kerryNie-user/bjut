@@ -18,7 +18,7 @@ export function createLaunchAgentPlist(nodePath, projectRoot) {
   <key>Label</key><string>${label}</string>
   <key>ProgramArguments</key><array>
     <string>${xml(nodePath)}</string>
-    <string>${xml(join(projectRoot, "dist-server", "index.js"))}</string>
+    <string>${xml(join(projectRoot, "dist-server", "server", "index.js"))}</string>
   </array>
   <key>WorkingDirectory</key><string>${xml(projectRoot)}</string>
   <key>EnvironmentVariables</key><dict><key>GRADE_ARCHIVE_SERVE_STATIC</key><string>1</string></dict>
