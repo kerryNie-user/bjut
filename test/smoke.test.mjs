@@ -20,10 +20,11 @@ test("ships working help, Finder launchers, and native validation", async () => 
   const help = await run(process.execPath, ["bin/bjut-network.mjs", "--help"]);
   assert.equal(help.code, 0);
   assert.match(help.stdout, /install-agent/);
-  for (const path of ["bjut-network.command", "bjut-network-setup.command", "bin/keychain-helper"]) {
+  for (const path of ["bjut-network.command", "bjut-network-setup.command", "bjut-network-web.command", "bin/keychain-helper"]) {
     await access(path);
   }
   assert.match(await readFile("bjut-network-setup.command", "utf8"), /bjut-network\.mjs setup/);
+  assert.match(await readFile("bjut-network-web.command", "utf8"), /bjut-network\.mjs web/);
   const helper = await run(
     "bin/keychain-helper",
     ["validate"],

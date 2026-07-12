@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="bjut-token" content="__BJUT_TOKEN__">
+  <title>北工大网络登录</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #f3f5f7;
+      --surface: #fff;
+      --ink: #172033;
+      --muted: #667085;
+      --line: #d9dee7;
+      --line-strong: #b8c0ce;
+      --brand: #b51f2e;
+      --brand-hover: #971927;
+      --brand-soft: #fbecee;
+      --success: #147a4b;
+      --success-soft: #eaf7f0;
+      --warning: #946200;
+      --warning-soft: #fff6df;
+      --danger: #b42318;
+      --danger-soft: #fff0ee;
+      --focus: #2f6fed;
+      --shadow: 0 12px 34px rgba(23, 32, 51, 0.09);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 32px 20px;
+      background: var(--page);
+      color: var(--ink);
+    }
+
+    .shell { width: min(100%, 520px); }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      margin: 0 0 18px;
+    }
+
+    .brand-mark {
+      width: 44px;
+      height: 44px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
+      background: var(--brand);
+      color: #fff;
+      box-shadow: 0 6px 18px rgba(181, 31, 46, 0.2);
+    }
+
+    .brand-mark svg { width: 25px; height: 25px; }
+
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      line-height: 1.25;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.4;
+      letter-spacing: 0;
+    }
+
+    .tool {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .tool-body { padding: 24px; }
+
+    .network {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 76px;
+      padding: 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fafbfc;
+    }
+
+    .network-icon {
+      width: 40px;
+      height: 40px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      border-radius: 7px;
+      background: var(--brand-soft);
+      color: var(--brand);
+    }
+
+    .network-icon svg { width: 21px; height: 21px; }
+    .network-copy { min-width: 0; flex: 1; }
+
+    .network-label {
+      margin: 0 0 3px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.3;
+    }
+
+    .network-value {
+      margin: 0;
+      color: var(--ink);
+      font-size: 15px;
+      line-height: 1.35;
+      font-weight: 650;
+    }
+
+    .icon-button {
+      width: 36px;
+      height: 36px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .icon-button:hover { background: #eef1f5; color: var(--ink); }
+    .icon-button:focus-visible { outline: 3px solid rgba(47, 111, 237, 0.2); }
+    .icon-button svg { width: 18px; height: 18px; }
+
+    .section-title {
+      margin: 0 0 18px;
+      font-size: 16px;
+      line-height: 1.35;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+
+    .field { margin-bottom: 17px; }
+
+    .field label {
+      display: block;
+      margin-bottom: 7px;
+      color: #344054;
+      font-size: 13px;
+      line-height: 1.3;
+      font-weight: 600;
+    }
+
+    .input-wrap { position: relative; }
+
+    input {
+      width: 100%;
+      height: 44px;
+      padding: 0 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      outline: none;
+      background: #fff;
+      color: var(--ink);
+      font: inherit;
+      font-size: 15px;
+      letter-spacing: 0;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    input[type="password"], input[type="text"].password { padding-right: 46px; }
+    input:hover { border-color: #98a2b3; }
+    input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(47, 111, 237, 0.14); }
+
+    .password-toggle { position: absolute; top: 4px; right: 4px; }
+
+    .action {
+      width: 100%;
+      height: 46px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 1px solid var(--brand);
+      border-radius: 6px;
+      background: var(--brand);
+      color: #fff;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: 0;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+    }
+
+    .action:hover:not(:disabled) { background: var(--brand-hover); border-color: var(--brand-hover); }
+    .action:active:not(:disabled) { transform: translateY(1px); }
+    .action:focus-visible { outline: 3px solid rgba(47, 111, 237, 0.22); outline-offset: 2px; }
+    .action:disabled, .icon-button:disabled { cursor: wait; opacity: 0.58; }
+    .action svg { width: 18px; height: 18px; flex: 0 0 auto; }
+
+    .privacy {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 16px 1px 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .privacy svg { width: 16px; height: 16px; flex: 0 0 auto; }
+
+    .ready-copy {
+      margin: 0 0 20px;
+      color: #475467;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .status {
+      min-height: 58px;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 13px 24px;
+      border-top: 1px solid var(--line);
+      background: #fafbfc;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      flex: 0 0 auto;
+      border-radius: 50%;
+      background: #98a2b3;
+    }
+
+    .status[data-state="working"] { color: var(--warning); background: var(--warning-soft); }
+    .status[data-state="working"] .status-dot { background: var(--warning); }
+    .status[data-state="success"] { color: var(--success); background: var(--success-soft); }
+    .status[data-state="success"] .status-dot { background: var(--success); }
+    .status[data-state="error"] { color: var(--danger); background: var(--danger-soft); }
+    .status[data-state="error"] .status-dot { background: var(--danger); }
+
+    @media (max-width: 520px) {
+      body { align-items: start; padding: 24px 14px; }
+      .tool-body { padding: 20px 17px; }
+      .status { padding: 13px 17px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+          <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+          <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+          <path d="M12 20h.01"></path>
+        </svg>
+      </div>
+      <div>
+        <h1>北工大网络登录</h1>
+        <p class="subtitle">Campus Network Access</p>
+      </div>
+    </header>
+
+    <section class="tool" aria-label="网络登录">
+      <div class="network">
+        <div class="network-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+            <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+            <path d="M12 20h.01"></path>
+          </svg>
+        </div>
+        <div class="network-copy">
+          <p class="network-label">当前环境</p>
+          <p class="network-value" id="network-value">正在检测</p>
+        </div>
+        <button class="icon-button" id="edit-credentials" type="button" aria-label="修改登录凭据" title="修改登录凭据" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"></path>
+          </svg>
+        </button>
+        <button class="icon-button" id="refresh-status" type="button" aria-label="重新检测网络" title="重新检测网络">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5"></path>
+            <path d="M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="tool-body">
+        <form id="credential-form" autocomplete="off" hidden>
+          <h2 class="section-title">保存登录凭据</h2>
+          <div class="field">
+            <label for="username">账号</label>
+            <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          </div>
+          <div class="field">
+            <label for="password">密码</label>
+            <div class="input-wrap">
+              <input id="password" name="password" type="password" autocomplete="current-password" required>
+              <button class="icon-button password-toggle" id="toggle-password" type="button" aria-label="显示密码" title="显示密码">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.06 12.35a1 1 0 0 1 0-.7C3.7 7.6 7.64 5 12 5c4.36 0 8.3 2.6 9.94 6.65a1 1 0 0 1 0 .7C20.3 16.4 16.36 19 12 19c-4.36 0-8.3-2.6-9.94-6.65Z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <button class="action" id="save-credentials" type="submit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"></path>
+              <path d="M17 21v-8H7v8"></path>
+              <path d="M7 3v5h8"></path>
+            </svg>
+            保存到 macOS 钥匙串
+          </button>
+          <p class="privacy">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="18" height="11" x="3" y="11" rx="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            密码由 macOS 钥匙串保存，不写入网页或配置文件
+          </p>
+        </form>
+
+        <div id="ready-panel" hidden>
+          <h2 class="section-title">网络认证</h2>
+          <p class="ready-copy">凭据已配置。程序会自动识别校园网或宿舍网并完成认证。</p>
+          <button class="action" id="login-network" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+              <path d="m10 17 5-5-5-5"></path>
+              <path d="M15 12H3"></path>
+            </svg>
+            一键登录网络
+          </button>
+          <p class="privacy">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 13c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V5l8-3 8 3Z"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+            登录请求由本机后端直接发送，不经过浏览器代理
+          </p>
+        </div>
+      </div>
+
+      <div class="status" id="status" data-state="working" role="status" aria-live="polite" aria-atomic="true">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="status-text">正在读取网络状态</span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const $ = (selector) => document.querySelector(selector);
+      const token = $('meta[name="bjut-token"]').content;
+      const elements = {
+        credentialForm: $("#credential-form"),
+        readyPanel: $("#ready-panel"),
+        username: $("#username"),
+        password: $("#password"),
+        save: $("#save-credentials"),
+        edit: $("#edit-credentials"),
+        login: $("#login-network"),
+        refresh: $("#refresh-status"),
+        toggle: $("#toggle-password"),
+        network: $("#network-value"),
+        status: $("#status"),
+        statusText: $("#status-text")
+      };
+
+      let busy = false;
+
+      async function apiRequest(path, options = {}) {
+        const response = await fetch(path, {
+          ...options,
+          headers: {
+            "content-type": "application/json",
+            "x-bjut-token": token,
+            ...(options.headers || {})
+          }
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "操作失败，请稍后重试。");
+        return payload;
+      }
+
+      function setStatus(state, message) {
+        elements.status.dataset.state = state;
+        elements.statusText.textContent = message;
+      }
+
+      function setBusy(value, message) {
+        busy = value;
+        for (const control of [elements.username, elements.password, elements.save, elements.login, elements.refresh, elements.toggle, elements.edit]) {
+          if (control) control.disabled = value;
+        }
+        if (value) setStatus("working", message);
+      }
+
+      function environmentName(value) {
+        return value === "dorm" ? "宿舍网" : value === "campus" ? "校园网" : "未识别网络";
+      }
+
+      function showConfigured(configured) {
+        elements.credentialForm.hidden = configured;
+        elements.readyPanel.hidden = !configured;
+        elements.edit.hidden = !configured;
+      }
+
+      async function loadStatus() {
+        if (busy) return;
+        setBusy(true, "正在检测网络状态");
+        try {
+          const result = await apiRequest("/api/status");
+          elements.network.textContent = environmentName(result.environment);
+          showConfigured(result.configured);
+          const message = result.state === "online"
+            ? "当前已经联网"
+            : result.state === "captive"
+              ? "当前网络需要认证"
+              : "尚未发现北工大认证门户";
+          setStatus(result.state === "online" ? "success" : "idle", message);
+        } catch (error) {
+          setStatus("error", error.message);
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function saveCredentials(event) {
+        event.preventDefault();
+        if (busy) return;
+        const username = elements.username.value.trim();
+        const password = elements.password.value;
+        if (!username || !password) {
+          setStatus("error", "请输入账号和密码");
+          (!username ? elements.username : elements.password).focus();
+          return;
+        }
+        setBusy(true, "正在保存到 macOS 钥匙串");
+        try {
+          await apiRequest("/api/credentials", {
+            method: "POST",
+            body: JSON.stringify({ username, password })
+          });
+          elements.password.value = "";
+          elements.username.value = "";
+          showConfigured(true);
+          setStatus("success", "凭据已安全保存，可以一键登录");
+        } catch (error) {
+          elements.password.value = "";
+          setStatus("error", error.message);
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function loginNetwork() {
+        if (busy) return;
+        setBusy(true, "正在识别网络并登录");
+        try {
+          const result = await apiRequest("/api/login", { method: "POST", body: "{}" });
+          elements.network.textContent = environmentName(result.environment);
+          setStatus(result.success ? "success" : "error", result.message);
+          if (result.code === "setup_required") showConfigured(false);
+        } catch (error) {
+          setStatus("error", error.message);
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      function editCredentials() {
+        showConfigured(false);
+        elements.username.focus();
+        setStatus("idle", "输入新凭据后将覆盖钥匙串中的旧凭据");
+      }
+
+      function togglePassword() {
+        const showing = elements.password.type === "text";
+        elements.password.type = showing ? "password" : "text";
+        elements.password.classList.toggle("password", !showing);
+        const label = showing ? "显示密码" : "隐藏密码";
+        elements.toggle.setAttribute("aria-label", label);
+        elements.toggle.title = label;
+      }
+
+      elements.credentialForm.addEventListener("submit", saveCredentials);
+      elements.login.addEventListener("click", loginNetwork);
+      elements.refresh.addEventListener("click", loadStatus);
+      elements.toggle.addEventListener("click", togglePassword);
+      if (elements.edit) elements.edit.addEventListener("click", editCredentials);
+      loadStatus();
+    })();
+  </script>
+</body>
+</html>

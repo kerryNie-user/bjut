@@ -7,11 +7,13 @@
   "files": [
     "bin/",
     "src/",
+    "web/",
     "native/",
     "README.md",
     "LICENSE",
     "bjut-network.command",
-    "bjut-network-setup.command"
+    "bjut-network-setup.command",
+    "bjut-network-web.command"
   ],
   "scripts": { "test": "node --test" },
   "engines": { "node": ">=22" },

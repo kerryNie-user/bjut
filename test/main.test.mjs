@@ -34,6 +34,10 @@ function harness({ probe, credentials = null, loginResult = { success: true } } 
       installAgent: async () => { calls.push({ adapter: "agent-install" }); },
       uninstallAgent: async () => { calls.push({ adapter: "agent-uninstall" }); },
     },
+    webServerStarter: async () => {
+      calls.push({ adapter: "web" });
+      return { url: "http://127.0.0.1:17321" };
+    },
   };
   return { options, messages, calls, credentials: () => savedCredentials, state: () => savedState };
 }
@@ -50,6 +54,13 @@ test("routes LaunchAgent install and uninstall commands", async () => {
   assert.equal(await main(["install-agent"], h.options), 0);
   assert.equal(await main(["uninstall-agent"], h.options), 0);
   assert.deepEqual(h.calls.map((call) => call.adapter), ["agent-install", "agent-uninstall"]);
+});
+
+test("starts the local web interface", async () => {
+  const h = harness();
+  assert.equal(await main(["web"], h.options), 0);
+  assert.equal(h.calls[0].adapter, "web");
+  assert.match(h.messages.join(" "), /127\.0\.0\.1:17321/);
 });
 
 test("interactive first login stores credentials and routes to dorm adapter", async () => {

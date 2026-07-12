@@ -6,6 +6,7 @@ import { probeNetwork } from "./discovery.mjs";
 import * as dorm from "./dorm.mjs";
 import { retryLogin } from "./retry.mjs";
 import { StateStore } from "./state.mjs";
+import { startWebServer } from "./web-server.mjs";
 
 function environmentName(environment) {
   return environment === "dorm" ? "宿舍网" : environment === "campus" ? "校园网" : "未知网络";
@@ -23,6 +24,7 @@ export async function main(
     stateStore = new StateStore(),
     retryLoginImpl = retryLogin,
     agentManager = agent,
+    webServerStarter = startWebServer,
   } = {},
 ) {
   const args = parseArgs(argv);
@@ -35,6 +37,13 @@ export async function main(
     const credentials = await promptCredentialsImpl();
     await credentialStore.set(credentials);
     io.log("凭据已安全保存到 macOS 钥匙串。");
+    return 0;
+  }
+
+  if (args.command === "web") {
+    const app = await webServerStarter();
+    io.log(`本地登录页面已启动：${app.url}`);
+    io.log("关闭此终端窗口即可停止本地后端。");
     return 0;
   }
 

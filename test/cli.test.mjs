@@ -9,5 +9,6 @@ test("parses supported commands and noninteractive login", () => {
     nonInteractive: true,
   });
   assert.deepEqual(parseArgs(["status"]), { command: "status", nonInteractive: false });
+  assert.deepEqual(parseArgs(["web"]), { command: "web", nonInteractive: false });
   assert.throws(() => parseArgs(["status", "--non-interactive"]), /参数/);
 });

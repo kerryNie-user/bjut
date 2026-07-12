@@ -6,6 +6,7 @@ const COMMANDS = new Set([
   "test",
   "install-agent",
   "uninstall-agent",
+  "web",
 ]);
 
 export const HELP = `BJUT Network
@@ -18,6 +19,7 @@ export const HELP = `BJUT Network
   bjut-network test
   bjut-network install-agent
   bjut-network uninstall-agent
+  bjut-network web
 `;
 
 export function parseArgs(argv) {

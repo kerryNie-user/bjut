@@ -1,11 +1,29 @@
 # BJUT Network
 
-BJUT Network 是一个面向 macOS 的北工大校园网与宿舍网自动登录工具。它不打开浏览器，会先检查是否已经联网，再动态识别门户并选择对应协议。
+BJUT Network 是一个面向 macOS 的北工大校园网与宿舍网自动登录工具。它提供本地网页和命令行两种入口，会先检查是否已经联网，再动态识别门户并选择对应协议。
 
 支持的环境：
 
 - 校园旧 Dr.COM：`wlgn.bjut.edu.cn/drcom/`
 - 宿舍 Dr.COM ePortal：动态发现 `a79.htm`、网关、客户端 IP、端口、账号后缀和登录方式
+
+## 网页一键登录
+
+双击：
+
+```text
+bjut-network-web.command
+```
+
+程序会启动一个仅监听 `127.0.0.1` 的本地后端并自动打开操作页。首次使用时在页面输入一次账号和密码并保存到 macOS 钥匙串；以后只需双击启动器并点击“一键登录网络”。2.4 GHz 和 5 GHz 宿舍 Wi-Fi 使用同一套凭据。
+
+本地页面具有以下安全边界：
+
+- 浏览器不会直接访问学校私网接口，所有认证由本机后端完成。
+- 后端只监听回环地址，不接受局域网连接。
+- 每次启动使用随机请求令牌，并拒绝跨站来源。
+- 后端不把钥匙串中的账号或密码返回给网页。
+- 关闭启动器的终端窗口即停止本地后端，不会安装常驻服务。
 
 ## 安全设计
 
@@ -117,6 +135,7 @@ bjut-network logout
 bjut-network test
 bjut-network install-agent
 bjut-network uninstall-agent
+bjut-network web
 ```
 
 ## 故障排查
