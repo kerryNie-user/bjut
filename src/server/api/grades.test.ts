@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { Course } from "../../domain/course.js";
+import { CourseRepository } from "../db/course-repository.js";
 import { createDatabase } from "../db/database.js";
 import { buildServer } from "../index.js";
 
@@ -52,24 +54,62 @@ describe("grade APIs", () => {
     await app.close();
   });
 
-  it("records a local manual inclusion override", async () => {
-    const app = buildServer({ databasePath: ":memory:", logger: false });
+  it("rejects fixed categories and records unknown category decisions", async () => {
+    const database = createDatabase(":memory:");
+    const repository = new CourseRepository(database);
+    const fixed: Course = {
+      id: "fixed",
+      externalId: "fixed",
+      courseCode: "CS101",
+      name: "高级语言程序设计",
+      termCode: "2024-2025-1",
+      termName: "2024-2025-1",
+      scoreNumeric: 100,
+      scoreText: "100",
+      credits: 3.5,
+      category: "学科基础必修课",
+      inclusionStatus: "included",
+      inclusionSource: "rule",
+      source: "jwgl",
+    };
+    const unknown: Course = {
+      ...fixed,
+      id: "unknown",
+      externalId: "unknown",
+      courseCode: "NEW101",
+      name: "新课程",
+      category: "新课程类别",
+      inclusionStatus: "pending",
+    };
+    repository.upsertMany([fixed, unknown]);
+    const app = buildServer({ database, logger: false });
     const session = await app.inject({ method: "GET", url: "/api/session" });
     const { csrfToken } = session.json<{ csrfToken: string }>();
 
-    const response = await app.inject({
+    const headers = { origin: "http://127.0.0.1:4318", "x-csrf-token": csrfToken };
+    const fixedResponse = await app.inject({
       method: "PATCH",
-      url: "/api/courses/numbers%3A2024-2025-1%3A01/inclusion",
-      headers: { origin: "http://127.0.0.1:4318", "x-csrf-token": csrfToken },
+      url: "/api/courses/fixed/inclusion",
+      headers,
       payload: { inclusionStatus: "excluded" },
     });
+    expect(fixedResponse.statusCode).toBe(400);
+    expect(fixedResponse.json()).toMatchObject({
+      code: "INVALID_COURSE",
+      message: expect.stringMatching(/课程类别固定/),
+    });
 
-    expect(response.statusCode).toBe(204);
-    const courses = await app.inject({ method: "GET", url: "/api/courses" });
-    expect(
-      courses.json<Array<{ id: string; inclusionStatus: string; inclusionSource: string }>>()
-        .find((course) => course.id === "numbers:2024-2025-1:01"),
-    ).toMatchObject({ inclusionStatus: "excluded", inclusionSource: "manual" });
+    const unknownResponse = await app.inject({
+      method: "PATCH",
+      url: "/api/courses/unknown/inclusion",
+      headers,
+      payload: { inclusionStatus: "excluded" },
+    });
+    expect(unknownResponse.statusCode).toBe(204);
+    expect(repository.list().find((course) => course.id === "unknown")).toMatchObject({
+      inclusionStatus: "excluded",
+      inclusionSource: "manual",
+    });
     await app.close();
   });
 });
