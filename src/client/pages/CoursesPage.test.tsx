@@ -15,8 +15,18 @@ const course = {
   credits: 3.5,
   category: "学科基础必修课",
   inclusionStatus: "included",
-  inclusionSource: "numbers_import",
+  inclusionSource: "rule",
   source: "jwgl",
+};
+
+const unknownCourse = {
+  ...course,
+  id: "jwgl:unknown",
+  externalId: "2024-2025-1:unknown",
+  courseCode: "NEW101",
+  name: "新课程",
+  category: "新课程类别",
+  inclusionStatus: "pending",
 };
 
 function json(data: unknown, status = 200): Response {
@@ -78,5 +88,29 @@ describe("CoursesPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("无法访问教务系统");
     expect(screen.getByText("高级语言程序设计")).toBeInTheDocument();
+  });
+
+  it("only allows unknown categories to change inclusion", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/courses") return json([course, unknownCourse]);
+      if (path === "/api/session") return json({ csrfToken: "c".repeat(64) });
+      if (path === "/api/courses/jwgl%3Aunknown/inclusion") return new Response(null, { status: 204 });
+      throw new Error(`未处理请求：${path}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<CoursesPage />);
+
+    expect(await screen.findByText("高级语言程序设计")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "高级语言程序设计计入状态" })).not.toBeInTheDocument();
+    expect(screen.getByText("计入", { selector: ".status-text" })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox", { name: "新课程计入状态" }), {
+      target: { value: "excluded" },
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/courses/jwgl%3Aunknown/inclusion",
+      expect.objectContaining({ method: "PATCH" }),
+    ));
   });
 });
