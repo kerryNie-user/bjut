@@ -1,17 +1,15 @@
-import { BookOpen, Database, LayoutDashboard, RefreshCw, Settings } from "lucide-react";
+import { BookOpen, Database, LayoutDashboard, Settings } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 const navigation = [
   { to: "/", label: "总览", icon: LayoutDashboard },
   { to: "/courses", label: "课程历史", icon: BookOpen },
-  { to: "/sync", label: "同步记录", icon: RefreshCw },
   { to: "/settings", label: "设置", icon: Settings },
 ] as const;
 
 const titles: Readonly<Record<string, string>> = {
   "/": "成绩总览",
   "/courses": "课程历史",
-  "/sync": "同步记录",
   "/settings": "设置",
 };
 

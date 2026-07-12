@@ -65,7 +65,6 @@ export type CourseDto = z.infer<typeof courseSchema>;
 export type DashboardDto = z.infer<typeof dashboardSchema>;
 export type InclusionStatus = z.infer<typeof inclusionSchema>;
 export type SettingsDto = z.infer<typeof settingsSchema>;
-export type SyncRunDto = z.infer<typeof syncRunSchema>;
 
 export class ApiError extends Error {
   constructor(readonly code: string, message: string, options?: ErrorOptions) {
@@ -125,7 +124,6 @@ async function mutate(path: string, init: RequestInit): Promise<void> {
 export const getDashboard = () => request("/api/dashboard", dashboardSchema);
 export const getCourses = () => request("/api/courses", z.array(courseSchema));
 export const getSettings = () => request("/api/settings", settingsSchema);
-export const getSyncRuns = () => request("/api/sync-runs", z.array(syncRunSchema));
 
 export async function setCourseInclusion(id: string, inclusionStatus: InclusionStatus): Promise<void> {
   await mutate(`/api/courses/${encodeURIComponent(id)}/inclusion`, {
@@ -165,7 +163,7 @@ export async function uploadGrades(file: File): Promise<number> {
   return parsed.data.importedCount;
 }
 
-export async function startSync(): Promise<SyncRunDto> {
+export async function startSync(): Promise<z.infer<typeof syncRunSchema>> {
   const response = await mutationResponse("/api/sync", { method: "POST" });
   const payload = await responsePayload(response);
   const parsed = syncRunSchema.safeParse(payload);
