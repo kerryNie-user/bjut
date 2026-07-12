@@ -31,7 +31,10 @@ export function createLaunchAgentPlist(nodePath, projectRoot) {
     <string>${xml(join(projectRoot, "dist-server", "server", "index.js"))}</string>
   </array>
   <key>WorkingDirectory</key><string>${xml(projectRoot)}</string>
-  <key>EnvironmentVariables</key><dict><key>GRADE_ARCHIVE_SERVE_STATIC</key><string>1</string></dict>
+  <key>EnvironmentVariables</key><dict>
+    <key>GRADE_ARCHIVE_SERVE_STATIC</key><string>1</string>
+    <key>NODE_EXTRA_CA_CERTS</key><string>${xml(join(projectRoot, "certificates", "globalsign-rsa-ov-ssl-ca-2018.pem"))}</string>
+  </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>${xml(join(support, "server.log"))}</string>
@@ -60,7 +63,7 @@ export function stageRuntime(projectRoot, runtimeRoot) {
   const temporaryRoot = `${runtimeRoot}.next`;
   rmSync(temporaryRoot, { recursive: true, force: true });
   mkdirSync(temporaryRoot, { recursive: true });
-  for (const name of ["dist", "dist-server", "node_modules"]) {
+  for (const name of ["certificates", "dist", "dist-server", "node_modules"]) {
     cpSync(join(projectRoot, name), join(temporaryRoot, name), { recursive: true });
   }
   rewriteDependencyLinks(

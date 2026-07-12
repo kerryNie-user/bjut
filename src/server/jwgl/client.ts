@@ -33,31 +33,55 @@ class CookieSession {
   private readonly cookies = new Map<string, string>();
 
   async request(url: string, init: RequestInit = {}): Promise<Response> {
-    const headers = new Headers(init.headers);
-    headers.set("user-agent", "Mozilla/5.0 GradeArchive/0.1");
-    headers.set("accept", "text/html,application/json;q=0.9,*/*;q=0.8");
-    if (this.cookies.size > 0) {
-      headers.set("cookie", [...this.cookies.entries()].map(([name, value]) => `${name}=${value}`).join("; "));
-    }
-    let response: Response;
-    try {
-      response = await fetch(url, { ...init, headers, redirect: "follow" });
-    } catch (error) {
-      throw new RemoteRequestError(`无法访问教务系统：${error instanceof Error ? error.message : String(error)}`, {
-        cause: error,
-      });
-    }
-    for (const cookie of response.headers.getSetCookie()) {
-      const [pair] = cookie.split(";", 1);
-      const separator = pair?.indexOf("=") ?? -1;
-      if (pair !== undefined && separator > 0) {
-        this.cookies.set(pair.slice(0, separator), pair.slice(separator + 1));
+    const baseHeaders = new Headers(init.headers);
+    baseHeaders.set("user-agent", "Mozilla/5.0 GradeArchive/0.1");
+    baseHeaders.set("accept", "text/html,application/json;q=0.9,*/*;q=0.8");
+    let target = url;
+    let method = init.method?.toUpperCase() ?? "GET";
+    let body = init.body;
+
+    for (let redirects = 0; ; redirects += 1) {
+      const headers = new Headers(baseHeaders);
+      if (this.cookies.size > 0) {
+        headers.set("cookie", [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; "));
       }
+      if (body === undefined) headers.delete("content-type");
+
+      let response: Response;
+      try {
+        const requestInit: RequestInit = { ...init, method, headers, redirect: "manual" };
+        if (body === undefined) delete requestInit.body;
+        else requestInit.body = body;
+        response = await fetch(target, requestInit);
+      } catch (error) {
+        throw new RemoteRequestError(`无法访问教务系统：${error instanceof Error ? error.message : String(error)}`, {
+          cause: error,
+        });
+      }
+      for (const cookie of response.headers.getSetCookie()) {
+        const [pair] = cookie.split(";", 1);
+        const separator = pair?.indexOf("=") ?? -1;
+        if (pair !== undefined && separator > 0) {
+          this.cookies.set(pair.slice(0, separator), pair.slice(separator + 1));
+        }
+      }
+
+      const location = response.headers.get("location");
+      if (location !== null && [301, 302, 303, 307, 308].includes(response.status)) {
+        if (redirects >= 9) throw new RemoteRequestError("教务系统重定向次数过多");
+        const next = new URL(location, target);
+        if (next.origin !== new URL(target).origin) throw new RemoteRequestError("教务系统返回了跨域重定向");
+        if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === "POST")) {
+          method = "GET";
+          body = undefined;
+        }
+        target = next.href;
+        continue;
+      }
+
+      if (!response.ok) throw new RemoteRequestError(`教务系统返回 HTTP ${response.status}`);
+      return response;
     }
-    if (!response.ok) {
-      throw new RemoteRequestError(`教务系统返回 HTTP ${response.status}`);
-    }
-    return response;
   }
 }
 
