@@ -71,4 +71,37 @@ describe("CourseRepository", () => {
       inclusionSource: "numbers_import",
     });
   });
+
+  it("atomically replaces transitional history with official grades", () => {
+    const repository = new CourseRepository(createDatabase(":memory:"));
+    repository.upsertMany([
+      course({ externalId: null, courseCode: null }),
+      course({ id: "stale", externalId: "stale", courseCode: "OLD", name: "旧教务课程", source: "jwgl" }),
+      course({ id: "csv", externalId: "csv", courseCode: "CSV", name: "CSV 课程", source: "csv" }),
+    ]);
+    const official = course({
+      id: "jwgl:official",
+      externalId: "official",
+      courseCode: "MATH101",
+      name: "高等数学(工)-1",
+      source: "jwgl",
+    });
+
+    expect(repository.replaceAuthoritativeHistory([official])).toEqual({ inserted: 1, updated: 0 });
+    expect(repository.list().map((item) => item.source).sort()).toEqual(["csv", "jwgl"]);
+    expect(repository.list()).toContainEqual(official);
+  });
+
+  it("rolls back authoritative replacement when an official row conflicts", () => {
+    const repository = new CourseRepository(createDatabase(":memory:"));
+    const original = course({ externalId: null, courseCode: null });
+    repository.upsertMany([original]);
+    const official = course({ id: "jwgl:official", externalId: "official", source: "jwgl" });
+
+    expect(() => repository.replaceAuthoritativeHistory([
+      official,
+      { ...official, id: "jwgl:duplicate", externalId: "duplicate" },
+    ])).toThrow();
+    expect(repository.list()).toEqual([original]);
+  });
 });

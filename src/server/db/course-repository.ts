@@ -137,6 +137,67 @@ export class CourseRepository {
     return { inserted, updated };
   }
 
+  replaceAuthoritativeHistory(courses: readonly Course[]): { readonly inserted: number; readonly updated: number } {
+    const previousIds = new Set(
+      this.list()
+        .filter((course) => course.source === "jwgl" && course.externalId !== null)
+        .map((course) => course.externalId as string),
+    );
+    const externalIds = new Set<string>();
+    const dedupeKeys = new Set<string>();
+    for (const course of courses) {
+      if (course.source !== "jwgl" || course.externalId === null) {
+        throw new DataIntegrityError(`正式成绩 ${course.name} 缺少教务来源或外部 ID`);
+      }
+      const key = courseDedupeKey(course);
+      if (externalIds.has(course.externalId) || dedupeKeys.has(key)) {
+        throw new DataIntegrityError(`正式成绩重复：${course.termCode} ${course.name}`);
+      }
+      externalIds.add(course.externalId);
+      dedupeKeys.add(key);
+    }
+
+    const removeConflict = this.database.prepare("DELETE FROM courses WHERE dedupe_key = ?");
+    const insert = this.database.prepare(`
+      INSERT INTO courses (
+        id, external_id, dedupe_key, course_code, name, term_code, term_name,
+        score_numeric, score_text, credits, category,
+        inclusion_status, inclusion_source, source
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      this.database.exec("DELETE FROM courses WHERE source IN ('numbers', 'jwgl')");
+      for (const course of courses) {
+        const key = courseDedupeKey(course);
+        removeConflict.run(key);
+        insert.run(
+          course.id,
+          course.externalId,
+          key,
+          course.courseCode,
+          course.name,
+          course.termCode,
+          course.termName,
+          course.scoreNumeric,
+          course.scoreText,
+          course.credits,
+          course.category,
+          course.inclusionStatus,
+          course.inclusionSource,
+          course.source,
+        );
+      }
+      this.database.exec("COMMIT");
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+
+    const updated = courses.filter((course) => previousIds.has(course.externalId as string)).length;
+    return { inserted: courses.length - updated, updated };
+  }
+
   setInclusion(id: string, inclusionStatus: InclusionStatus): void {
     const result = this.database
       .prepare(`
