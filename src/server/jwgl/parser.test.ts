@@ -25,6 +25,8 @@ describe("Zhengfang parser", () => {
     expect(parseGradePayload(payload)).toEqual([
       {
         externalId: "20250142",
+        yearCode: "2025",
+        semesterCode: "3",
         courseCode: "CS301",
         name: "操作系统",
         termCode: "2025-2026-1",
@@ -35,6 +37,10 @@ describe("Zhengfang parser", () => {
         category: "专业必修",
       },
     ]);
+  });
+
+  it("accepts a term with no published grades", () => {
+    expect(parseGradePayload({ items: [] })).toEqual([]);
   });
 
   it("throws PARSER_CHANGED when required external fields disappear", () => {

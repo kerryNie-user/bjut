@@ -12,6 +12,8 @@ export interface LoginForm {
 
 export interface ExternalGrade {
   readonly externalId: string;
+  readonly yearCode: string;
+  readonly semesterCode: string;
   readonly courseCode: string;
   readonly name: string;
   readonly termCode: string;
@@ -85,6 +87,8 @@ export function parseGradePayload(payload: unknown): ExternalGrade[] {
     const code = termCode(item.xnm, item.xqm);
     return {
       externalId: item.jxb_id,
+      yearCode: item.xnm,
+      semesterCode: item.xqm,
       courseCode: item.kch,
       name: item.kcmc,
       termCode: code,
