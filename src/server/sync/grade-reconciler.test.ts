@@ -23,14 +23,14 @@ function course(overrides: Partial<Course> = {}): Course {
 }
 
 describe("reconcileOfficialHistory", () => {
-  it("moves a unique Numbers decision to the official grade", () => {
+  it("keeps a fixed category rule over a Numbers decision", () => {
     const numbers = course({
       id: "numbers:2024-2025-2:01",
       externalId: null,
       courseCode: null,
       name: "高等数学",
       termName: "大一下",
-      inclusionStatus: "included",
+      inclusionStatus: "excluded",
       inclusionSource: "numbers_import",
       source: "numbers",
     });
@@ -48,27 +48,23 @@ describe("reconcileOfficialHistory", () => {
       inclusionSource: "numbers_import",
       source: "numbers",
     });
-    const official = course();
+    const official = course({ inclusionStatus: "included" });
 
     expect(reconcileOfficialHistory([numbers, future, official], [official])).toEqual([
-      { ...official, inclusionStatus: "included", inclusionSource: "numbers_import" },
+      official,
     ]);
   });
 
-  it("keeps an existing manual JWGL decision", () => {
-    const numbers = course({
-      id: "numbers:2024-2025-2:01",
-      externalId: null,
-      courseCode: null,
-      name: "高等数学",
-      inclusionStatus: "included",
-      inclusionSource: "numbers_import",
-      source: "numbers",
+  it("keeps an existing manual decision for an unknown category", () => {
+    const existing = course({
+      category: "新课程类别",
+      inclusionStatus: "excluded",
+      inclusionSource: "manual",
     });
-    const existing = course({ inclusionStatus: "excluded", inclusionSource: "manual" });
+    const official = course({ category: "新课程类别" });
 
-    expect(reconcileOfficialHistory([numbers, existing], [course()])).toEqual([
-      { ...course(), inclusionStatus: "excluded", inclusionSource: "manual" },
+    expect(reconcileOfficialHistory([existing], [official])).toEqual([
+      { ...official, inclusionStatus: "excluded", inclusionSource: "manual" },
     ]);
   });
 

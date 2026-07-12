@@ -29,8 +29,8 @@ describe("Zhengfang session", () => {
     if (key.n === undefined || key.e === undefined) throw new Error("RSA JWK 缺少 n/e");
     const gradeQueries: URLSearchParams[] = [];
     let omitSecondTerm = false;
-    const termOne = { jxb_id: "41", xnm: "2024", xqm: "3", kch: "CS101", kcmc: "程序设计", cj: "95", xf: "3" };
-    const termTwo = { jxb_id: "42", xnm: "2024", xqm: "12", kch: "CS102", kcmc: "数据结构", cj: "90", xf: "3" };
+    const termOne = { jxb_id: "41", xnm: "2024", xqm: "3", kch: "CS101", kcmc: "程序设计", cj: "95", xf: "3", kcxzmc: "学科基础必修课" };
+    const termTwo = { jxb_id: "42", xnm: "2024", xqm: "12", kch: "CS102", kcmc: "数据结构", cj: "90", xf: "3", kcxzmc: "新课程类别" };
 
     const server = createServer(async (request, response) => {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -87,6 +87,10 @@ describe("Zhengfang session", () => {
       };
       const grades = await client.fetchGrades(credentials);
       expect(grades).toHaveLength(2);
+      expect(grades).toMatchObject([
+        { category: "学科基础必修课", inclusionStatus: "included", inclusionSource: "rule" },
+        { category: "新课程类别", inclusionStatus: "pending", inclusionSource: "rule" },
+      ]);
       expect(gradeQueries.map((query) => [query.get("xnm"), query.get("xqm")])).toEqual([
         ["", ""],
         ["2024", "3"],

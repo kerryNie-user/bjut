@@ -1,4 +1,5 @@
 import type { Course } from "../../domain/course.js";
+import { isInclusionEditable } from "../../domain/course-inclusion.js";
 import { DataIntegrityError } from "../../domain/errors.js";
 
 function normalizeName(value: string): string {
@@ -57,13 +58,9 @@ export function reconcileOfficialHistory(
     }
     officialIds.add(course.externalId);
     const previous = existingJwgl.get(course.externalId);
-    return previous === undefined
-      ? course
-      : {
-          ...course,
-          inclusionStatus: previous.inclusionStatus,
-          inclusionSource: previous.inclusionSource,
-        };
+    return previous !== undefined && isInclusionEditable(course.category) && previous.inclusionSource === "manual"
+      ? { ...course, inclusionStatus: previous.inclusionStatus, inclusionSource: "manual" }
+      : course;
   });
 
   const consumed = new Set<string>();
@@ -85,14 +82,6 @@ export function reconcileOfficialHistory(
     const candidate = candidates[0];
     if (candidate === undefined) throw new DataIntegrityError(`课程 ${numbers.name} 匹配结果为空`);
     consumed.add(candidate.id);
-    if (candidate.inclusionSource !== "manual") {
-      const index = reconciled.indexOf(candidate);
-      reconciled[index] = {
-        ...candidate,
-        inclusionStatus: numbers.inclusionStatus,
-        inclusionSource: numbers.inclusionSource,
-      };
-    }
   }
 
   return reconciled;

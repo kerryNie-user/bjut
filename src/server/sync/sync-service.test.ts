@@ -76,7 +76,8 @@ describe("SyncService", () => {
       courseCode: "MATH101",
       name: "高等数学(工)-1",
       termName: "2024-2025-1",
-      inclusionStatus: "pending",
+      category: "公共基础必修课",
+      inclusionStatus: "included",
       inclusionSource: "rule",
       source: "jwgl",
     });
@@ -86,7 +87,7 @@ describe("SyncService", () => {
 
     await expect(service.run()).resolves.toMatchObject({ status: "succeeded", fetchedCount: 1 });
     expect(courses.list()).toEqual([
-      { ...official, inclusionStatus: "included", inclusionSource: "numbers_import" },
+      official,
     ]);
   });
 

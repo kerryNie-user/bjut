@@ -3,6 +3,7 @@ import { constants, createPublicKey, publicEncrypt } from "node:crypto";
 import { z } from "zod";
 
 import type { Course } from "../../domain/course.js";
+import { inclusionStatusForCategory } from "../../domain/course-inclusion.js";
 import { AppError, AuthenticationError, ParserChangedError, RemoteRequestError } from "../../domain/errors.js";
 import type { GradeSyncAdapter, SyncCredentials } from "../sync/sync-service.js";
 import type { ExternalGrade } from "./parser.js";
@@ -202,20 +203,23 @@ export class ZhengfangClient implements GradeSyncAdapter {
     }
     assertSameGrades(summary, detailed);
 
-    return detailed.map((grade) => ({
-      id: `jwgl:${grade.termCode}:${grade.externalId}`,
-      externalId: `${grade.termCode}:${grade.externalId}`,
-      courseCode: grade.courseCode,
-      name: grade.name,
-      termCode: grade.termCode,
-      termName: grade.termName,
-      scoreNumeric: grade.scoreNumeric,
-      scoreText: grade.scoreText,
-      credits: grade.credits,
-      category: grade.category,
-      inclusionStatus: "pending",
-      inclusionSource: "rule",
-      source: "jwgl",
-    } satisfies Course));
+    return detailed.map((grade) => {
+      const inclusionStatus = inclusionStatusForCategory(grade.category);
+      return {
+        id: `jwgl:${grade.termCode}:${grade.externalId}`,
+        externalId: `${grade.termCode}:${grade.externalId}`,
+        courseCode: grade.courseCode,
+        name: grade.name,
+        termCode: grade.termCode,
+        termName: grade.termName,
+        scoreNumeric: grade.scoreNumeric,
+        scoreText: grade.scoreText,
+        credits: grade.credits,
+        category: grade.category,
+        inclusionStatus,
+        inclusionSource: "rule",
+        source: "jwgl",
+      } satisfies Course;
+    });
   }
 }
