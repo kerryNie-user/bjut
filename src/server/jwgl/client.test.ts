@@ -23,10 +23,14 @@ describe("Zhengfang password encryption", () => {
 });
 
 describe("Zhengfang session", () => {
-  it("keeps cookies issued by login redirects", async () => {
+  it("keeps redirect cookies and verifies grades by term", async () => {
     const { publicKey } = generateKeyPairSync("rsa", { modulusLength: 1024 });
     const key = publicKey.export({ format: "jwk" });
     if (key.n === undefined || key.e === undefined) throw new Error("RSA JWK 缺少 n/e");
+    const gradeQueries: URLSearchParams[] = [];
+    let omitSecondTerm = false;
+    const termOne = { jxb_id: "41", xnm: "2024", xqm: "3", kch: "CS101", kcmc: "程序设计", cj: "95", xf: "3" };
+    const termTwo = { jxb_id: "42", xnm: "2024", xqm: "12", kch: "CS102", kcmc: "数据结构", cj: "90", xf: "3" };
 
     const server = createServer(async (request, response) => {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -56,10 +60,18 @@ describe("Zhengfang session", () => {
         return;
       }
       if (url.pathname === "/cjcx/cjcx_cxDgXscj.html" && request.headers.cookie?.includes("AUTH=ready")) {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(Buffer.from(chunk));
+        const query = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+        gradeQueries.push(query);
+        const term = `${query.get("xnm") ?? ""}:${query.get("xqm") ?? ""}`;
+        const items = term === ":"
+          ? [termOne, termTwo]
+          : term === "2024:3"
+            ? [termOne]
+            : omitSecondTerm ? [] : [termTwo];
         response.setHeader("content-type", "application/json");
-        response.end(JSON.stringify({
-          items: [{ jxb_id: "42", xnm: "2025", xqm: "3", kch: "CS301", kcmc: "操作系统", cj: "90", xf: "3" }],
-        }));
+        response.end(JSON.stringify({ items }));
         return;
       }
       response.writeHead(401).end("unauthorized");
@@ -67,12 +79,24 @@ describe("Zhengfang session", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     try {
       const address = server.address() as AddressInfo;
-      const grades = await new ZhengfangClient().fetchGrades({
+      const client = new ZhengfangClient();
+      const credentials = {
         baseUrl: `http://127.0.0.1:${address.port}/`,
         username: "student",
         password: "secret",
+      };
+      const grades = await client.fetchGrades(credentials);
+      expect(grades).toHaveLength(2);
+      expect(gradeQueries.map((query) => [query.get("xnm"), query.get("xqm")])).toEqual([
+        ["", ""],
+        ["2024", "3"],
+        ["2024", "12"],
+      ]);
+      omitSecondTerm = true;
+      await expect(client.fetchGrades(credentials)).rejects.toMatchObject({
+        code: "PARSER_CHANGED",
+        message: "逐学期成绩与汇总查询不一致",
       });
-      expect(grades).toHaveLength(1);
     } finally {
       await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve(undefined)));
     }
