@@ -213,7 +213,7 @@ export class CourseRepository {
         const expected = inclusionStatusForCategory(course.category);
         if (expected === "pending" && course.inclusionSource === "manual") continue;
         if (course.inclusionStatus === expected && course.inclusionSource === "rule") continue;
-        changed += update.run(expected, course.id).changes;
+        changed += Number(update.run(expected, course.id).changes);
       }
       this.database.exec("COMMIT");
       return changed;

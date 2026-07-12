@@ -49,7 +49,7 @@ export function reconcileOfficialHistory(
       .map((course) => [course.externalId as string, course]),
   );
   const officialIds = new Set<string>();
-  const reconciled = official.map((course) => {
+  const reconciled = official.map<Course>((course) => {
     if (course.source !== "jwgl" || course.externalId === null) {
       throw new DataIntegrityError(`正式成绩 ${course.name} 缺少教务来源或外部 ID`);
     }
