@@ -72,6 +72,64 @@ describe("CourseRepository", () => {
     });
   });
 
+  it("normalizes official courses from category rules idempotently", () => {
+    const repository = new CourseRepository(createDatabase(":memory:"));
+    repository.upsertMany([
+      course({
+        source: "jwgl",
+        category: "公共基础必修课",
+        inclusionStatus: "excluded",
+        inclusionSource: "manual",
+      }),
+      course({
+        id: "unknown",
+        externalId: "unknown",
+        courseCode: "NEW101",
+        source: "jwgl",
+        category: "新课程类别",
+        inclusionStatus: "excluded",
+        inclusionSource: "manual",
+      }),
+    ]);
+
+    expect(repository.normalizeInclusionRules()).toBe(1);
+    expect(repository.normalizeInclusionRules()).toBe(0);
+    expect(repository.list().find((item) => item.id === "course-1")).toMatchObject({
+      inclusionStatus: "included",
+      inclusionSource: "rule",
+    });
+    expect(repository.list().find((item) => item.id === "unknown")).toMatchObject({
+      inclusionStatus: "excluded",
+      inclusionSource: "manual",
+    });
+  });
+
+  it("rejects manual changes to fixed categories", () => {
+    const repository = new CourseRepository(createDatabase(":memory:"));
+    repository.upsertMany([course({ source: "jwgl", category: "学科基础必修课" })]);
+
+    expect(() => repository.setInclusion("course-1", "excluded")).toThrowError(/课程类别固定/);
+  });
+
+  it("allows manual changes to unknown categories", () => {
+    const repository = new CourseRepository(createDatabase(":memory:"));
+    repository.upsertMany([
+      course({
+        source: "jwgl",
+        category: "新课程类别",
+        inclusionStatus: "pending",
+        inclusionSource: "rule",
+      }),
+    ]);
+
+    repository.setInclusion("course-1", "excluded");
+
+    expect(repository.list()[0]).toMatchObject({
+      inclusionStatus: "excluded",
+      inclusionSource: "manual",
+    });
+  });
+
   it("atomically replaces transitional history with official grades", () => {
     const repository = new CourseRepository(createDatabase(":memory:"));
     repository.upsertMany([

@@ -3,7 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 
 import type { Course, InclusionStatus } from "../../domain/course.js";
-import { DataIntegrityError } from "../../domain/errors.js";
+import { inclusionStatusForCategory, isInclusionEditable } from "../../domain/course-inclusion.js";
+import { DataIntegrityError, InvalidCourseError } from "../../domain/errors.js";
 
 const courseRowSchema = z.object({
   id: z.string(),
@@ -198,7 +199,40 @@ export class CourseRepository {
     return { inserted: courses.length - updated, updated };
   }
 
+  normalizeInclusionRules(): number {
+    const courses = this.list().filter((course) => course.source === "jwgl");
+    const update = this.database.prepare(`
+      UPDATE courses
+      SET inclusion_status = ?, inclusion_source = 'rule', updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `);
+    let changed = 0;
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      for (const course of courses) {
+        const expected = inclusionStatusForCategory(course.category);
+        if (expected === "pending" && course.inclusionSource === "manual") continue;
+        if (course.inclusionStatus === expected && course.inclusionSource === "rule") continue;
+        changed += update.run(expected, course.id).changes;
+      }
+      this.database.exec("COMMIT");
+      return changed;
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   setInclusion(id: string, inclusionStatus: InclusionStatus): void {
+    const row = this.database.prepare("SELECT category FROM courses WHERE id = ?").get(id);
+    const course = z.object({ category: z.string().nullable() }).safeParse(row);
+    if (!course.success) {
+      throw new DataIntegrityError(`找不到课程 ${id}`, { cause: course.error });
+    }
+    if (!isInclusionEditable(course.data.category)) {
+      throw new InvalidCourseError(id, "计入状态由课程类别固定");
+    }
+
     const result = this.database
       .prepare(`
         UPDATE courses

@@ -44,6 +44,7 @@ export function buildServer(options: BuildServerOptions = {}) {
   const credentials = options.credentialStore ?? new KeychainCredentialStore();
   const gradeSyncAdapter = options.gradeSyncAdapter ?? new ZhengfangClient();
   seedNumbersData(courses, ranks);
+  courses.normalizeInclusionRules();
 
   const app = Fastify({ logger: options.logger ?? true });
   void app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
