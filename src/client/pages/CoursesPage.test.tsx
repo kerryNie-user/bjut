@@ -29,6 +29,30 @@ const unknownCourse = {
   inclusionStatus: "pending",
 };
 
+const latestCourse = {
+  ...course,
+  id: "jwgl:latest",
+  externalId: "2025-2026-2:latest",
+  courseCode: "CS202",
+  name: "数据结构与算法",
+  termCode: "2025-2026-2",
+  termName: "2025-2026-2",
+  scoreNumeric: 83,
+  scoreText: "83",
+};
+
+const futureCourse = {
+  ...latestCourse,
+  id: "jwgl:future",
+  externalId: "2026-2027-1:future",
+  courseCode: "CS301",
+  name: "操作系统原理",
+  termCode: "2026-2027-1",
+  termName: "2026-2027-1",
+  scoreNumeric: 91,
+  scoreText: "91",
+};
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -112,5 +136,92 @@ describe("CoursesPage", () => {
       "/api/courses/jwgl%3Aunknown/inclusion",
       expect.objectContaining({ method: "PATCH" }),
     ));
+  });
+
+  it("defaults to the latest semester, switches terms, and scopes search", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json([course, latestCourse])));
+    render(<CoursesPage />);
+
+    expect(await screen.findByText("数据结构与算法")).toBeInTheDocument();
+    expect(screen.queryByText("高级语言程序设计")).not.toBeInTheDocument();
+    expect(screen.queryByText("全部学期")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "2024–2025 秋季，1 门课程" }));
+    expect(await screen.findByText("高级语言程序设计")).toBeInTheDocument();
+    expect(screen.queryByText("数据结构与算法")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "搜索课程" }), {
+      target: { value: "数据结构" },
+    });
+    expect(await screen.findByText("0 门课程")).toBeInTheDocument();
+    expect(screen.queryByText("数据结构与算法")).not.toBeInTheDocument();
+  });
+
+  it("keeps the selected semester when synchronization adds a newer term", async () => {
+    let courseRequests = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/courses") {
+        courseRequests += 1;
+        return json(courseRequests === 1 ? [course, latestCourse] : [course, latestCourse, futureCourse]);
+      }
+      if (path === "/api/session") return json({ csrfToken: "d".repeat(64) });
+      if (path === "/api/sync") return json({
+        id: 2,
+        startedAt: "2026-07-13 10:00:00",
+        finishedAt: "2026-07-13 10:00:02",
+        status: "succeeded",
+        fetchedCount: 3,
+        insertedCount: 1,
+        updatedCount: 2,
+        errorCode: null,
+        errorMessage: null,
+      });
+      throw new Error(`未处理请求：${path}`);
+    }));
+    render(<CoursesPage />);
+
+    await screen.findByText("数据结构与算法");
+    fireEvent.click(screen.getByRole("button", { name: "2024–2025 秋季，1 门课程" }));
+    expect(await screen.findByText("高级语言程序设计")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
+
+    expect(await screen.findByText("已同步 3 门课程")).toBeInTheDocument();
+    await waitFor(() => expect(courseRequests).toBe(2));
+    expect(await screen.findByText("高级语言程序设计")).toBeInTheDocument();
+    expect(screen.queryByText("操作系统原理")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the latest semester when the selection disappears", async () => {
+    let courseRequests = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/courses") {
+        courseRequests += 1;
+        return json(courseRequests === 1 ? [course, latestCourse] : [latestCourse]);
+      }
+      if (path === "/api/session") return json({ csrfToken: "e".repeat(64) });
+      if (path === "/api/sync") return json({
+        id: 3,
+        startedAt: "2026-07-13 10:00:00",
+        finishedAt: "2026-07-13 10:00:02",
+        status: "succeeded",
+        fetchedCount: 1,
+        insertedCount: 0,
+        updatedCount: 1,
+        errorCode: null,
+        errorMessage: null,
+      });
+      throw new Error(`未处理请求：${path}`);
+    }));
+    render(<CoursesPage />);
+
+    await screen.findByText("数据结构与算法");
+    fireEvent.click(screen.getByRole("button", { name: "2024–2025 秋季，1 门课程" }));
+    expect(await screen.findByText("高级语言程序设计")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
+
+    await waitFor(() => expect(courseRequests).toBe(2));
+    expect(await screen.findByText("数据结构与算法")).toBeInTheDocument();
+    expect(screen.queryByText("高级语言程序设计")).not.toBeInTheDocument();
   });
 });
