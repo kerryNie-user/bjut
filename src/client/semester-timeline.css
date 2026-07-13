@@ -1,0 +1,123 @@
+.courses-layout {
+  display: grid;
+  grid-template-columns: 158px minmax(0, 1fr);
+}
+
+.courses-main {
+  min-width: 0;
+}
+
+.semester-timeline {
+  min-width: 0;
+  padding: 12px 9px;
+  border-right: 1px solid var(--border);
+  background: #f7f9f9;
+}
+
+.semester-node {
+  position: relative;
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 58px;
+  padding: 7px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #65727a;
+  text-align: left;
+}
+
+.semester-node:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: 34px;
+  width: 1px;
+  height: 48px;
+  background: #cad4d7;
+}
+
+.semester-node:hover:not(:disabled) {
+  background: #edf2f1;
+}
+
+.semester-node[aria-pressed="true"] {
+  background: #e5f1ed;
+  color: #174f41;
+}
+
+.semester-node:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.semester-node:disabled {
+  cursor: default;
+  opacity: .62;
+}
+
+.semester-node > i {
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  border: 2px solid #a5b1b6;
+  border-radius: 50%;
+  background: #f7f9f9;
+}
+
+.semester-node[aria-pressed="true"] > i {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.semester-node strong,
+.semester-node small {
+  display: block;
+}
+
+.semester-node strong {
+  font-size: 10px;
+}
+
+.semester-node small {
+  margin-top: 3px;
+  color: #7b878d;
+  font-size: 9px;
+}
+
+.semester-node b {
+  color: #7a868c;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .courses-layout {
+    display: block;
+  }
+
+  .semester-timeline {
+    display: flex;
+    gap: 5px;
+    height: 70px;
+    padding: 8px;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .semester-node {
+    flex: 0 0 132px;
+    min-height: 52px;
+  }
+
+  .semester-node:not(:last-child)::after {
+    left: 90px;
+    top: 26px;
+    width: 47px;
+    height: 1px;
+  }
+}
