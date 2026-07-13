@@ -1,5 +1,5 @@
 import { AlertTriangle, RefreshCw, Search } from "lucide-react";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 
 import { isInclusionEditable } from "../../domain/course-inclusion.js";
 import { sortTermCodesNewestFirst } from "../../domain/semester.js";
@@ -39,6 +39,9 @@ export function CoursesPage() {
   const activeTerm = terms.some((term) => term.termCode === selectedTerm)
     ? selectedTerm
     : terms[0]?.termCode ?? null;
+  useEffect(() => {
+    if (selectedTerm !== null && activeTerm !== selectedTerm) setSelectedTerm(activeTerm);
+  }, [activeTerm, selectedTerm]);
   const filtered = useMemo(() => courses.filter((course) => {
     const haystack = `${course.name} ${course.courseCode ?? ""}`.toLocaleLowerCase("zh-CN");
     return course.termCode === activeTerm && haystack.includes(deferredQuery);

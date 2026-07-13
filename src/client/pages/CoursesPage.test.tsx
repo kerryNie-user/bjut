@@ -193,24 +193,30 @@ describe("CoursesPage", () => {
 
   it("falls back to the latest semester when the selection disappears", async () => {
     let courseRequests = 0;
+    let syncRequests = 0;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === "/api/courses") {
         courseRequests += 1;
-        return json(courseRequests === 1 ? [course, latestCourse] : [latestCourse]);
+        if (courseRequests === 1) return json([course, latestCourse]);
+        if (courseRequests === 2) return json([latestCourse]);
+        return json([course, latestCourse]);
       }
       if (path === "/api/session") return json({ csrfToken: "e".repeat(64) });
-      if (path === "/api/sync") return json({
-        id: 3,
-        startedAt: "2026-07-13 10:00:00",
-        finishedAt: "2026-07-13 10:00:02",
-        status: "succeeded",
-        fetchedCount: 1,
-        insertedCount: 0,
-        updatedCount: 1,
-        errorCode: null,
-        errorMessage: null,
-      });
+      if (path === "/api/sync") {
+        syncRequests += 1;
+        return json({
+          id: 2 + syncRequests,
+          startedAt: "2026-07-13 10:00:00",
+          finishedAt: "2026-07-13 10:00:02",
+          status: "succeeded",
+          fetchedCount: 1,
+          insertedCount: 0,
+          updatedCount: 1,
+          errorCode: null,
+          errorMessage: null,
+        });
+      }
       throw new Error(`未处理请求：${path}`);
     }));
     render(<CoursesPage />);
@@ -221,6 +227,11 @@ describe("CoursesPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
 
     await waitFor(() => expect(courseRequests).toBe(2));
+    expect(await screen.findByText("数据结构与算法")).toBeInTheDocument();
+    expect(screen.queryByText("高级语言程序设计")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
+    await waitFor(() => expect(courseRequests).toBe(3));
     expect(await screen.findByText("数据结构与算法")).toBeInTheDocument();
     expect(screen.queryByText("高级语言程序设计")).not.toBeInTheDocument();
   });
