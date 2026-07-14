@@ -53,6 +53,27 @@ const futureCourse = {
   scoreText: "91",
 };
 
+const excludedLatestCourse = {
+  ...latestCourse,
+  id: "jwgl:excluded-latest",
+  externalId: "2025-2026-2:excluded-latest",
+  courseCode: "HIS101",
+  name: "中共党史",
+  credits: 1,
+  inclusionStatus: "excluded",
+};
+
+const unscoredLatestCourse = {
+  ...latestCourse,
+  id: "jwgl:unscored-latest",
+  externalId: "2025-2026-2:unscored-latest",
+  courseCode: "LAB101",
+  name: "计算机组成课设",
+  scoreNumeric: null,
+  scoreText: null,
+  credits: 1.5,
+};
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -190,6 +211,23 @@ describe("CoursesPage", () => {
     });
     expect(await screen.findByText("0 门课程")).toBeInTheDocument();
     expect(screen.queryByText("数据结构与算法")).not.toBeInTheDocument();
+  });
+
+  it("filters the selected semester to courses that count toward final weighted average", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json([latestCourse, excludedLatestCourse, unscoredLatestCourse])));
+    render(<CoursesPage />);
+
+    expect(await screen.findByText("数据结构与算法")).toBeInTheDocument();
+    expect(screen.getByText("中共党史")).toBeInTheDocument();
+    expect(screen.getByText("计算机组成课设")).toBeInTheDocument();
+    expect(screen.getByText("3 门课程")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "只看计入最终加权" }));
+
+    expect(await screen.findByText("1 门课程")).toBeInTheDocument();
+    expect(screen.getByText("数据结构与算法")).toBeInTheDocument();
+    expect(screen.queryByText("中共党史")).not.toBeInTheDocument();
+    expect(screen.queryByText("计算机组成课设")).not.toBeInTheDocument();
   });
 
   it("keeps the selected semester when synchronization adds a newer term", async () => {
