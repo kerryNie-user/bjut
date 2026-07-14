@@ -22,8 +22,8 @@ function course(
     credits,
     category: null,
     inclusionStatus,
-    inclusionSource: "numbers_import",
-    source: "numbers",
+    inclusionSource: "rule",
+    source: "jwgl",
   };
 }
 

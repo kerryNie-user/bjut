@@ -4,12 +4,10 @@ import { z } from "zod";
 import { calculateGradeSummary, calculateSemesterSummaries } from "../../domain/grade-summary.js";
 import { RequestRejectedError } from "../../domain/errors.js";
 import type { CourseRepository } from "../db/course-repository.js";
-import type { RankRepository } from "../db/rank-repository.js";
 import { assertLocalMutation } from "./mutation-guard.js";
 
 interface GradeRouteServices {
   readonly courses: CourseRepository;
-  readonly ranks: RankRepository;
   readonly csrfToken: string;
 }
 
@@ -33,7 +31,6 @@ export function registerGradeRoutes(app: FastifyInstance, services: GradeRouteSe
       ...summary,
       completedCourseCount: courses.filter((course) => course.scoreNumeric !== null).length,
       totalCourseCount: courses.length,
-      latestRank: services.ranks.latest(),
       semesters: calculateSemesterSummaries(courses),
       recentCourses: courses.filter((course) => course.scoreNumeric !== null).toReversed().slice(0, 5),
     };
@@ -55,7 +52,7 @@ export function registerGradeRoutes(app: FastifyInstance, services: GradeRouteSe
   );
 
   app.get("/api/export/courses.csv", async (_request, reply) => {
-    const header = ["学期", "课程代码", "课程", "成绩", "学分", "计入状态", "来源"];
+    const header = ["学期", "课程代码", "课程", "成绩", "学分", "计入状态"];
     const rows = services.courses.list().map((course) => [
       course.termName,
       course.courseCode,
@@ -63,7 +60,6 @@ export function registerGradeRoutes(app: FastifyInstance, services: GradeRouteSe
       course.scoreNumeric,
       course.credits,
       course.inclusionStatus,
-      course.source,
     ]);
     const csv = [header, ...rows].map((row) => row.map(escapeCsv).join(",")).join("\n");
     return reply
@@ -78,7 +74,6 @@ export function registerGradeRoutes(app: FastifyInstance, services: GradeRouteSe
       .send({
         exportedAt: new Date().toISOString(),
         courses: services.courses.list(),
-        ranks: services.ranks.list(),
       }),
   );
 }

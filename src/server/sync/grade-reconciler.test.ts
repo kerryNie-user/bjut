@@ -23,38 +23,6 @@ function course(overrides: Partial<Course> = {}): Course {
 }
 
 describe("reconcileOfficialHistory", () => {
-  it("keeps a fixed category rule over a Numbers decision", () => {
-    const numbers = course({
-      id: "numbers:2024-2025-2:01",
-      externalId: null,
-      courseCode: null,
-      name: "高等数学",
-      termName: "大一下",
-      inclusionStatus: "excluded",
-      inclusionSource: "numbers_import",
-      source: "numbers",
-    });
-    const future = course({
-      id: "numbers:2026-2027-1:01",
-      externalId: null,
-      courseCode: null,
-      name: "操作系统原理",
-      termCode: "2026-2027-1",
-      termName: "大三上",
-      scoreNumeric: null,
-      scoreText: null,
-      credits: 3,
-      inclusionStatus: "included",
-      inclusionSource: "numbers_import",
-      source: "numbers",
-    });
-    const official = course({ inclusionStatus: "included" });
-
-    expect(reconcileOfficialHistory([numbers, future, official], [official])).toEqual([
-      official,
-    ]);
-  });
-
   it("keeps an existing manual decision for an unknown category", () => {
     const existing = course({
       category: "新课程类别",
@@ -68,34 +36,9 @@ describe("reconcileOfficialHistory", () => {
     ]);
   });
 
-  it("rejects an ambiguous Numbers match", () => {
-    const numbers = course({
-      id: "numbers:english",
-      externalId: null,
-      courseCode: null,
-      name: "大学英语",
-      scoreNumeric: 90,
-      scoreText: "90",
-      credits: 4,
-      source: "numbers",
-    });
-    const candidates = [
-      course({ id: "jwgl:english:1", externalId: "english:1", name: "大学英语（综合）", scoreNumeric: 90, scoreText: "90", credits: 4 }),
-      course({ id: "jwgl:english:2", externalId: "english:2", name: "大学英语（高级）", scoreNumeric: 90, scoreText: "90", credits: 4 }),
-    ];
-
-    expect(() => reconcileOfficialHistory([numbers], candidates)).toThrowError(/存在多个教务匹配/);
-  });
-
-  it("rejects a scored Numbers course without an official grade", () => {
-    const numbers = course({
-      id: "numbers:missing",
-      externalId: null,
-      courseCode: null,
-      name: "不存在的课程",
-      source: "numbers",
-    });
-
-    expect(() => reconcileOfficialHistory([numbers], [])).toThrowError(/找不到教务成绩/);
+  it("rejects duplicate official external IDs", () => {
+    const official = course();
+    expect(() => reconcileOfficialHistory([], [official, { ...official, id: "duplicate" }]))
+      .toThrowError(/外部 ID 重复/);
   });
 });

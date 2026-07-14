@@ -13,11 +13,8 @@ const courseSchema = z.object({
   credits: z.number(),
   category: z.string().nullable(),
   inclusionStatus: inclusionSchema,
-  inclusionSource: z.enum(["numbers_import", "manual", "rule"]),
-  source: z.enum(["numbers", "excel", "csv", "jwgl"]),
-});
-const rankSchema = z.object({
-  termCode: z.string(), rank: z.number(), cohortSize: z.number(), recordedAt: z.string(), source: z.string(),
+  inclusionSource: z.enum(["manual", "rule"]),
+  source: z.enum(["excel", "csv", "jwgl"]),
 });
 const semesterSchema = z.object({
   termCode: z.string(),
@@ -36,7 +33,6 @@ const dashboardSchema = z.object({
   pendingCount: z.number(),
   completedCourseCount: z.number(),
   totalCourseCount: z.number(),
-  latestRank: rankSchema.nullable(),
   semesters: z.array(semesterSchema),
   recentCourses: z.array(courseSchema),
 });

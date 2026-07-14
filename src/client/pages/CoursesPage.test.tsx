@@ -63,6 +63,42 @@ function json(data: unknown, status = 200): Response {
 describe("CoursesPage", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+  it("automatically synchronizes an empty history and shows failures for manual retry", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/courses") return json([]);
+      if (path === "/api/session") return json({ csrfToken: "0".repeat(64) });
+      if (path === "/api/sync") return json({ code: "REMOTE_REQUEST_FAILED", message: "无法访问教务系统：fetch failed" }, 502);
+      throw new Error(`未处理请求：${path}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<CoursesPage />);
+
+    expect(await screen.findByText("0 门课程")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("无法访问教务系统：fetch failed");
+    expect(screen.queryByText("高等数学")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
+    await waitFor(() => expect(
+      fetchMock.mock.calls.filter(([input]) => String(input) === "/api/sync"),
+    ).toHaveLength(2));
+  });
+
+  it("links to settings when empty-history synchronization has no credentials", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/courses") return json([]);
+      if (path === "/api/session") return json({ csrfToken: "1".repeat(64) });
+      if (path === "/api/sync") return json({ code: "MISSING_CREDENTIALS", message: "尚未配置教务系统账号密码" }, 400);
+      throw new Error(`未处理请求：${path}`);
+    }));
+
+    render(<CoursesPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("尚未配置教务系统账号密码");
+    expect(screen.getByRole("link", { name: "去设置" })).toHaveAttribute("href", "/settings");
+  });
+
   it("hides source and reloads courses after manual synchronization", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);

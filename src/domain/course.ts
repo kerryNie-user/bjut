@@ -1,6 +1,6 @@
 export type InclusionStatus = "included" | "excluded" | "pending";
-export type InclusionSource = "numbers_import" | "manual" | "rule";
-export type CourseSource = "numbers" | "excel" | "csv" | "jwgl";
+export type InclusionSource = "manual" | "rule";
+export type CourseSource = "excel" | "csv" | "jwgl";
 
 export interface Course {
   readonly id: string;

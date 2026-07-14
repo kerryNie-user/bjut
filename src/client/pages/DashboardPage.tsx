@@ -25,7 +25,6 @@ export function DashboardPage() {
         <Metric label="累计加权" value={score(dashboard.weightedAverage)} detail="已确认课程" />
         <Metric label="计入学分" value={dashboard.includedCredits.toFixed(1)} />
         <Metric label="已有成绩" value={String(dashboard.completedCourseCount)} detail={`共 ${dashboard.totalCourseCount} 门课程`} />
-        <Metric label="最新排名" value={dashboard.latestRank ? `${dashboard.latestRank.rank} / ${dashboard.latestRank.cohortSize}` : "--"} />
       </section>
       <div className="dashboard-grid">
         <section className="panel trend-panel"><div className="panel-heading"><h3>历学期成绩</h3><span>学期加权平均</span></div><Suspense fallback={<div className="chart-loading">正在绘制趋势...</div>}><GradeTrend semesters={dashboard.semesters} /></Suspense></section>

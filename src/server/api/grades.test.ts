@@ -6,21 +6,26 @@ import { createDatabase } from "../db/database.js";
 import { buildServer } from "../index.js";
 
 describe("grade APIs", () => {
-  it("returns the Numbers dashboard baseline", async () => {
+  it("starts with an empty dashboard instead of seeded data", async () => {
     const app = buildServer({ databasePath: ":memory:", logger: false });
-    const response = await app.inject({ method: "GET", url: "/api/dashboard" });
+    const dashboardResponse = await app.inject({ method: "GET", url: "/api/dashboard" });
+    const coursesResponse = await app.inject({ method: "GET", url: "/api/courses" });
 
-    expect(response.statusCode).toBe(200);
-    const body = response.json<{ weightedAverage: number }>();
-    expect(body.weightedAverage).toBeCloseTo(91.361581920904, 12);
+    expect(dashboardResponse.statusCode).toBe(200);
+    expect(coursesResponse.statusCode).toBe(200);
+    expect(coursesResponse.json()).toEqual([]);
+    const body = dashboardResponse.json<Record<string, unknown>>();
     expect(body).toMatchObject({
-      includedCredits: 88.5,
-      weightedPoints: 8085.5,
-      completedCourseCount: 42,
-      totalCourseCount: 53,
-      pendingCount: 5,
-      latestRank: { rank: 5, cohortSize: 66 },
+      weightedAverage: null,
+      includedCredits: 0,
+      weightedPoints: 0,
+      completedCourseCount: 0,
+      totalCourseCount: 0,
+      pendingCount: 0,
+      semesters: [],
+      recentCourses: [],
     });
+    expect(body).not.toHaveProperty("latestRank");
     await app.close();
   });
 
@@ -44,7 +49,7 @@ describe("grade APIs", () => {
 
     const response = await app.inject({
       method: "PATCH",
-      url: "/api/courses/numbers%3A2024-2025-1%3A01/inclusion",
+      url: "/api/courses/missing/inclusion",
       headers: { origin: "https://example.com", "x-csrf-token": csrfToken },
       payload: { inclusionStatus: "excluded" },
     });
@@ -110,6 +115,35 @@ describe("grade APIs", () => {
       inclusionStatus: "excluded",
       inclusionSource: "manual",
     });
+    await app.close();
+  });
+
+  it("exports course CSV without internal source metadata", async () => {
+    const database = createDatabase(":memory:");
+    const repository = new CourseRepository(database);
+    repository.upsertMany([{
+      id: "course",
+      externalId: "course",
+      courseCode: "CS101",
+      name: "高级语言程序设计",
+      termCode: "2024-2025-1",
+      termName: "2024-2025-1",
+      scoreNumeric: 100,
+      scoreText: "100",
+      credits: 3.5,
+      category: "学科基础必修课",
+      inclusionStatus: "included",
+      inclusionSource: "rule",
+      source: "jwgl",
+    }]);
+    const app = buildServer({ database, logger: false });
+
+    const response = await app.inject({ method: "GET", url: "/api/export/courses.csv" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.split("\n")[0]).toBe("\uFEFF学期,课程代码,课程,成绩,学分,计入状态");
+    expect(response.body).not.toContain("来源");
+    expect(response.body).not.toContain("jwgl");
     await app.close();
   });
 });

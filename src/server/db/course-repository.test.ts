@@ -17,8 +17,8 @@ function course(overrides: Partial<Course> = {}): Course {
     credits: 3.5,
     category: "专业必修",
     inclusionStatus: "included",
-    inclusionSource: "numbers_import",
-    source: "numbers",
+    inclusionSource: "rule",
+    source: "jwgl",
     ...overrides,
   };
 }
@@ -58,9 +58,9 @@ describe("CourseRepository", () => {
     });
   });
 
-  it("does not replace a confirmed Numbers decision with a pending import", () => {
+  it("does not replace a confirmed rule decision with a pending import", () => {
     const repository = new CourseRepository(createDatabase(":memory:"));
-    repository.upsertMany([course({ inclusionStatus: "excluded", inclusionSource: "numbers_import" })]);
+    repository.upsertMany([course({ inclusionStatus: "excluded", inclusionSource: "rule" })]);
 
     repository.upsertMany([
       course({ inclusionStatus: "pending", inclusionSource: "rule", source: "excel" }),
@@ -68,7 +68,7 @@ describe("CourseRepository", () => {
 
     expect(repository.list()[0]).toMatchObject({
       inclusionStatus: "excluded",
-      inclusionSource: "numbers_import",
+      inclusionSource: "rule",
     });
   });
 

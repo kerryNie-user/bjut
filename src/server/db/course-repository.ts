@@ -18,8 +18,8 @@ const courseRowSchema = z.object({
   credits: z.number(),
   category: z.string().nullable(),
   inclusion_status: z.enum(["included", "excluded", "pending"]),
-  inclusion_source: z.enum(["numbers_import", "manual", "rule"]),
-  source: z.enum(["numbers", "excel", "csv", "jwgl"]),
+  inclusion_source: z.enum(["manual", "rule"]),
+  source: z.enum(["excel", "csv", "jwgl"]),
 });
 
 function normalizeKeyPart(value: string): string {
@@ -168,7 +168,7 @@ export class CourseRepository {
     `);
     this.database.exec("BEGIN IMMEDIATE");
     try {
-      this.database.exec("DELETE FROM courses WHERE source IN ('numbers', 'jwgl')");
+      this.database.exec("DELETE FROM courses WHERE source = 'jwgl'");
       for (const course of courses) {
         const key = courseDedupeKey(course);
         removeConflict.run(key);
