@@ -29,7 +29,8 @@ export function calculateGradeSummary(courses: readonly Course[], scope: Calcula
     if (course.inclusionStatus === "pending") {
       pendingCount += 1;
     }
-    if (course.scoreNumeric === null || (scope === "included" && course.inclusionStatus !== "included")) {
+    const isPassOnly = course.scoreText?.trim() === "通过";
+    if (course.scoreNumeric === null || isPassOnly || (scope === "included" && course.inclusionStatus !== "included")) {
       continue;
     }
     includedCredits += course.credits;

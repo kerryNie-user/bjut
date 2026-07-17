@@ -9,6 +9,7 @@ function course(
   scoreNumeric: number | null,
   credits: number,
   inclusionStatus: Course["inclusionStatus"],
+  scoreText: string | null = scoreNumeric === null ? null : String(scoreNumeric),
 ): Course {
   return {
     id: name,
@@ -18,7 +19,7 @@ function course(
     termCode: "2025-2026-1",
     termName: "大一上",
     scoreNumeric,
-    scoreText: scoreNumeric === null ? null : String(scoreNumeric),
+    scoreText,
     credits,
     category: null,
     inclusionStatus,
@@ -59,6 +60,22 @@ describe("calculateGradeSummary", () => {
       pendingCount: 1,
     });
   });
+
+  it.each(["included", "all-completed"] as const)(
+    "excludes pass-only grades from weighted points and credits in the %s scope",
+    (scope) => {
+      const summary = calculateGradeSummary([
+        course("A", 90, 3, "included"),
+        course("Pass", 100, 2, "included", "通过"),
+      ], scope);
+
+      expect(summary).toMatchObject({
+        weightedAverage: 90,
+        includedCredits: 3,
+        weightedPoints: 270,
+      });
+    },
+  );
 
   it("rejects a non-positive credit value", () => {
     expect(() => calculateGradeSummary([course("A", 90, 0, "included")])).toThrowError(
