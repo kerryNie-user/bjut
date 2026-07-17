@@ -11,20 +11,21 @@ function json(value: unknown, status = 200) {
 describe("NetworkPage", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-  it("labels an online connection as internet when its local environment cannot be detected", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ configured: true, state: "online", environment: "unknown" })));
+  it("shows the exact Wi-Fi name and recognized environment while online", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ configured: true, state: "online", environment: "dorm", ssid: "bjut-sushe-5G-pFp4" })));
 
     render(<ToastProvider><NetworkPage /></ToastProvider>);
 
     expect(await screen.findByText("已联网")).toBeInTheDocument();
-    expect(screen.getAllByText("互联网")).toHaveLength(2);
+    expect(screen.getAllByText("bjut-sushe-5G-pFp4")).toHaveLength(2);
+    expect(screen.getByText("宿舍网")).toBeInTheDocument();
     expect(screen.queryByText("未识别")).not.toBeInTheDocument();
   });
 
   it("shows the detected captive portal and logs in from the same page", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
-      if (path === "/api/network" && init?.method === undefined) return json({ configured: true, state: "captive", environment: "dorm" });
+      if (path === "/api/network" && init?.method === undefined) return json({ configured: true, state: "captive", environment: "dorm", ssid: null });
       if (path === "/api/session") return json({ csrfToken: "n".repeat(64) });
       if (path === "/api/network/login" && init?.method === "POST") {
         return json({ success: true, state: "online", environment: "dorm", message: "宿舍网认证成功。" });

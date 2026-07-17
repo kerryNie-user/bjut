@@ -4,9 +4,11 @@ import { probeNetwork } from "./discovery.mjs";
 import * as dorm from "./dorm.mjs";
 import { retryLogin } from "./retry.mjs";
 import { StateStore } from "./state.mjs";
+import { readWifiSsid } from "./wifi.mjs";
 
-function environmentOf(network) {
-  return ["campus", "dorm"].includes(network?.environment) ? network.environment : "unknown";
+function environmentOf(network, ssid = null) {
+  if (["campus", "dorm"].includes(network?.environment)) return network.environment;
+  return ssid?.toLowerCase().startsWith("bjut-sushe-") ? "dorm" : "unknown";
 }
 
 export class LoginService {
@@ -17,6 +19,7 @@ export class LoginService {
     dormAdapter = dorm,
     retryLoginImpl = retryLogin,
     stateStore = new StateStore(),
+    readWifiSsidImpl = readWifiSsid,
   } = {}) {
     this.probeNetwork = probeNetworkImpl;
     this.credentialStore = credentialStore;
@@ -24,17 +27,20 @@ export class LoginService {
     this.dormAdapter = dormAdapter;
     this.retryLogin = retryLoginImpl;
     this.stateStore = stateStore;
+    this.readWifiSsid = readWifiSsidImpl;
   }
 
   async status() {
-    const [network, credentials] = await Promise.all([
+    const [network, credentials, ssid] = await Promise.all([
       this.probeNetwork(),
       this.credentialStore.get(),
+      this.readWifiSsid(),
     ]);
     return {
       configured: Boolean(credentials),
       state: network?.state ?? "unknown",
-      environment: environmentOf(network),
+      environment: environmentOf(network, ssid),
+      ssid,
     };
   }
 

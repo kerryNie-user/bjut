@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { LoginService } from "../src/login-service.mjs";
 
-function harness({ network, credentials = null, loginResult = { success: true } } = {}) {
+function harness({ network, credentials = null, loginResult = { success: true }, ssid = null } = {}) {
   const calls = [];
   let storedCredentials = credentials;
   let storedState = null;
@@ -24,6 +24,7 @@ function harness({ network, credentials = null, loginResult = { success: true } 
     },
     retryLoginImpl: async (operation) => operation(),
     stateStore: { save: async (value) => { storedState = value; } },
+    readWifiSsidImpl: async () => ssid,
   });
   return {
     service,
@@ -37,10 +38,22 @@ test("reports configuration and network state without returning credentials", as
   const h = harness({
     network: { state: "captive", environment: "dorm", portalUrl: "http://10.0.0.1/" },
     credentials: { username: "student", password: "secret" },
+    ssid: "bjut-sushe-5G-pFp4",
   });
   const result = await h.service.status();
-  assert.deepEqual(result, { configured: true, state: "captive", environment: "dorm" });
+  assert.deepEqual(result, { configured: true, state: "captive", environment: "dorm", ssid: "bjut-sushe-5G-pFp4" });
   assert.doesNotMatch(JSON.stringify(result), /student|secret/);
+});
+
+test("recognizes a dormitory Wi-Fi from its SSID after Internet access is available", async () => {
+  const h = harness({ network: { state: "online" }, ssid: "bjut-sushe-5G-pFp4" });
+
+  assert.deepEqual(await h.service.status(), {
+    configured: false,
+    state: "online",
+    environment: "dorm",
+    ssid: "bjut-sushe-5G-pFp4",
+  });
 });
 
 test("saves credentials and never returns their values", async () => {

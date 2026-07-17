@@ -64,6 +64,7 @@ const networkStatusSchema = z.object({
   configured: z.boolean(),
   state: networkStateSchema,
   environment: networkEnvironmentSchema,
+  ssid: z.string().min(1).nullable(),
 });
 const networkLoginSchema = z.object({
   success: z.boolean(),
