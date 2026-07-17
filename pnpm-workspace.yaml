@@ -1,0 +1,6 @@
+packages:
+  - apps/grade-archive
+  - packages/network
+allowBuilds:
+  esbuild: true
+  msw: true

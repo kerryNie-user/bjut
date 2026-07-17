@@ -1,0 +1,16 @@
+{
+  "name": "bjut-app",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "grades:dev": "pnpm --dir apps/grade-archive dev",
+    "grades:check": "pnpm --dir apps/grade-archive check",
+    "grades:install-agent": "pnpm --dir apps/grade-archive install-agent",
+    "network:login": "node packages/network/bin/bjut-network.mjs login",
+    "network:web": "node packages/network/bin/bjut-network.mjs web",
+    "network:test": "pnpm --dir packages/network test",
+    "network:install-agent": "node packages/network/bin/bjut-network.mjs install-agent",
+    "agents:install": "pnpm run grades:install-agent && pnpm run network:install-agent",
+    "check": "pnpm run grades:check && pnpm run network:test"
+  }
+}
