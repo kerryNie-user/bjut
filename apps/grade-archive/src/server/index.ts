@@ -1,0 +1,100 @@
+import { randomBytes } from "node:crypto";
+import { resolve } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
+
+import Fastify from "fastify";
+import multipart from "@fastify/multipart";
+import fastifyStatic from "@fastify/static";
+
+import { registerErrorHandler } from "./api/error-handler.js";
+import { registerGradeRoutes } from "./api/grades.js";
+import { registerImportRoute } from "./api/import.js";
+import { registerSettingsRoutes } from "./api/settings.js";
+import { registerSyncRoutes } from "./api/sync.js";
+import type { CredentialStore } from "./credentials/keychain.js";
+import { KeychainCredentialStore } from "./credentials/keychain.js";
+import { CourseRepository } from "./db/course-repository.js";
+import { createDatabase } from "./db/database.js";
+import { SettingsRepository } from "./db/settings-repository.js";
+import { SyncRepository } from "./db/sync-repository.js";
+import { ZhengfangClient } from "./jwgl/client.js";
+import type { GradeSyncAdapter } from "./sync/sync-service.js";
+import { SyncService } from "./sync/sync-service.js";
+import { DailySyncScheduler } from "./sync/scheduler.js";
+
+interface BuildServerOptions {
+  readonly database?: DatabaseSync;
+  readonly databasePath?: string;
+  readonly logger?: boolean;
+  readonly credentialStore?: CredentialStore;
+  readonly gradeSyncAdapter?: GradeSyncAdapter;
+  readonly serveStatic?: boolean;
+  readonly enableScheduler?: boolean;
+}
+
+export function buildServer(options: BuildServerOptions = {}) {
+  const database = options.database ?? createDatabase(options.databasePath);
+  const courses = new CourseRepository(database);
+  const settings = new SettingsRepository(database);
+  const syncRuns = new SyncRepository(database);
+  const credentials = options.credentialStore ?? new KeychainCredentialStore();
+  const gradeSyncAdapter = options.gradeSyncAdapter ?? new ZhengfangClient();
+  courses.normalizeInclusionRules();
+
+  const app = Fastify({ logger: options.logger ?? true });
+  void app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+  if (options.serveStatic === true) {
+    void app.register(fastifyStatic, { root: resolve("dist") });
+  }
+  registerErrorHandler(app);
+  app.get("/api/health", async () => ({ status: "ok" as const }));
+  const csrfToken = randomBytes(32).toString("hex");
+  registerGradeRoutes(app, {
+    courses,
+    settings,
+    csrfToken,
+  });
+  registerSettingsRoutes(app, { settings, credentials, csrfToken });
+  registerImportRoute(app, courses, csrfToken);
+  const syncService = new SyncService(courses, syncRuns, settings, credentials, gradeSyncAdapter);
+  registerSyncRoutes(
+    app,
+    syncRuns,
+    syncService,
+    csrfToken,
+  );
+  const scheduler = options.enableScheduler === true
+    ? new DailySyncScheduler(settings, credentials, syncRuns, syncService, (error) => {
+      app.log.error({ err: error }, "background sync failed");
+    })
+    : null;
+  if (scheduler !== null) app.addHook("onReady", async () => scheduler.start());
+  if (options.serveStatic === true) {
+    app.setNotFoundHandler((request, reply) => {
+      if (request.method === "GET" && !request.url.startsWith("/api/")) return reply.sendFile("index.html");
+      return reply.status(404).send({ code: "NOT_FOUND", message: `找不到 ${request.method} ${request.url}` });
+    });
+  }
+  app.addHook("onClose", async () => database.close());
+  app.addHook("onClose", async () => scheduler?.stop());
+  return app;
+}
+
+export function parsePort(value: string | undefined): number {
+  if (value === undefined) return 4319;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`无效端口：${value}`);
+  return port;
+}
+
+const entryPath = process.argv[1];
+if (entryPath !== undefined && import.meta.url === pathToFileURL(entryPath).href) {
+  const databasePath = process.env.GRADE_ARCHIVE_DATABASE;
+  const app = buildServer({
+    ...(databasePath === undefined ? {} : { databasePath }),
+    serveStatic: process.env.GRADE_ARCHIVE_SERVE_STATIC === "1",
+    enableScheduler: true,
+  });
+  await app.listen({ host: "127.0.0.1", port: parsePort(process.env.GRADE_ARCHIVE_PORT) });
+}
