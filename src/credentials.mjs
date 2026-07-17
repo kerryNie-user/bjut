@@ -1,9 +1,6 @@
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
-export const DEFAULT_HELPER_PATH = fileURLToPath(
-  new URL("../bin/keychain-helper", import.meta.url),
-);
+const gradeArchiveService = "cn.local.grade-archive";
 
 function valid(credentials) {
   return (
@@ -28,36 +25,55 @@ export function runProcess(executable, args, input = "") {
   });
 }
 
+function accountFrom(result) {
+  const match = `${result.stdout}\n${result.stderr}`.match(/"acct"<blob>="([^"]+)"/);
+  return match?.[1] ?? null;
+}
+
 export class CredentialStore {
   constructor({
-    helperPath = DEFAULT_HELPER_PATH,
-    runHelper = (command, input) => runProcess(helperPath, [command], input),
+    runSecurity = (args) => runProcess("/usr/bin/security", args),
   } = {}) {
-    this.runHelper = runHelper;
+    this.runSecurity = runSecurity;
+  }
+
+  async username() {
+    const result = await this.runSecurity(["find-generic-password", "-s", gradeArchiveService]);
+    if (result.code === 44) return null;
+    if (result.code !== 0) throw new Error("无法查询成绩系统钥匙串");
+    const username = accountFrom(result);
+    if (username === null || username.trim() === "") throw new Error("成绩系统钥匙串凭据无效");
+    return username;
   }
 
   async get() {
-    const result = await this.runHelper("get", "");
-    if (result.code === 2) return null;
-    if (result.code !== 0) throw new Error("无法从钥匙串读取凭据");
-    try {
-      const credentials = JSON.parse(result.stdout);
-      if (!valid(credentials)) throw new Error("invalid");
-      return credentials;
-    } catch {
-      throw new Error("钥匙串中的凭据格式无效");
-    }
+    const username = await this.username();
+    if (username === null) return null;
+    const result = await this.runSecurity([
+      "find-generic-password", "-s", gradeArchiveService, "-a", username, "-w",
+    ]);
+    if (result.code !== 0) throw new Error("无法读取成绩系统钥匙串");
+    const credentials = { username, password: result.stdout.replace(/\r?\n$/, "") };
+    if (!valid(credentials)) throw new Error("成绩系统钥匙串凭据无效");
+    return credentials;
   }
 
   async set(credentials) {
     if (!valid(credentials)) throw new Error("账号和密码不能为空");
-    const result = await this.runHelper("set", JSON.stringify(credentials));
-    if (result.code !== 0) throw new Error("无法将凭据保存到钥匙串");
+    const result = await this.runSecurity([
+      "add-generic-password", "-U", "-s", gradeArchiveService,
+      "-a", credentials.username, "-w", credentials.password,
+    ]);
+    if (result.code !== 0) throw new Error("无法将凭据保存到成绩系统钥匙串");
   }
 
   async delete() {
-    const result = await this.runHelper("delete", "");
-    if (![0, 2].includes(result.code)) throw new Error("无法删除钥匙串凭据");
+    const username = await this.username();
+    if (username === null) return;
+    const result = await this.runSecurity([
+      "delete-generic-password", "-s", gradeArchiveService, "-a", username,
+    ]);
+    if (result.code !== 0 && result.code !== 44) throw new Error("无法删除成绩系统钥匙串凭据");
   }
 }
 

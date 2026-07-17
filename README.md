@@ -15,7 +15,7 @@ BJUT Network 是一个面向 macOS 的北工大校园网与宿舍网自动登录
 bjut-network-web.command
 ```
 
-程序会启动一个仅监听 `127.0.0.1` 的本地后端并自动打开操作页。首次使用时在页面输入一次账号和密码并保存到 macOS 钥匙串；以后只需双击启动器并点击“一键登录网络”。2.4 GHz 和 5 GHz 宿舍 Wi-Fi 使用同一套凭据。
+程序会启动一个仅监听 `127.0.0.1` 的本地后端并自动打开操作页。凭据与本机“加权成绩”服务共用同一条 macOS 钥匙串记录；在任一服务更新账号或密码后，另一个服务会立即使用新凭据。2.4 GHz 和 5 GHz 宿舍 Wi-Fi 使用同一套凭据。
 
 本地页面具有以下安全边界：
 
@@ -27,8 +27,8 @@ bjut-network-web.command
 
 ## 安全设计
 
-- 账号和密码作为一个通用密码项目保存在 macOS 钥匙串中。
-- 密码通过 stdin 交给原生 Security.framework 助手，不出现在进程参数中。
+- 账号和密码作为一个通用密码项目保存在 macOS 钥匙串中，并与“加权成绩”服务共享。
+- 凭据读写通过 macOS `security` 工具完成，不写入配置、状态或日志文件。
 - 配置、状态文件和日志均不保存账号或密码。
 - 登录请求本身由学校门户规定为 HTTP，工具不会把含凭据的完整 URL 输出到终端或日志。
 - 密码错误时立即停止，不会持续重试；网络瞬时错误最多尝试三次。
@@ -36,8 +36,8 @@ bjut-network-web.command
 钥匙串项目：
 
 ```text
-Service: cn.edu.bjut.network
-Account: default
+Service: cn.local.grade-archive
+Account: 教务账号
 ```
 
 ## 首次设置
