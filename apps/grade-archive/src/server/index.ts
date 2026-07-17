@@ -10,6 +10,7 @@ import fastifyStatic from "@fastify/static";
 import { registerErrorHandler } from "./api/error-handler.js";
 import { registerGradeRoutes } from "./api/grades.js";
 import { registerImportRoute } from "./api/import.js";
+import { registerNetworkRoutes } from "./api/network.js";
 import { registerSettingsRoutes } from "./api/settings.js";
 import { registerSyncRoutes } from "./api/sync.js";
 import type { CredentialStore } from "./credentials/keychain.js";
@@ -19,6 +20,7 @@ import { createDatabase } from "./db/database.js";
 import { SettingsRepository } from "./db/settings-repository.js";
 import { SyncRepository } from "./db/sync-repository.js";
 import { ZhengfangClient } from "./jwgl/client.js";
+import { CliNetworkService, type NetworkService } from "./network/network-service.js";
 import type { GradeSyncAdapter } from "./sync/sync-service.js";
 import { SyncService } from "./sync/sync-service.js";
 import { DailySyncScheduler } from "./sync/scheduler.js";
@@ -29,6 +31,7 @@ interface BuildServerOptions {
   readonly logger?: boolean;
   readonly credentialStore?: CredentialStore;
   readonly gradeSyncAdapter?: GradeSyncAdapter;
+  readonly networkService?: NetworkService;
   readonly serveStatic?: boolean;
   readonly enableScheduler?: boolean;
 }
@@ -40,6 +43,7 @@ export function buildServer(options: BuildServerOptions = {}) {
   const syncRuns = new SyncRepository(database);
   const credentials = options.credentialStore ?? new KeychainCredentialStore();
   const gradeSyncAdapter = options.gradeSyncAdapter ?? new ZhengfangClient();
+  const networkService = options.networkService ?? new CliNetworkService();
   courses.normalizeInclusionRules();
 
   const app = Fastify({ logger: options.logger ?? true });
@@ -56,6 +60,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     csrfToken,
   });
   registerSettingsRoutes(app, { settings, credentials, csrfToken });
+  registerNetworkRoutes(app, { network: networkService, csrfToken });
   registerImportRoute(app, courses, csrfToken);
   const syncService = new SyncService(courses, syncRuns, settings, credentials, gradeSyncAdapter);
   registerSyncRoutes(

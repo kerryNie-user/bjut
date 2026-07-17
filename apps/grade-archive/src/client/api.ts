@@ -58,11 +58,26 @@ const syncRunSchema = z.object({
   errorMessage: z.string().nullable(),
 });
 const importResultSchema = z.object({ importedCount: z.number() });
+const networkStateSchema = z.enum(["online", "captive", "unknown"]);
+const networkEnvironmentSchema = z.enum(["campus", "dorm", "unknown"]);
+const networkStatusSchema = z.object({
+  configured: z.boolean(),
+  state: networkStateSchema,
+  environment: networkEnvironmentSchema,
+});
+const networkLoginSchema = z.object({
+  success: z.boolean(),
+  state: networkStateSchema,
+  environment: networkEnvironmentSchema,
+  message: z.string(),
+  code: z.string().optional(),
+});
 
 export type CourseDto = z.infer<typeof courseSchema>;
 export type DashboardDto = z.infer<typeof dashboardSchema>;
 export type InclusionStatus = z.infer<typeof inclusionSchema>;
 export type SettingsDto = z.infer<typeof settingsSchema>;
+export type NetworkStatus = z.infer<typeof networkStatusSchema>;
 
 export class ApiError extends Error {
   constructor(readonly code: string, message: string, options?: ErrorOptions) {
@@ -122,6 +137,7 @@ async function mutate(path: string, init: RequestInit): Promise<void> {
 export const getDashboard = () => request("/api/dashboard", dashboardSchema);
 export const getCourses = () => request("/api/courses", z.array(courseSchema));
 export const getSettings = () => request("/api/settings", settingsSchema);
+export const getNetworkStatus = () => request("/api/network", networkStatusSchema);
 
 export async function setCourseInclusion(id: string, inclusionStatus: InclusionStatus): Promise<void> {
   await mutate(`/api/courses/${encodeURIComponent(id)}/inclusion`, {
@@ -173,6 +189,14 @@ export async function startSync(): Promise<z.infer<typeof syncRunSchema>> {
   const response = await mutationResponse("/api/sync", { method: "POST" });
   const payload = await responsePayload(response);
   const parsed = syncRunSchema.safeParse(payload);
+  if (!parsed.success) throw new ApiError("INVALID_RESPONSE", parsed.error.message, { cause: parsed.error });
+  return parsed.data;
+}
+
+export async function loginNetwork(): Promise<z.infer<typeof networkLoginSchema>> {
+  const response = await mutationResponse("/api/network/login", { method: "POST" });
+  const payload = await responsePayload(response);
+  const parsed = networkLoginSchema.safeParse(payload);
   if (!parsed.success) throw new ApiError("INVALID_RESPONSE", parsed.error.message, { cause: parsed.error });
   return parsed.data;
 }

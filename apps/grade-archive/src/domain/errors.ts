@@ -77,3 +77,9 @@ export class SettingsError extends AppError {
     super("INVALID_SETTINGS", message);
   }
 }
+
+export class NetworkServiceError extends AppError {
+  constructor(message: string, options?: ErrorOptions) {
+    super("NETWORK_SERVICE_ERROR", message, options);
+  }
+}
