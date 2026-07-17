@@ -11,6 +11,16 @@ function json(value: unknown, status = 200) {
 describe("NetworkPage", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+  it("labels an online connection as internet when its local environment cannot be detected", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ configured: true, state: "online", environment: "unknown" })));
+
+    render(<ToastProvider><NetworkPage /></ToastProvider>);
+
+    expect(await screen.findByText("已联网")).toBeInTheDocument();
+    expect(screen.getAllByText("互联网")).toHaveLength(2);
+    expect(screen.queryByText("未识别")).not.toBeInTheDocument();
+  });
+
   it("shows the detected captive portal and logs in from the same page", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);

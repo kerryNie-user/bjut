@@ -50,10 +50,11 @@ export function NetworkPage() {
 
   const network = state.data;
   const canLogin = network.state === "captive";
+  const environment = network.state === "online" && network.environment === "unknown" ? "互联网" : environmentLabel[network.environment];
   return <section className="panel network-panel">
     <header className="panel-heading"><div><h3>网络连接</h3><span>北工大校园与宿舍网络</span></div><button className="icon-button" type="button" onClick={reload} disabled={loggingIn} aria-label="刷新网络状态" title="刷新网络状态"><RefreshCw size={16} /></button></header>
-    <div className={`network-overview ${network.state}`}><NetworkIcon state={network.state} /><div><strong>{stateLabel[network.state]}</strong><span>{environmentLabel[network.environment]}</span></div></div>
-    <dl className="network-details"><div><dt>网络环境</dt><dd>{environmentLabel[network.environment]}</dd></div><div><dt>共享凭据</dt><dd>{network.configured ? "已配置" : "未配置"}</dd></div></dl>
+    <div className={`network-overview ${network.state}`}><NetworkIcon state={network.state} /><div><strong>{stateLabel[network.state]}</strong><span>{environment}</span></div></div>
+    <dl className="network-details"><div><dt>网络环境</dt><dd>{environment}</dd></div><div><dt>共享凭据</dt><dd>{network.configured ? "已配置" : "未配置"}</dd></div></dl>
     <div className="network-actions"><button className="primary-button" type="button" onClick={() => void login()} disabled={!canLogin || loggingIn}>{loggingIn ? <RefreshCw size={15} className="spin" /> : <LogIn size={15} />}{loggingIn ? "正在登录" : "登录网络"}</button></div>
   </section>;
 }
