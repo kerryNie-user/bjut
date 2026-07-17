@@ -1,0 +1,21 @@
+{
+  "name": "bjut-network",
+  "version": "0.1.0",
+  "description": "Automatic BJUT campus and dormitory network login for macOS",
+  "type": "module",
+  "bin": { "bjut-network": "bin/bjut-network.mjs" },
+  "files": [
+    "bin/",
+    "src/",
+    "web/",
+    "native/",
+    "README.md",
+    "LICENSE",
+    "bjut-network.command",
+    "bjut-network-setup.command",
+    "bjut-network-web.command"
+  ],
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=22" },
+  "license": "MIT"
+}

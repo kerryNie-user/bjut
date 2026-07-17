@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { LoginService } from "../src/login-service.mjs";
+
+function harness({ network, credentials = null, loginResult = { success: true } } = {}) {
+  const calls = [];
+  let storedCredentials = credentials;
+  let storedState = null;
+  const service = new LoginService({
+    probeNetworkImpl: async () => network ?? { state: "online" },
+    credentialStore: {
+      get: async () => storedCredentials,
+      set: async (value) => { storedCredentials = value; },
+    },
+    campusAdapter: {
+      login: async (input) => { calls.push({ adapter: "campus", input }); return loginResult; },
+    },
+    dormAdapter: {
+      login: async (input) => {
+        calls.push({ adapter: "dorm", input });
+        return { ...loginResult, context: { clientIp: "10.0.0.2" } };
+      },
+    },
+    retryLoginImpl: async (operation) => operation(),
+    stateStore: { save: async (value) => { storedState = value; } },
+  });
+  return {
+    service,
+    calls,
+    credentials: () => storedCredentials,
+    state: () => storedState,
+  };
+}
+
+test("reports configuration and network state without returning credentials", async () => {
+  const h = harness({
+    network: { state: "captive", environment: "dorm", portalUrl: "http://10.0.0.1/" },
+    credentials: { username: "student", password: "secret" },
+  });
+  const result = await h.service.status();
+  assert.deepEqual(result, { configured: true, state: "captive", environment: "dorm" });
+  assert.doesNotMatch(JSON.stringify(result), /student|secret/);
+});
+
+test("saves credentials and never returns their values", async () => {
+  const h = harness();
+  const result = await h.service.saveCredentials({ username: "student", password: "secret" });
+  assert.deepEqual(result, { configured: true });
+  assert.deepEqual(h.credentials(), { username: "student", password: "secret" });
+  assert.doesNotMatch(JSON.stringify(result), /student|secret/);
+});
+
+test("does not authenticate when Internet access already exists", async () => {
+  const h = harness({ credentials: { username: "student", password: "secret" } });
+  assert.deepEqual(await h.service.login(), {
+    success: true,
+    state: "online",
+    environment: "unknown",
+    message: "已经联网，无需重复认证。",
+  });
+  assert.equal(h.calls.length, 0);
+});
+
+test("requires setup when credentials are missing", async () => {
+  const h = harness({
+    network: { state: "captive", environment: "campus", portalUrl: "http://wlgn.bjut.edu.cn/" },
+  });
+  const result = await h.service.login();
+  assert.equal(result.success, false);
+  assert.equal(result.code, "setup_required");
+  assert.equal(h.calls.length, 0);
+});
+
+test("routes dorm login and stores only non-secret state", async () => {
+  const h = harness({
+    network: { state: "captive", environment: "dorm", portalUrl: "http://10.0.0.1/" },
+    credentials: { username: "student", password: "secret" },
+  });
+  const result = await h.service.login();
+  assert.equal(result.success, true);
+  assert.equal(result.environment, "dorm");
+  assert.equal(h.calls[0].adapter, "dorm");
+  assert.equal(h.calls[0].input.credentials.password, "secret");
+  assert.doesNotMatch(JSON.stringify(result), /student|secret/);
+  assert.doesNotMatch(JSON.stringify(h.state()), /student|secret/);
+});
+
+test("returns a sanitized credential rejection", async () => {
+  const h = harness({
+    network: { state: "captive", environment: "campus", portalUrl: "http://wlgn.bjut.edu.cn/" },
+    credentials: { username: "student", password: "secret" },
+    loginResult: { success: false, credentialRejected: true, message: "student secret" },
+  });
+  const result = await h.service.login();
+  assert.deepEqual(result, {
+    success: false,
+    state: "captive",
+    environment: "campus",
+    code: "credential_rejected",
+    message: "账号或密码错误。",
+  });
+});

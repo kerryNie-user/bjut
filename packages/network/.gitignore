@@ -1,0 +1,6 @@
+.worktrees/
+node_modules/
+*.tgz
+.DS_Store
+bin/keychain-helper-arm64
+bin/keychain-helper-x86_64
