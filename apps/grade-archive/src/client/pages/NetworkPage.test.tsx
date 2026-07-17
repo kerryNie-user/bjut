@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/ToastProvider";
@@ -22,23 +22,14 @@ describe("NetworkPage", () => {
     expect(screen.queryByText("未识别")).not.toBeInTheDocument();
   });
 
-  it("shows the detected captive portal and logs in from the same page", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const path = String(input);
-      if (path === "/api/network" && init?.method === undefined) return json({ configured: true, state: "captive", environment: "dorm", ssid: null });
-      if (path === "/api/session") return json({ csrfToken: "n".repeat(64) });
-      if (path === "/api/network/login" && init?.method === "POST") {
-        return json({ success: true, state: "online", environment: "dorm", message: "宿舍网认证成功。" });
-      }
-      throw new Error(`未处理请求：${path}`);
-    }));
+  it("shows a detected captive portal without redundant login controls", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ configured: true, state: "captive", environment: "dorm", ssid: null })));
 
     render(<ToastProvider><NetworkPage /></ToastProvider>);
 
     expect(await screen.findByText("等待认证")).toBeInTheDocument();
     expect(screen.getAllByText("宿舍网")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: "登录网络" }));
-
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("宿舍网认证成功。"));
+    expect(screen.queryByRole("button", { name: "登录网络" })).not.toBeInTheDocument();
+    expect(screen.queryByText("共享凭据")).not.toBeInTheDocument();
   });
 });
