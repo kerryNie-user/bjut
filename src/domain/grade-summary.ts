@@ -15,7 +15,9 @@ export interface SemesterSummary extends GradeSummary {
   readonly totalCourseCount: number;
 }
 
-export function calculateGradeSummary(courses: readonly Course[]): GradeSummary {
+export type CalculationScope = "all-completed" | "included";
+
+export function calculateGradeSummary(courses: readonly Course[], scope: CalculationScope = "included"): GradeSummary {
   let includedCredits = 0;
   let weightedPoints = 0;
   let pendingCount = 0;
@@ -27,7 +29,7 @@ export function calculateGradeSummary(courses: readonly Course[]): GradeSummary 
     if (course.inclusionStatus === "pending") {
       pendingCount += 1;
     }
-    if (course.inclusionStatus !== "included" || course.scoreNumeric === null) {
+    if (course.scoreNumeric === null || (scope === "included" && course.inclusionStatus !== "included")) {
       continue;
     }
     includedCredits += course.credits;
@@ -42,7 +44,10 @@ export function calculateGradeSummary(courses: readonly Course[]): GradeSummary 
   };
 }
 
-export function calculateSemesterSummaries(courses: readonly Course[]): SemesterSummary[] {
+export function calculateSemesterSummaries(
+  courses: readonly Course[],
+  scope: CalculationScope = "included",
+): SemesterSummary[] {
   const grouped = new Map<string, Course[]>();
   for (const course of courses) {
     const group = grouped.get(course.termCode);
@@ -60,6 +65,6 @@ export function calculateSemesterSummaries(courses: readonly Course[]): Semester
       termName: termCourses[0]?.termName ?? termCode,
       completedCourseCount: termCourses.filter((course) => course.scoreNumeric !== null).length,
       totalCourseCount: termCourses.length,
-      ...calculateGradeSummary(termCourses),
+      ...calculateGradeSummary(termCourses, scope),
     }));
 }

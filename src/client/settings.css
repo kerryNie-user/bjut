@@ -1,0 +1,16 @@
+.settings-check {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  color: #516069;
+  font-size: 11px;
+}
+
+.settings-check input {
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  padding: 0;
+  accent-color: var(--accent);
+}

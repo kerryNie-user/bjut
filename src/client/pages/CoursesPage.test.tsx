@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ToastProvider } from "../components/ToastProvider";
 import { CoursesPage } from "./CoursesPage";
 
 const course = {
@@ -81,6 +82,10 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+function renderPage() {
+  return render(<ToastProvider><CoursesPage /></ToastProvider>);
+}
+
 describe("CoursesPage", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -94,10 +99,13 @@ describe("CoursesPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<CoursesPage />);
+    renderPage();
 
     expect(await screen.findByText("0 门课程")).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("无法访问教务系统：fetch failed");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("无法访问教务系统：fetch failed");
+    expect(alert).toHaveClass("toast", "error");
+    expect(document.querySelector(".course-feedback")).not.toBeInTheDocument();
     expect(screen.queryByText("高等数学")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
     await waitFor(() => expect(
@@ -114,7 +122,7 @@ describe("CoursesPage", () => {
       throw new Error(`未处理请求：${path}`);
     }));
 
-    render(<CoursesPage />);
+    renderPage();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("尚未配置教务系统账号密码");
     expect(screen.getByRole("link", { name: "去设置" })).toHaveAttribute("href", "/settings");
@@ -140,7 +148,7 @@ describe("CoursesPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<CoursesPage />);
+    renderPage();
 
     expect(await screen.findByText("高级语言程序设计")).toBeInTheDocument();
     expect(screen.queryByText("来源")).not.toBeInTheDocument();
@@ -163,7 +171,7 @@ describe("CoursesPage", () => {
       throw new Error(`未处理请求：${path}`);
     }));
 
-    render(<CoursesPage />);
+    renderPage();
 
     expect(await screen.findByText("高级语言程序设计")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
@@ -181,7 +189,7 @@ describe("CoursesPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<CoursesPage />);
+    renderPage();
 
     expect(await screen.findByText("高级语言程序设计")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "高级语言程序设计计入状态" })).not.toBeInTheDocument();
@@ -197,7 +205,7 @@ describe("CoursesPage", () => {
 
   it("defaults to the latest semester, switches terms, and scopes search", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json([course, latestCourse])));
-    render(<CoursesPage />);
+    renderPage();
 
     expect(await screen.findByText("数据结构与算法")).toBeInTheDocument();
     expect(screen.queryByText("高级语言程序设计")).not.toBeInTheDocument();
@@ -213,21 +221,15 @@ describe("CoursesPage", () => {
     expect(screen.queryByText("数据结构与算法")).not.toBeInTheDocument();
   });
 
-  it("filters the selected semester to courses that count toward final weighted average", async () => {
+  it("does not render the weighted-only switch because it is a global setting", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json([latestCourse, excludedLatestCourse, unscoredLatestCourse])));
-    render(<CoursesPage />);
+    renderPage();
 
     expect(await screen.findByText("数据结构与算法")).toBeInTheDocument();
     expect(screen.getByText("中共党史")).toBeInTheDocument();
     expect(screen.getByText("计算机组成课设")).toBeInTheDocument();
     expect(screen.getByText("3 门课程")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("checkbox", { name: "只看计入最终加权" }));
-
-    expect(await screen.findByText("1 门课程")).toBeInTheDocument();
-    expect(screen.getByText("数据结构与算法")).toBeInTheDocument();
-    expect(screen.queryByText("中共党史")).not.toBeInTheDocument();
-    expect(screen.queryByText("计算机组成课设")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "只看计入最终加权" })).not.toBeInTheDocument();
   });
 
   it("keeps the selected semester when synchronization adds a newer term", async () => {
@@ -252,7 +254,7 @@ describe("CoursesPage", () => {
       });
       throw new Error(`未处理请求：${path}`);
     }));
-    render(<CoursesPage />);
+    renderPage();
 
     await screen.findByText("数据结构与算法");
     fireEvent.click(screen.getByRole("button", { name: "2024–2025 秋季，1 门课程" }));
@@ -293,7 +295,7 @@ describe("CoursesPage", () => {
       }
       throw new Error(`未处理请求：${path}`);
     }));
-    render(<CoursesPage />);
+    renderPage();
 
     await screen.findByText("数据结构与算法");
     fireEvent.click(screen.getByRole("button", { name: "2024–2025 秋季，1 门课程" }));

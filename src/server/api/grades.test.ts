@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Course } from "../../domain/course.js";
 import { CourseRepository } from "../db/course-repository.js";
 import { createDatabase } from "../db/database.js";
+import { SettingsRepository } from "../db/settings-repository.js";
 import { buildServer } from "../index.js";
 
 describe("grade APIs", () => {
@@ -144,6 +145,88 @@ describe("grade APIs", () => {
     expect(response.body.split("\n")[0]).toBe("\uFEFF学期,课程代码,课程,成绩,学分,计入状态");
     expect(response.body).not.toContain("来源");
     expect(response.body).not.toContain("jwgl");
+    await app.close();
+  });
+
+  it("applies the weighted-only setting to course history and dashboard views", async () => {
+    const database = createDatabase(":memory:");
+    const repository = new CourseRepository(database);
+    repository.upsertMany([
+      {
+        id: "included",
+        externalId: "included",
+        courseCode: "CS101",
+        name: "数据结构",
+        termCode: "2025-2026-1",
+        termName: "2025-2026-1",
+        scoreNumeric: 90,
+        scoreText: "90",
+        credits: 3,
+        category: "学科基础必修课",
+        inclusionStatus: "included",
+        inclusionSource: "rule",
+        source: "jwgl",
+      },
+      {
+        id: "excluded",
+        externalId: "excluded",
+        courseCode: "HIS101",
+        name: "中共党史",
+        termCode: "2025-2026-1",
+        termName: "2025-2026-1",
+        scoreNumeric: 98,
+        scoreText: "98",
+        credits: 1,
+        category: "通识教育选修课",
+        inclusionStatus: "excluded",
+        inclusionSource: "rule",
+        source: "jwgl",
+      },
+      {
+        id: "unscored",
+        externalId: "unscored",
+        courseCode: "LAB101",
+        name: "课程设计",
+        termCode: "2025-2026-1",
+        termName: "2025-2026-1",
+        scoreNumeric: null,
+        scoreText: null,
+        credits: 1,
+        category: "实践环节必修课",
+        inclusionStatus: "included",
+        inclusionSource: "rule",
+        source: "jwgl",
+      },
+    ]);
+    const settings = new SettingsRepository(database);
+    const app = buildServer({ database, logger: false });
+
+    const allDashboardResponse = await app.inject({ method: "GET", url: "/api/dashboard" });
+    expect(allDashboardResponse.statusCode).toBe(200);
+    expect(allDashboardResponse.json()).toMatchObject({
+      weightedAverage: 92,
+      includedCredits: 4,
+      weightedPoints: 368,
+      completedCourseCount: 2,
+      totalCourseCount: 3,
+    });
+
+    settings.setBoolean("weighted_only", true);
+
+    const coursesResponse = await app.inject({ method: "GET", url: "/api/courses" });
+    expect(coursesResponse.statusCode).toBe(200);
+    expect(coursesResponse.json<Array<{ name: string }>>().map((course) => course.name)).toEqual(["数据结构"]);
+
+    const dashboardResponse = await app.inject({ method: "GET", url: "/api/dashboard" });
+    expect(dashboardResponse.statusCode).toBe(200);
+    expect(dashboardResponse.json()).toMatchObject({
+      weightedAverage: 90,
+      includedCredits: 3,
+      completedCourseCount: 1,
+      totalCourseCount: 1,
+      pendingCount: 0,
+      recentCourses: [{ name: "数据结构" }],
+    });
     await app.close();
   });
 });

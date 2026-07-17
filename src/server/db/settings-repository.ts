@@ -19,4 +19,16 @@ export class SettingsRepository {
       `)
       .run(key, value);
   }
+
+  getBoolean(key: string, fallback: boolean): boolean {
+    const value = this.get(key);
+    if (value === null) return fallback;
+    if (value === "1") return true;
+    if (value === "0") return false;
+    throw new Error(`设置 ${key} 的布尔值无效：${value}`);
+  }
+
+  setBoolean(key: string, value: boolean): void {
+    this.set(key, value ? "1" : "0");
+  }
 }

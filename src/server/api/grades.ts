@@ -1,13 +1,16 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
+import { countsTowardFinalWeighted } from "../../domain/course-inclusion.js";
 import { calculateGradeSummary, calculateSemesterSummaries } from "../../domain/grade-summary.js";
 import { RequestRejectedError } from "../../domain/errors.js";
 import type { CourseRepository } from "../db/course-repository.js";
+import type { SettingsRepository } from "../db/settings-repository.js";
 import { assertLocalMutation } from "./mutation-guard.js";
 
 interface GradeRouteServices {
   readonly courses: CourseRepository;
+  readonly settings: SettingsRepository;
   readonly csrfToken: string;
 }
 
@@ -21,22 +24,33 @@ function escapeCsv(value: string | number | null): string {
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
+function visibleCourses(services: GradeRouteServices) {
+  const courses = services.courses.list();
+  return services.settings.getBoolean("weighted_only", false)
+    ? courses.filter(countsTowardFinalWeighted)
+    : courses;
+}
+
 export function registerGradeRoutes(app: FastifyInstance, services: GradeRouteServices): void {
   app.get("/api/session", async () => ({ csrfToken: services.csrfToken }));
 
   app.get("/api/dashboard", async () => {
-    const courses = services.courses.list();
-    const summary = calculateGradeSummary(courses);
+    const weightedOnly = services.settings.getBoolean("weighted_only", false);
+    const allCourses = services.courses.list();
+    const courses = weightedOnly ? allCourses.filter(countsTowardFinalWeighted) : allCourses;
+    const scope = weightedOnly ? "included" : "all-completed";
+    const summary = calculateGradeSummary(courses, scope);
     return {
+      weightedOnly,
       ...summary,
       completedCourseCount: courses.filter((course) => course.scoreNumeric !== null).length,
       totalCourseCount: courses.length,
-      semesters: calculateSemesterSummaries(courses),
+      semesters: calculateSemesterSummaries(courses, scope),
       recentCourses: courses.filter((course) => course.scoreNumeric !== null).toReversed().slice(0, 5),
     };
   });
 
-  app.get("/api/courses", async () => services.courses.list());
+  app.get("/api/courses", async () => visibleCourses(services));
 
   app.patch<{ Params: { id: string } }>(
     "/api/courses/:id/inclusion",

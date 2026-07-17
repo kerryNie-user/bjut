@@ -27,6 +27,7 @@ const semesterSchema = z.object({
   totalCourseCount: z.number(),
 });
 const dashboardSchema = z.object({
+  weightedOnly: z.boolean(),
   weightedAverage: z.number().nullable(),
   includedCredits: z.number(),
   weightedPoints: z.number(),
@@ -43,6 +44,7 @@ const settingsSchema = z.object({
   hasPassword: z.boolean(),
   syncTime: z.string(),
   baseUrl: z.string(),
+  weightedOnly: z.boolean(),
 });
 const syncRunSchema = z.object({
   id: z.number(),
@@ -137,11 +139,19 @@ export async function saveCredentials(username: string, password: string): Promi
   });
 }
 
-export async function saveSettings(syncTime: string, baseUrl: string): Promise<void> {
-  await mutate("/api/settings", {
-    method: "PUT",
+export async function saveSyncSettings(syncTime: string, baseUrl: string): Promise<void> {
+  await mutate("/api/settings/sync", {
+    method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ syncTime, baseUrl }),
+  });
+}
+
+export async function saveWeightedOnly(weightedOnly: boolean): Promise<void> {
+  await mutate("/api/settings/weighted-only", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ weightedOnly }),
   });
 }
 

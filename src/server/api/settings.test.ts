@@ -46,8 +46,79 @@ describe("settings APIs", () => {
       hasPassword: true,
       syncTime: "08:30",
       baseUrl: "https://jwglxt.bjut.edu.cn/",
+      weightedOnly: false,
     });
     expect(JSON.stringify(response.json())).not.toContain("secret");
+    await app.close();
+  });
+
+  it("stores the global weighted-only display setting", async () => {
+    const app = buildServer({ databasePath: ":memory:", logger: false, credentialStore: new MemoryCredentialStore() });
+    const session = await app.inject({ method: "GET", url: "/api/session" });
+    const { csrfToken } = session.json<{ csrfToken: string }>();
+
+    const save = await app.inject({
+      method: "PUT",
+      url: "/api/settings",
+      headers: { origin: "http://127.0.0.1:4318", "x-csrf-token": csrfToken },
+      payload: {
+        syncTime: "07:40",
+        baseUrl: "https://jwglxt.bjut.edu.cn/",
+        weightedOnly: true,
+      },
+    });
+    expect(save.statusCode).toBe(204);
+
+    const response = await app.inject({ method: "GET", url: "/api/settings" });
+    expect(response.json()).toMatchObject({
+      syncTime: "07:40",
+      baseUrl: "https://jwglxt.bjut.edu.cn/",
+      weightedOnly: true,
+    });
+    await app.close();
+  });
+
+  it("updates the weighted-only display setting independently", async () => {
+    const app = buildServer({ databasePath: ":memory:", logger: false, credentialStore: new MemoryCredentialStore() });
+    const session = await app.inject({ method: "GET", url: "/api/session" });
+    const { csrfToken } = session.json<{ csrfToken: string }>();
+
+    const save = await app.inject({
+      method: "PATCH",
+      url: "/api/settings/weighted-only",
+      headers: { origin: "http://127.0.0.1:4318", "x-csrf-token": csrfToken },
+      payload: { weightedOnly: true },
+    });
+    expect(save.statusCode).toBe(204);
+
+    const response = await app.inject({ method: "GET", url: "/api/settings" });
+    expect(response.json()).toMatchObject({
+      syncTime: "08:30",
+      baseUrl: "https://jwglxt.bjut.edu.cn/",
+      weightedOnly: true,
+    });
+    await app.close();
+  });
+
+  it("updates sync settings independently", async () => {
+    const app = buildServer({ databasePath: ":memory:", logger: false, credentialStore: new MemoryCredentialStore() });
+    const session = await app.inject({ method: "GET", url: "/api/session" });
+    const { csrfToken } = session.json<{ csrfToken: string }>();
+
+    const save = await app.inject({
+      method: "PATCH",
+      url: "/api/settings/sync",
+      headers: { origin: "http://127.0.0.1:4318", "x-csrf-token": csrfToken },
+      payload: { syncTime: "07:40", baseUrl: "https://jwglxt.bjut.edu.cn/" },
+    });
+    expect(save.statusCode).toBe(204);
+
+    const response = await app.inject({ method: "GET", url: "/api/settings" });
+    expect(response.json()).toMatchObject({
+      syncTime: "07:40",
+      baseUrl: "https://jwglxt.bjut.edu.cn/",
+      weightedOnly: false,
+    });
     await app.close();
   });
 });

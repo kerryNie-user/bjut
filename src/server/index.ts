@@ -52,6 +52,7 @@ export function buildServer(options: BuildServerOptions = {}) {
   const csrfToken = randomBytes(32).toString("hex");
   registerGradeRoutes(app, {
     courses,
+    settings,
     csrfToken,
   });
   registerSettingsRoutes(app, { settings, credentials, csrfToken });

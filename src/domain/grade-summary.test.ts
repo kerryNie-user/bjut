@@ -44,6 +44,22 @@ describe("calculateGradeSummary", () => {
     });
   });
 
+  it("calculates every completed course when the scope is all-completed", () => {
+    const summary = calculateGradeSummary([
+      course("A", 90, 3, "included"),
+      course("B", 100, 2, "excluded"),
+      course("C", 80, 1, "pending"),
+      course("D", null, 2, "included"),
+    ], "all-completed");
+
+    expect(summary).toEqual({
+      weightedAverage: 550 / 6,
+      includedCredits: 6,
+      weightedPoints: 550,
+      pendingCount: 1,
+    });
+  });
+
   it("rejects a non-positive credit value", () => {
     expect(() => calculateGradeSummary([course("A", 90, 0, "included")])).toThrowError(
       InvalidCourseError,

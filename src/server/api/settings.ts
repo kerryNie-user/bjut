@@ -17,9 +17,17 @@ const credentialSchema = z.object({
   password: z.string().min(1, "教务密码不能为空"),
 });
 
-const settingsSchema = z.object({
+const syncSettingsSchema = z.object({
   syncTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "同步时间必须使用 HH:mm 格式"),
   baseUrl: z.url().refine((url) => url.startsWith("https://"), "教务地址必须使用 HTTPS"),
+});
+
+const settingsSchema = syncSettingsSchema.extend({
+  weightedOnly: z.boolean(),
+});
+
+const weightedOnlySchema = z.object({
+  weightedOnly: z.boolean(),
 });
 
 export function registerSettingsRoutes(app: FastifyInstance, services: SettingsRouteServices): void {
@@ -30,6 +38,7 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
       hasPassword: username.length > 0 ? await services.credentials.has(username) : false,
       syncTime: services.settings.get("sync_time") ?? "08:30",
       baseUrl: services.settings.get("base_url") ?? "https://jwglxt.bjut.edu.cn/",
+      weightedOnly: services.settings.getBoolean("weighted_only", false),
     };
   });
 
@@ -49,6 +58,28 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
     const parsed = settingsSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new RequestRejectedError("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "设置无效");
+    }
+    services.settings.set("sync_time", parsed.data.syncTime);
+    services.settings.set("base_url", parsed.data.baseUrl);
+    services.settings.setBoolean("weighted_only", parsed.data.weightedOnly);
+    return reply.status(204).send();
+  });
+
+  app.patch("/api/settings/weighted-only", async (request, reply) => {
+    assertLocalMutation(request, services.csrfToken);
+    const parsed = weightedOnlySchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new RequestRejectedError("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "显示设置无效");
+    }
+    services.settings.setBoolean("weighted_only", parsed.data.weightedOnly);
+    return reply.status(204).send();
+  });
+
+  app.patch("/api/settings/sync", async (request, reply) => {
+    assertLocalMutation(request, services.csrfToken);
+    const parsed = syncSettingsSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new RequestRejectedError("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "同步设置无效");
     }
     services.settings.set("sync_time", parsed.data.syncTime);
     services.settings.set("base_url", parsed.data.baseUrl);

@@ -1,4 +1,4 @@
-import type { InclusionStatus } from "./course.js";
+import type { Course, InclusionStatus } from "./course.js";
 
 const includedCategories = new Set([
   "公共基础必修课",
@@ -21,4 +21,8 @@ export function inclusionStatusForCategory(category: string | null): InclusionSt
 
 export function isInclusionEditable(category: string | null): boolean {
   return inclusionStatusForCategory(category) === "pending";
+}
+
+export function countsTowardFinalWeighted(course: Pick<Course, "inclusionStatus" | "scoreNumeric">): boolean {
+  return course.inclusionStatus === "included" && course.scoreNumeric !== null;
 }
