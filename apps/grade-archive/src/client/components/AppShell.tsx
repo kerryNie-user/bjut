@@ -1,6 +1,10 @@
 import { BookOpen, Database, LayoutDashboard, Settings, Wifi } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
+import { getNetworkStatus } from "../api";
+import { useApiQuery } from "../hooks/useApiQuery";
+import "../network-status.css";
+
 const navigation = [
   { to: "/", label: "总览", icon: LayoutDashboard },
   { to: "/courses", label: "课程历史", icon: BookOpen },
@@ -15,12 +19,25 @@ const titles: Readonly<Record<string, string>> = {
   "/settings": "设置",
 };
 
+const networkLabels = {
+  online: "已联网",
+  captive: "等待认证",
+  unknown: "状态未知",
+} as const;
+
+function NetworkStatus() {
+  const { state } = useApiQuery(getNetworkStatus);
+  const tone = state.status === "success" ? state.data.state : state.status;
+  const label = state.status === "loading" ? "检查中" : state.status === "error" ? "状态不可用" : networkLabels[state.data.state];
+  return <div className={`network-status ${tone}`} role="status" aria-label="网络状态"><i />{label}</div>;
+}
+
 export function AppShell() {
   const location = useLocation();
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><Database size={19} aria-hidden="true" /><h1>成绩档案</h1></div>
+        <div className="brand"><Database size={19} aria-hidden="true" /><h1>BJUT</h1></div>
         <nav aria-label="主导航">
           {navigation.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} end={to === "/"}>
@@ -32,7 +49,7 @@ export function AppShell() {
       <div className="workspace">
         <header className="topbar">
           <h2>{titles[location.pathname] ?? "成绩档案"}</h2>
-          <div className="local-status"><i />仅本机</div>
+          <NetworkStatus />
         </header>
         <div className="page"><Outlet /></div>
       </div>

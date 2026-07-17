@@ -1,0 +1,19 @@
+.network-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #56636b;
+  font-size: 12px;
+}
+
+.network-status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #87949b;
+}
+
+.network-status.online i { background: #2a8b6c; }
+.network-status.captive i { background: #c78b24; }
+.network-status.unknown i,
+.network-status.error i { background: var(--danger); }

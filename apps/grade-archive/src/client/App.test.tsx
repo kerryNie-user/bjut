@@ -10,10 +10,24 @@ describe("application shell", () => {
     window.history.replaceState({}, "", "/");
   });
 
-  it("shows the grade archive name", () => {
+  it("shows the BJUT brand and current online status", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/network") {
+        return new Response(JSON.stringify({
+          configured: true,
+          state: "online",
+          environment: "dorm",
+          ssid: "bjut-sushe-5G-pFp4",
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    }));
+
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "成绩档案" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "BJUT" })).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "网络状态" })).toHaveTextContent("已联网");
+    expect(screen.getByRole("status", { name: "网络状态" })).toHaveClass("online");
     expect(screen.queryByRole("link", { name: "同步记录" })).not.toBeInTheDocument();
   });
 
