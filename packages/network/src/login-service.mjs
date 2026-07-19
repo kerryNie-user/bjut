@@ -4,12 +4,7 @@ import { probeNetwork } from "./discovery.mjs";
 import * as dorm from "./dorm.mjs";
 import { retryLogin } from "./retry.mjs";
 import { StateStore } from "./state.mjs";
-import { readWifiSsid } from "./wifi.mjs";
-
-function environmentOf(network, ssid = null) {
-  if (["campus", "dorm"].includes(network?.environment)) return network.environment;
-  return ssid?.toLowerCase().startsWith("bjut-sushe-") ? "dorm" : "unknown";
-}
+import { readWifiSsid, resolveNetwork } from "./wifi.mjs";
 
 export class LoginService {
   constructor({
@@ -31,15 +26,16 @@ export class LoginService {
   }
 
   async status() {
-    const [network, credentials, ssid] = await Promise.all([
+    const [probedNetwork, credentials, ssid] = await Promise.all([
       this.probeNetwork(),
       this.credentialStore.get(),
       this.readWifiSsid(),
     ]);
+    const network = resolveNetwork(probedNetwork, ssid);
     return {
       configured: Boolean(credentials),
-      state: network?.state ?? "unknown",
-      environment: environmentOf(network, ssid),
+      state: network.state,
+      environment: network.environment,
       ssid,
     };
   }
@@ -50,8 +46,9 @@ export class LoginService {
   }
 
   async login() {
-    const network = await this.probeNetwork();
-    const environment = environmentOf(network);
+    const [probedNetwork, ssid] = await Promise.all([this.probeNetwork(), this.readWifiSsid()]);
+    const network = resolveNetwork(probedNetwork, ssid);
+    const environment = network.environment;
     if (network.state === "online") {
       return {
         success: true,

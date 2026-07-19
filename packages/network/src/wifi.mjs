@@ -1,5 +1,25 @@
 import { runProcess } from "./credentials.mjs";
 
+const campusPortal = "http://wlgn.bjut.edu.cn/";
+
+export function resolveNetwork(network, ssid) {
+  const resolved = { ...network, state: network?.state ?? "unknown" };
+  if (["campus", "dorm"].includes(resolved.environment)) return resolved;
+  const name = ssid?.trim().toLowerCase();
+  if (name === "bjut_wifi") {
+    return {
+      ...resolved,
+      state: resolved.state === "unknown" ? "captive" : resolved.state,
+      environment: "campus",
+      portalUrl: resolved.portalUrl || campusPortal,
+    };
+  }
+  return {
+    ...resolved,
+    environment: name?.startsWith("bjut-sushe-") ? "dorm" : "unknown",
+  };
+}
+
 export function parseWifiSsid(report) {
   const sections = report?.SPAirPortDataType;
   if (!Array.isArray(sections)) throw new Error("Wi-Fi 系统报告结构无效");

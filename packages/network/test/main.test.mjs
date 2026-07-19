@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { main } from "../src/main.mjs";
 
-function harness({ probe, credentials = null, loginResult = { success: true } } = {}) {
+function harness({ probe, credentials = null, loginResult = { success: true }, ssid = null } = {}) {
   const messages = [];
   const calls = [];
   let savedCredentials = credentials;
@@ -38,6 +38,7 @@ function harness({ probe, credentials = null, loginResult = { success: true } } 
       calls.push({ adapter: "web" });
       return { url: "http://127.0.0.1:17321" };
     },
+    readWifiSsidImpl: async () => ssid,
   };
   return { options, messages, calls, credentials: () => savedCredentials, state: () => savedState };
 }
@@ -92,4 +93,16 @@ test("routes campus login without exposing credentials in output", async () => {
   assert.equal(await main(["login"], h.options), 0);
   assert.equal(h.calls[0].adapter, "campus");
   assert.doesNotMatch(h.messages.join(" "), /student|secret/);
+});
+
+test("routes bjut_wifi to the wlgn campus portal when generic probes fail", async () => {
+  const h = harness({
+    probe: { state: "unknown", environment: "unknown" },
+    credentials: { username: "student", password: "secret" },
+    ssid: "bjut_wifi",
+  });
+
+  assert.equal(await main(["login", "--non-interactive"], h.options), 0);
+  assert.equal(h.calls[0].adapter, "campus");
+  assert.equal(h.calls[0].value.portalUrl, "http://wlgn.bjut.edu.cn/");
 });

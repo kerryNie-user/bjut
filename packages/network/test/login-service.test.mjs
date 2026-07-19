@@ -56,6 +56,28 @@ test("recognizes a dormitory Wi-Fi from its SSID after Internet access is availa
   });
 });
 
+test("recognizes bjut_wifi as the campus network after Internet access is available", async () => {
+  const h = harness({ network: { state: "online" }, ssid: "bjut_wifi" });
+
+  assert.deepEqual(await h.service.status(), {
+    configured: false,
+    state: "online",
+    environment: "campus",
+    ssid: "bjut_wifi",
+  });
+});
+
+test("uses the known campus portal when generic captive probes cannot identify bjut_wifi", async () => {
+  const h = harness({ network: { state: "unknown", environment: "unknown" }, ssid: "bjut_wifi" });
+
+  assert.deepEqual(await h.service.status(), {
+    configured: false,
+    state: "captive",
+    environment: "campus",
+    ssid: "bjut_wifi",
+  });
+});
+
 test("saves credentials and never returns their values", async () => {
   const h = harness();
   const result = await h.service.saveCredentials({ username: "student", password: "secret" });
