@@ -1,7 +1,7 @@
 import { AlertTriangle, CheckCircle2, RefreshCw, Wifi, WifiOff } from "lucide-react";
 
-import { getNetworkStatus, type NetworkStatus } from "../api";
-import { useApiQuery } from "../hooks/useApiQuery";
+import type { NetworkStatus } from "../api";
+import { useNetworkStatus } from "../hooks/useNetworkStatus";
 import "../network.css";
 
 const environmentLabel: Readonly<Record<NetworkStatus["environment"], string>> = {
@@ -21,7 +21,7 @@ function NetworkIcon({ state }: { state: NetworkStatus["state"] }) {
 }
 
 export function NetworkPage() {
-  const { state, reload } = useApiQuery(getNetworkStatus);
+  const { state, reload } = useNetworkStatus();
 
   if (state.status === "loading") return <div className="loading">正在检查网络状态...</div>;
   if (state.status === "error") return <div className="error-state" role="alert"><AlertTriangle /><div><strong>无法检查网络</strong><p>{state.error.message}</p><button type="button" onClick={reload}><RefreshCw size={15} />重试</button></div></div>;

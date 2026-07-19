@@ -1,8 +1,7 @@
 import { BookOpen, Database, LayoutDashboard, Settings, Wifi } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
-import { getNetworkStatus } from "../api";
-import { useApiQuery } from "../hooks/useApiQuery";
+import { useNetworkStatus } from "../hooks/useNetworkStatus";
 import "../network-status.css";
 
 const navigation = [
@@ -26,7 +25,7 @@ const networkLabels = {
 } as const;
 
 function NetworkStatus() {
-  const { state } = useApiQuery(getNetworkStatus);
+  const { state } = useNetworkStatus();
   const tone = state.status === "success" ? state.data.state : state.status;
   const label = state.status === "loading" ? "检查中" : state.status === "error" ? "状态不可用" : networkLabels[state.data.state];
   return <div className={`network-status ${tone}`} role="status" aria-label="网络状态"><i />{label}</div>;
