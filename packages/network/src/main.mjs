@@ -7,7 +7,7 @@ import * as dorm from "./dorm.mjs";
 import { retryLogin } from "./retry.mjs";
 import { StateStore } from "./state.mjs";
 import { startWebServer } from "./web-server.mjs";
-import { readWifiSsid, resolveNetwork } from "./wifi.mjs";
+import { connectWifi, findPreferredWifi, readWifiSsid, resolveNetwork } from "./wifi.mjs";
 
 function environmentName(environment) {
   return environment === "dorm" ? "宿舍网" : environment === "campus" ? "校园网" : "未知网络";
@@ -27,6 +27,8 @@ export async function main(
     agentManager = agent,
     webServerStarter = startWebServer,
     readWifiSsidImpl = readWifiSsid,
+    findPreferredWifiImpl = findPreferredWifi,
+    connectWifiImpl = connectWifi,
   } = {},
 ) {
   const args = parseArgs(argv);
@@ -73,10 +75,21 @@ export async function main(
   }
 
   if (args.command === "login") {
-    const network = resolveNetwork(await probeNetworkImpl(), await readWifiSsidImpl());
+    let ssid = await readWifiSsidImpl();
+    let network = resolveNetwork(await probeNetworkImpl(), ssid);
     if (network.state === "online") {
       io.log("已经联网，无需重复认证。");
       return 0;
+    }
+    const candidate = await findPreferredWifiImpl();
+    if (candidate && candidate.ssid !== ssid) {
+      await connectWifiImpl(candidate);
+      ssid = await readWifiSsidImpl();
+      network = resolveNetwork(await probeNetworkImpl(), ssid);
+      if (network.state === "online") {
+        io.log(`已连接 ${candidate.ssid}，无需重复认证。`);
+        return 0;
+      }
     }
     if (network.state !== "captive" || !["campus", "dorm"].includes(network.environment)) {
       io.error("未发现可识别的北工大认证门户。");

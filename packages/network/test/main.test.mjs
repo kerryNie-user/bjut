@@ -3,14 +3,16 @@ import { test } from "node:test";
 
 import { main } from "../src/main.mjs";
 
-function harness({ probe, credentials = null, loginResult = { success: true }, ssid = null } = {}) {
+function harness({ probe, probes, credentials = null, loginResult = { success: true }, ssid = null, ssids, wifiCandidate = null } = {}) {
   const messages = [];
   const calls = [];
+  let probeIndex = 0;
+  let ssidIndex = 0;
   let savedCredentials = credentials;
   let savedState = null;
   const options = {
     io: { log: (message) => messages.push(message), error: (message) => messages.push(message) },
-    probeNetworkImpl: async () => probe ?? { state: "online", probe: "fixture" },
+    probeNetworkImpl: async () => probes?.[probeIndex++] ?? probe ?? { state: "online", probe: "fixture" },
     credentialStore: {
       get: async () => savedCredentials,
       set: async (value) => { savedCredentials = value; },
@@ -38,7 +40,9 @@ function harness({ probe, credentials = null, loginResult = { success: true }, s
       calls.push({ adapter: "web" });
       return { url: "http://127.0.0.1:17321" };
     },
-    readWifiSsidImpl: async () => ssid,
+    readWifiSsidImpl: async () => ssids?.[ssidIndex++] ?? ssid,
+    findPreferredWifiImpl: async () => wifiCandidate,
+    connectWifiImpl: async (candidate) => { calls.push({ adapter: "wifi", value: candidate }); },
   };
   return { options, messages, calls, credentials: () => savedCredentials, state: () => savedState };
 }
@@ -105,4 +109,27 @@ test("routes bjut_wifi to the wlgn campus portal when generic probes fail", asyn
   assert.equal(await main(["login", "--non-interactive"], h.options), 0);
   assert.equal(h.calls[0].adapter, "campus");
   assert.equal(h.calls[0].value.portalUrl, "http://wlgn.bjut.edu.cn/");
+});
+
+test("connects the strongest visible BJUT Wi-Fi before authenticating", async () => {
+  const candidate = {
+    device: "en0",
+    ssid: "bjut-sushe-5G-pFp4",
+    environment: "dorm",
+    signalDbm: -38,
+  };
+  const h = harness({
+    probes: [
+      { state: "unknown", environment: "unknown" },
+      { state: "captive", environment: "dorm", portalUrl: "http://10.0.0.1/a79.htm" },
+    ],
+    credentials: { username: "student", password: "secret" },
+    ssids: [null, candidate.ssid],
+    wifiCandidate: candidate,
+  });
+
+  assert.equal(await main(["login", "--non-interactive"], h.options), 0);
+  assert.equal(h.calls[0].adapter, "wifi");
+  assert.equal(h.calls[0].value.ssid, candidate.ssid);
+  assert.equal(h.calls[1].adapter, "dorm");
 });
