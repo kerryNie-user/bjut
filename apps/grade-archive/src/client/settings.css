@@ -14,3 +14,7 @@
   padding: 0;
   accent-color: var(--accent);
 }
+
+.local-domain-form {
+  grid-template-columns: minmax(220px, 420px);
+}

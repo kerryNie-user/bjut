@@ -16,6 +16,8 @@ const statusByCode: Readonly<Record<string, number>> = {
   NETWORK_SERVICE_ERROR: 502,
   INVALID_SETTINGS: 400,
   DATA_INTEGRITY: 409,
+  SERVICE_RESTART_UNAVAILABLE: 503,
+  PRIVILEGE_HELPER_UNAVAILABLE: 503,
 };
 
 export function registerErrorHandler(app: FastifyInstance): void {

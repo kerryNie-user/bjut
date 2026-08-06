@@ -14,6 +14,8 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { installLocalDomain } from "./install-local-domain.mjs";
+
 const label = "cn.local.grade-archive";
 
 function xml(value) {
@@ -101,5 +103,7 @@ export function installLaunchAgent(projectRoot = resolve(dirname(fileURLToPath(i
 
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  console.log(installLaunchAgent());
+  const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  console.log(installLaunchAgent(projectRoot));
+  installLocalDomain(projectRoot);
 }

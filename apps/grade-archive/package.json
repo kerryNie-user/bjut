@@ -13,9 +13,10 @@
     "build": "vite build && rm -rf dist-server && tsc -p tsconfig.server.build.json",
     "start": "GRADE_ARCHIVE_SERVE_STATIC=1 node dist-server/server/index.js",
     "install-agent": "node scripts/install-launch-agent.mjs",
+    "install-domain": "node scripts/install-local-domain.mjs",
     "uninstall-agent": "node scripts/uninstall-launch-agent.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
-    "test": "vitest run",
+    "test": "vitest run && node --test scripts/*.test.mjs",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "check": "pnpm typecheck && pnpm test && pnpm build"

@@ -11,10 +11,20 @@ const allowedOrigins = new Set([
 
 export function assertLocalMutation(request: FastifyRequest, csrfToken: string): void {
   const origin = request.headers.origin;
-  if (origin === undefined || !allowedOrigins.has(origin)) {
+  if (origin === undefined || (!allowedOrigins.has(origin) && !matchesRequestHost(origin, request.headers.host))) {
     throw new RequestRejectedError("FORBIDDEN_ORIGIN", `不允许的请求来源：${origin ?? "缺失"}`);
   }
   if (request.headers["x-csrf-token"] !== csrfToken) {
     throw new RequestRejectedError("INVALID_CSRF", "CSRF 令牌无效");
+  }
+}
+
+function matchesRequestHost(origin: string, host: string | undefined): boolean {
+  if (host === undefined) return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === "http:" && parsed.host.toLowerCase() === host.toLowerCase();
+  } catch {
+    return false;
   }
 }

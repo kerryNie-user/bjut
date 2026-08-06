@@ -45,6 +45,11 @@ const settingsSchema = z.object({
   syncTime: z.string(),
   baseUrl: z.string(),
   weightedOnly: z.boolean(),
+  localDomain: z.string(),
+});
+const restartResultSchema = z.object({
+  localDomain: z.string(),
+  url: z.url(),
 });
 const syncRunSchema = z.object({
   id: z.number(),
@@ -170,6 +175,22 @@ export async function saveWeightedOnly(weightedOnly: boolean): Promise<void> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ weightedOnly }),
   });
+}
+
+export async function saveLocalDomain(localDomain: string): Promise<void> {
+  await mutate("/api/settings/local-domain", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ localDomain }),
+  });
+}
+
+export async function restartService(): Promise<z.infer<typeof restartResultSchema>> {
+  const response = await mutationResponse("/api/settings/restart", { method: "POST" });
+  const payload = await responsePayload(response);
+  const parsed = restartResultSchema.safeParse(payload);
+  if (!parsed.success) throw new ApiError("INVALID_RESPONSE", parsed.error.message, { cause: parsed.error });
+  return parsed.data;
 }
 
 export async function clearCredentials(): Promise<void> {

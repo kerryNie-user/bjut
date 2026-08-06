@@ -20,6 +20,7 @@ import { createDatabase } from "./db/database.js";
 import { SettingsRepository } from "./db/settings-repository.js";
 import { SyncRepository } from "./db/sync-repository.js";
 import { ZhengfangClient } from "./jwgl/client.js";
+import { LocalDomainService, type LocalDomainController } from "./local-domain/service.js";
 import { CliNetworkService, type NetworkService } from "./network/network-service.js";
 import type { GradeSyncAdapter } from "./sync/sync-service.js";
 import { SyncService } from "./sync/sync-service.js";
@@ -34,6 +35,7 @@ interface BuildServerOptions {
   readonly networkService?: NetworkService;
   readonly serveStatic?: boolean;
   readonly enableScheduler?: boolean;
+  readonly localDomainController?: LocalDomainController;
 }
 
 export function buildServer(options: BuildServerOptions = {}) {
@@ -44,6 +46,7 @@ export function buildServer(options: BuildServerOptions = {}) {
   const credentials = options.credentialStore ?? new KeychainCredentialStore();
   const gradeSyncAdapter = options.gradeSyncAdapter ?? new ZhengfangClient();
   const networkService = options.networkService ?? new CliNetworkService();
+  const localDomainController = options.localDomainController ?? new LocalDomainService();
   courses.normalizeInclusionRules();
 
   const app = Fastify({ logger: options.logger ?? true });
@@ -59,7 +62,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     settings,
     csrfToken,
   });
-  registerSettingsRoutes(app, { settings, credentials, csrfToken });
+  registerSettingsRoutes(app, { settings, credentials, csrfToken, localDomainController });
   registerNetworkRoutes(app, { network: networkService, csrfToken });
   registerImportRoute(app, courses, csrfToken);
   const syncService = new SyncService(courses, syncRuns, settings, credentials, gradeSyncAdapter);

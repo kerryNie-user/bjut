@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CredentialStore } from "../credentials/keychain.js";
 import { buildServer } from "../index.js";
+import type { LocalDomainController } from "../local-domain/service.js";
 
 class MemoryCredentialStore implements CredentialStore {
   password: string | null = null;
@@ -47,8 +48,69 @@ describe("settings APIs", () => {
       syncTime: "08:30",
       baseUrl: "https://jwglxt.bjut.edu.cn/",
       weightedOnly: false,
+      localDomain: "bjut.com",
     });
     expect(JSON.stringify(response.json())).not.toContain("secret");
+    await app.close();
+  });
+
+  it("stores a normalized local domain independently", async () => {
+    const app = buildServer({ databasePath: ":memory:", logger: false, credentialStore: new MemoryCredentialStore() });
+    const session = await app.inject({ method: "GET", url: "/api/session" });
+    const { csrfToken } = session.json<{ csrfToken: string }>();
+
+    const save = await app.inject({
+      method: "PATCH",
+      url: "/api/settings/local-domain",
+      headers: { origin: "http://127.0.0.1:4318", "x-csrf-token": csrfToken },
+      payload: { localDomain: " GRADES.BJUT.LOCAL " },
+    });
+
+    expect(save.statusCode).toBe(204);
+    const response = await app.inject({ method: "GET", url: "/api/settings" });
+    expect(response.json()).toMatchObject({ localDomain: "grades.bjut.local" });
+    await app.close();
+  });
+
+  it("rejects an invalid local domain", async () => {
+    const app = buildServer({ databasePath: ":memory:", logger: false, credentialStore: new MemoryCredentialStore() });
+    const session = await app.inject({ method: "GET", url: "/api/session" });
+    const { csrfToken } = session.json<{ csrfToken: string }>();
+
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/settings/local-domain",
+      headers: { origin: "http://127.0.0.1:4318", "x-csrf-token": csrfToken },
+      payload: { localDomain: "http://bjut.com" },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: "INVALID_REQUEST", message: "本地域名无效" });
+    await app.close();
+  });
+
+  it("applies the stored domain before accepting a service restart", async () => {
+    const applied: string[] = [];
+    const localDomainController: LocalDomainController = {
+      async applyAndRestart(domain) { applied.push(domain); },
+    };
+    const app = buildServer({
+      databasePath: ":memory:",
+      logger: false,
+      credentialStore: new MemoryCredentialStore(),
+      localDomainController,
+    });
+    const session = await app.inject({ method: "GET", url: "/api/session" });
+    const { csrfToken } = session.json<{ csrfToken: string }>();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/settings/restart",
+      headers: { origin: "http://bjut.com", host: "bjut.com", "x-csrf-token": csrfToken },
+    });
+
+    expect(response.statusCode).toBe(202);
+    expect(applied).toEqual(["bjut.com"]);
     await app.close();
   });
 

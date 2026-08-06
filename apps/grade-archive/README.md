@@ -12,6 +12,8 @@ pnpm dev
 网页：`http://127.0.0.1:4318`  
 API：`http://127.0.0.1:4319`
 
+安装本地域名后，开发网页也可通过 `http://bjut.com:4318` 访问。
+
 ## 生产运行
 
 ```bash
@@ -21,6 +23,8 @@ pnpm start
 
 网页：`http://127.0.0.1:4319`
 
+安装后台任务后，生产网页通过 `http://bjut.com` 访问；设置页可以修改该域名并重启服务。`http://127.0.0.1:4319` 始终作为故障恢复入口。
+
 ## 登录时启动
 
 ```bash
@@ -28,7 +32,13 @@ pnpm build
 pnpm install-agent
 ```
 
-安装脚本会把构建产物和运行依赖复制到 `~/Library/Application Support/GradeArchive/app`，避免 macOS 后台进程读取 Documents 目录时受隐私权限限制。
+安装脚本会把构建产物和运行依赖复制到 `~/Library/Application Support/GradeArchive/app`，避免 macOS 后台进程读取 Documents 目录时受隐私权限限制。首次安装还会请求一次管理员授权，将所选域名写入受管理的 hosts 区段，并安装仅监听 `127.0.0.1:80` 的系统 Apache 代理。
+
+只修复本地域名组件：
+
+```bash
+pnpm install-domain
+```
 
 卸载：
 

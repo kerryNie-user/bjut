@@ -6,6 +6,7 @@
     "grades:dev": "pnpm --dir apps/grade-archive dev",
     "grades:check": "pnpm --dir apps/grade-archive check",
     "grades:install-agent": "pnpm --dir apps/grade-archive install-agent",
+    "grades:install-domain": "pnpm --dir apps/grade-archive install-domain",
     "network:login": "node packages/network/bin/bjut-network.mjs login",
     "network:web": "node packages/network/bin/bjut-network.mjs web",
     "network:test": "pnpm --dir packages/network test",

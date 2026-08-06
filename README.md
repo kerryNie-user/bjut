@@ -17,6 +17,8 @@ pnpm grades:dev
 pnpm network:login
 ```
 
+安装后台任务后，成绩网页使用 `http://bjut.com`；故障恢复地址为 `http://127.0.0.1:4319`。
+
 网络模块的本地操作页：
 
 ```bash
@@ -28,6 +30,8 @@ pnpm network:web
 ```bash
 pnpm agents:install
 ```
+
+首次安装会请求一次 macOS 管理员授权，用于配置本地域名和本机 80 端口代理。之后可在设置页修改域名并重启服务。
 
 完整检查：
 

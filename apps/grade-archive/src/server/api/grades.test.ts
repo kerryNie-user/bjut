@@ -60,6 +60,23 @@ describe("grade APIs", () => {
     await app.close();
   });
 
+  it("accepts a mutating request when the custom HTTP origin matches the host", async () => {
+    const app = buildServer({ databasePath: ":memory:", logger: false });
+    const session = await app.inject({ method: "GET", url: "/api/session" });
+    const { csrfToken } = session.json<{ csrfToken: string }>();
+
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/courses/missing/inclusion",
+      headers: { origin: "http://bjut.com", host: "bjut.com", "x-csrf-token": csrfToken },
+      payload: { inclusionStatus: "excluded" },
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: "DATA_INTEGRITY" });
+    await app.close();
+  });
+
   it("rejects fixed categories and records unknown category decisions", async () => {
     const database = createDatabase(":memory:");
     const repository = new CourseRepository(database);

@@ -4,12 +4,15 @@ import { z } from "zod";
 import { RequestRejectedError } from "../../domain/errors.js";
 import type { CredentialStore } from "../credentials/keychain.js";
 import type { SettingsRepository } from "../db/settings-repository.js";
+import { normalizeLocalDomain } from "../local-domain/domain.js";
+import type { LocalDomainController } from "../local-domain/service.js";
 import { assertLocalMutation } from "./mutation-guard.js";
 
 interface SettingsRouteServices {
   readonly settings: SettingsRepository;
   readonly credentials: CredentialStore;
   readonly csrfToken: string;
+  readonly localDomainController: LocalDomainController;
 }
 
 const credentialSchema = z.object({
@@ -30,6 +33,10 @@ const weightedOnlySchema = z.object({
   weightedOnly: z.boolean(),
 });
 
+const localDomainSchema = z.object({
+  localDomain: z.string(),
+});
+
 export function registerSettingsRoutes(app: FastifyInstance, services: SettingsRouteServices): void {
   app.get("/api/settings", async () => {
     const username = services.settings.get("username") ?? "";
@@ -39,6 +46,7 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
       syncTime: services.settings.get("sync_time") ?? "08:30",
       baseUrl: services.settings.get("base_url") ?? "https://jwglxt.bjut.edu.cn/",
       weightedOnly: services.settings.getBoolean("weighted_only", false),
+      localDomain: services.settings.get("local_domain") ?? "bjut.com",
     };
   });
 
@@ -84,6 +92,27 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
     services.settings.set("sync_time", parsed.data.syncTime);
     services.settings.set("base_url", parsed.data.baseUrl);
     return reply.status(204).send();
+  });
+
+  app.patch("/api/settings/local-domain", async (request, reply) => {
+    assertLocalMutation(request, services.csrfToken);
+    const parsed = localDomainSchema.safeParse(request.body);
+    if (!parsed.success) throw new RequestRejectedError("INVALID_REQUEST", "本地域名无效");
+    let localDomain: string;
+    try {
+      localDomain = normalizeLocalDomain(parsed.data.localDomain);
+    } catch {
+      throw new RequestRejectedError("INVALID_REQUEST", "本地域名无效");
+    }
+    services.settings.set("local_domain", localDomain);
+    return reply.status(204).send();
+  });
+
+  app.post("/api/settings/restart", async (request, reply) => {
+    assertLocalMutation(request, services.csrfToken);
+    const localDomain = services.settings.get("local_domain") ?? "bjut.com";
+    await services.localDomainController.applyAndRestart(localDomain);
+    return reply.status(202).send({ localDomain, url: `http://${localDomain}` });
   });
 
   app.delete("/api/settings/credentials", async (request, reply) => {

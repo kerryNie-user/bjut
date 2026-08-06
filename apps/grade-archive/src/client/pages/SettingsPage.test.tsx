@@ -18,6 +18,7 @@ describe("SettingsPage", () => {
       syncTime: "08:30",
       baseUrl: "https://jwglxt.bjut.edu.cn/",
       weightedOnly: false,
+      localDomain: "bjut.com",
     }), { status: 200, headers: { "content-type": "application/json" } })));
 
     renderPage();
@@ -39,6 +40,7 @@ describe("SettingsPage", () => {
         syncTime: "08:30",
         baseUrl: "https://jwglxt.bjut.edu.cn/",
         weightedOnly: false,
+        localDomain: "bjut.com",
       }), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/api/session") return new Response(JSON.stringify({ csrfToken: "f".repeat(64) }), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/api/settings/credentials" && init?.method === "PUT") {
@@ -72,6 +74,7 @@ describe("SettingsPage", () => {
         syncTime: "08:30",
         baseUrl: "https://jwglxt.bjut.edu.cn/",
         weightedOnly: false,
+        localDomain: "bjut.com",
       }), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/api/session") return new Response(JSON.stringify({ csrfToken: "7".repeat(64) }), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/api/settings/weighted-only" && init?.method === "PATCH") {
@@ -101,6 +104,7 @@ describe("SettingsPage", () => {
         syncTime: "08:30",
         baseUrl: "https://jwglxt.bjut.edu.cn/",
         weightedOnly: false,
+        localDomain: "bjut.com",
       }), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/api/session") return new Response(JSON.stringify({ csrfToken: "8".repeat(64) }), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/api/settings/sync" && init?.method === "PATCH") {
@@ -118,5 +122,50 @@ describe("SettingsPage", () => {
 
     expect(savedBody).toEqual({ syncTime: "07:40", baseUrl: "https://jwglxt.bjut.edu.cn/" });
     expect(screen.queryByRole("button", { name: "保存设置" })).not.toBeInTheDocument();
+  });
+
+  it("saves the local domain and restarts the installed service", async () => {
+    vi.useFakeTimers();
+    let savedBody: unknown = null;
+    let restarted = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/settings" && init?.method === undefined) return new Response(JSON.stringify({
+        username: "student",
+        hasPassword: false,
+        syncTime: "08:30",
+        baseUrl: "https://jwglxt.bjut.edu.cn/",
+        weightedOnly: false,
+        localDomain: "bjut.com",
+      }), { status: 200, headers: { "content-type": "application/json" } });
+      if (path === "/api/session") return new Response(JSON.stringify({ csrfToken: "9".repeat(64) }), { status: 200, headers: { "content-type": "application/json" } });
+      if (path === "/api/settings/local-domain" && init?.method === "PATCH") {
+        savedBody = JSON.parse(String(init.body));
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/api/settings/restart" && init?.method === "POST") {
+        restarted = true;
+        return new Response(JSON.stringify({ localDomain: "grades.bjut.local", url: "http://grades.bjut.local" }), {
+          status: 202,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`未处理请求：${path}`);
+    }));
+
+    renderPage();
+    await act(async () => {});
+    expect(screen.getByLabelText("本地域名")).toHaveValue("bjut.com");
+    fireEvent.change(screen.getByLabelText("本地域名"), { target: { value: "grades.bjut.local" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    await act(async () => {});
+
+    expect(savedBody).toEqual({ localDomain: "grades.bjut.local" });
+    const restartButton = screen.getByRole("button", { name: "重启服务" });
+    expect(restartButton).not.toBeDisabled();
+    fireEvent.click(restartButton);
+    await act(async () => {});
+    expect(restarted).toBe(true);
+    expect(screen.getAllByRole("status").some((status) => status.textContent?.includes("http://grades.bjut.local"))).toBe(true);
   });
 });

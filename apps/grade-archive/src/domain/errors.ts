@@ -83,3 +83,9 @@ export class NetworkServiceError extends AppError {
     super("NETWORK_SERVICE_ERROR", message, options);
   }
 }
+
+export class LocalDomainServiceError extends AppError {
+  constructor(code: "SERVICE_RESTART_UNAVAILABLE" | "PRIVILEGE_HELPER_UNAVAILABLE", message: string, options?: ErrorOptions) {
+    super(code, message, options);
+  }
+}
