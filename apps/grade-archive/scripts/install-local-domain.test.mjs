@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import test from "node:test";
 
-import { SUDOERS_PATH, createHttpdConfig, createLaunchDaemonPlist, createRootInstaller, createSudoersEntry } from "./install-local-domain.mjs";
+import { createHttpdConfig, createLaunchDaemonPlist, createRootInstaller, createSudoersEntry } from "./install-local-domain.mjs";
+import { createRootUninstaller } from "./uninstall-local-domain.mjs";
 
 const run = promisify(execFile);
 
@@ -28,13 +29,48 @@ test("generated system files keep the proxy local and privilege narrow", () => {
     createSudoersEntry("kerry-mac"),
     "kerry-mac ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/cn.local.grade-archive-domain\n",
   );
-  assert.doesNotMatch(basename(SUDOERS_PATH), /\./);
 });
 
-test("installer enables the sudoers directory and validates the complete policy", () => {
-  const script = createRootInstaller("/tmp/bjut-domain-stage");
-  assert.match(script, /@includedir \/etc\/sudoers\.d/);
+test("installer carries immutable inline payloads into a root-owned stage", () => {
+  const script = createRootInstaller({
+    helper: "helper payload",
+    config: "httpd payload",
+    plist: "plist payload",
+    sudoers: createSudoersEntry("kerry-mac"),
+  });
+  assert.doesNotMatch(script, /bjut-local-domain-|\/tmp\/bjut-domain-stage/);
+  assert.match(script, new RegExp(Buffer.from("helper payload").toString("base64")));
+  assert.match(script, new RegExp(Buffer.from(createSudoersEntry("kerry-mac")).toString("base64")));
+  assert.match(script, /# BEGIN BJUT APP[\s\S]*sudoers\.rule[\s\S]*# END BJUT APP/);
+  assert.doesNotMatch(script, /@includedir/);
   assert.match(script, /visudo -cf .*sudoers\.next/);
+  assert.match(script, /domain='bjut\.com'[\s\S]*domain\"/);
+});
+
+test("generated root scripts pass shell syntax validation", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "grade-root-script-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const installPath = join(root, "install.sh");
+  const uninstallPath = join(root, "uninstall.sh");
+  await writeFile(installPath, createRootInstaller({
+    helper: "#!/bin/sh\nexit 0\n",
+    config: "httpd",
+    plist: "plist",
+    sudoers: createSudoersEntry("kerry-mac"),
+  }));
+  await writeFile(uninstallPath, createRootUninstaller());
+
+  await run("/bin/sh", ["-n", installPath]);
+  await run("/bin/sh", ["-n", uninstallPath]);
+});
+
+test("uninstaller removes every privileged artifact and managed block", () => {
+  const script = createRootUninstaller();
+  assert.match(script, /launchctl bootout system/);
+  assert.match(script, /cn\.local\.grade-archive-domain/);
+  assert.match(script, /# BEGIN BJUT APP/);
+  assert.match(script, /visudo -cf/);
+  assert.match(script, /Application Support\/BJUTApp/);
 });
 
 test("macOS Apache accepts the generated proxy configuration", async (context) => {

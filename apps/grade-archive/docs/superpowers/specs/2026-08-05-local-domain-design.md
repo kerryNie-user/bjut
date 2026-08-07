@@ -9,14 +9,15 @@
 - `bjut.com` 是真实公网域名，必须在本机 hosts 中强制解析到 `127.0.0.1`，不能依赖公网 DNS。
 - 主成绩服务继续以当前用户运行，不以 root 运行。
 - 只在首次安装时请求 macOS 管理员授权，安装一个 root 所有、参数受限的辅助命令和本地代理 LaunchDaemon。
-- 特权组件只允许更新 hosts 中由本应用管理的标记区段；成绩服务通过限定到该固定命令的 sudoers 规则调用它。
+- 特权组件只允许更新 hosts 中由本应用管理的标记区段；成绩服务通过主 sudoers 文件中的受管理规则调用该固定命令。
+- 管理员授权命令内嵌安装 payload；root 自行创建暂存目录、验证后安装，不执行授权等待期间仍可被普通用户修改的文件。
 - 域名只允许单个 DNS 主机名：ASCII 字母、数字、连字符和点，禁止路径、端口、通配符及公网 IP。
 
 ## 组件
 
 1. **设置存储**：增加 `local_domain`，默认 `bjut.com`。
 2. **成绩服务 API**：增加读取域名、修改域名和请求重启的本地受保护接口；修改成功只保存配置，不自动中断当前请求。
-3. **特权助手**：root 所有的 POSIX shell 命令只接受 `apply <domain>`，独立校验域名并原子替换受管理的 hosts 区段。sudoers 只允许当前用户免密调用该固定命令。
+3. **特权助手**：root 所有的 POSIX shell 命令只接受 `apply <domain>`，独立校验域名并原子替换受管理的 hosts 区段。sudoers 只允许当前用户免密调用该固定命令；完整卸载会移除该规则和所有特权组件。
 4. **本地代理**：macOS 自带 Apache 由系统 LaunchDaemon 管理，只监听 `127.0.0.1:80` 并转发到 `127.0.0.1:4319`。
 5. **设置页**：新增本地域名输入框、当前地址和“重启服务”按钮。重启期间展示明确状态；请求失败显示原始错误，不降级为成功。
 
@@ -25,8 +26,8 @@
 1. 设置页读取 `/api/settings`，得到 `localDomain`。
 2. 域名输入变化后经现有实时保存机制调用 `PATCH /api/settings/local-domain`。
 3. 点击重启调用 `POST /api/settings/restart`。
-4. 服务先确认用户 LaunchAgent 存在，再通过受限辅助命令更新 hosts。
-5. 服务延迟执行 `launchctl kickstart -k`，由 `KeepAlive` 的 LaunchAgent 拉起新进程；页面使用新域名访问。
+4. 服务先确认用户 LaunchAgent 存在，再通过受限辅助命令更新 hosts。活动域名以 root 所有的 domain 文件为准，所有读写请求都拒绝未知 Host，防止 DNS rebinding。
+5. 服务通过独立子进程提交延迟 5 秒的 `launchctl kickstart -k`，合并并发重启；页面在这段窗口内切换到新域名，失败时提供 `127.0.0.1:4319` 恢复入口。
 
 ## 错误处理
 

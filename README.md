@@ -33,6 +33,12 @@ pnpm agents:install
 
 首次安装会请求一次 macOS 管理员授权，用于配置本地域名和本机 80 端口代理。之后可在设置页修改域名并重启服务。
 
+卸载成绩后台服务和本地域名组件：
+
+```bash
+pnpm --dir apps/grade-archive uninstall-agent
+```
+
 完整检查：
 
 ```bash

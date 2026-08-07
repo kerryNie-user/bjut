@@ -6,12 +6,10 @@ import type { CredentialStore } from "../credentials/keychain.js";
 import type { SettingsRepository } from "../db/settings-repository.js";
 import { normalizeLocalDomain } from "../local-domain/domain.js";
 import type { LocalDomainController } from "../local-domain/service.js";
-import { assertLocalMutation } from "./mutation-guard.js";
 
 interface SettingsRouteServices {
   readonly settings: SettingsRepository;
   readonly credentials: CredentialStore;
-  readonly csrfToken: string;
   readonly localDomainController: LocalDomainController;
 }
 
@@ -51,7 +49,6 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
   });
 
   app.put("/api/settings/credentials", async (request, reply) => {
-    assertLocalMutation(request, services.csrfToken);
     const parsed = credentialSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new RequestRejectedError("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "凭据无效");
@@ -62,7 +59,6 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
   });
 
   app.put("/api/settings", async (request, reply) => {
-    assertLocalMutation(request, services.csrfToken);
     const parsed = settingsSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new RequestRejectedError("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "设置无效");
@@ -74,7 +70,6 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
   });
 
   app.patch("/api/settings/weighted-only", async (request, reply) => {
-    assertLocalMutation(request, services.csrfToken);
     const parsed = weightedOnlySchema.safeParse(request.body);
     if (!parsed.success) {
       throw new RequestRejectedError("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "显示设置无效");
@@ -84,7 +79,6 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
   });
 
   app.patch("/api/settings/sync", async (request, reply) => {
-    assertLocalMutation(request, services.csrfToken);
     const parsed = syncSettingsSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new RequestRejectedError("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "同步设置无效");
@@ -95,7 +89,6 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
   });
 
   app.patch("/api/settings/local-domain", async (request, reply) => {
-    assertLocalMutation(request, services.csrfToken);
     const parsed = localDomainSchema.safeParse(request.body);
     if (!parsed.success) throw new RequestRejectedError("INVALID_REQUEST", "本地域名无效");
     let localDomain: string;
@@ -109,14 +102,12 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
   });
 
   app.post("/api/settings/restart", async (request, reply) => {
-    assertLocalMutation(request, services.csrfToken);
     const localDomain = services.settings.get("local_domain") ?? "bjut.com";
     await services.localDomainController.applyAndRestart(localDomain);
     return reply.status(202).send({ localDomain, url: `http://${localDomain}` });
   });
 
   app.delete("/api/settings/credentials", async (request, reply) => {
-    assertLocalMutation(request, services.csrfToken);
     const username = services.settings.get("username");
     if (username !== null && username.length > 0) await services.credentials.delete(username);
     services.settings.set("username", "");

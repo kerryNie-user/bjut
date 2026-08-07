@@ -13,6 +13,7 @@ import { registerImportRoute } from "./api/import.js";
 import { registerNetworkRoutes } from "./api/network.js";
 import { registerSettingsRoutes } from "./api/settings.js";
 import { registerSyncRoutes } from "./api/sync.js";
+import { assertAllowedHost, assertLocalMutation } from "./api/mutation-guard.js";
 import type { CredentialStore } from "./credentials/keychain.js";
 import { KeychainCredentialStore } from "./credentials/keychain.js";
 import { CourseRepository } from "./db/course-repository.js";
@@ -21,6 +22,7 @@ import { SettingsRepository } from "./db/settings-repository.js";
 import { SyncRepository } from "./db/sync-repository.js";
 import { ZhengfangClient } from "./jwgl/client.js";
 import { LocalDomainService, type LocalDomainController } from "./local-domain/service.js";
+import { readActiveLocalDomain } from "./local-domain/active-domain.js";
 import { CliNetworkService, type NetworkService } from "./network/network-service.js";
 import type { GradeSyncAdapter } from "./sync/sync-service.js";
 import { SyncService } from "./sync/sync-service.js";
@@ -36,6 +38,7 @@ interface BuildServerOptions {
   readonly serveStatic?: boolean;
   readonly enableScheduler?: boolean;
   readonly localDomainController?: LocalDomainController;
+  readonly activeLocalDomain?: string | (() => string);
 }
 
 export function buildServer(options: BuildServerOptions = {}) {
@@ -47,6 +50,10 @@ export function buildServer(options: BuildServerOptions = {}) {
   const gradeSyncAdapter = options.gradeSyncAdapter ?? new ZhengfangClient();
   const networkService = options.networkService ?? new CliNetworkService();
   const localDomainController = options.localDomainController ?? new LocalDomainService();
+  const configuredDomain = options.activeLocalDomain;
+  const activeLocalDomain: () => string = typeof configuredDomain === "function"
+    ? configuredDomain
+    : () => configuredDomain ?? readActiveLocalDomain();
   courses.normalizeInclusionRules();
 
   const app = Fastify({ logger: options.logger ?? true });
@@ -57,20 +64,26 @@ export function buildServer(options: BuildServerOptions = {}) {
   registerErrorHandler(app);
   app.get("/api/health", async () => ({ status: "ok" as const }));
   const csrfToken = randomBytes(32).toString("hex");
+  app.addHook("onRequest", async (request) => {
+    const domain = activeLocalDomain();
+    assertAllowedHost(request, domain);
+    if (request.url.startsWith("/api/") && ["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
+      assertLocalMutation(request, csrfToken, domain);
+    }
+  });
   registerGradeRoutes(app, {
     courses,
     settings,
     csrfToken,
   });
-  registerSettingsRoutes(app, { settings, credentials, csrfToken, localDomainController });
-  registerNetworkRoutes(app, { network: networkService, csrfToken });
-  registerImportRoute(app, courses, csrfToken);
+  registerSettingsRoutes(app, { settings, credentials, localDomainController });
+  registerNetworkRoutes(app, { network: networkService });
+  registerImportRoute(app, courses);
   const syncService = new SyncService(courses, syncRuns, settings, credentials, gradeSyncAdapter);
   registerSyncRoutes(
     app,
     syncRuns,
     syncService,
-    csrfToken,
   );
   const scheduler = options.enableScheduler === true
     ? new DailySyncScheduler(settings, credentials, syncRuns, syncService, (error) => {

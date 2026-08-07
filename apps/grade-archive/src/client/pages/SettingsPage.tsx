@@ -87,12 +87,35 @@ export function SettingsPage() {
       void action("localDomain", async () => {
         await saveLocalDomain(next);
         savedLocalDomain.current = next;
-        setLocalDomain(next);
+        setLocalDomain((current) => current.trim().toLowerCase() === next ? next : current);
         return "本地域名已保存，重启服务后生效";
       }, false);
     }, 600);
     return () => window.clearTimeout(timeout);
   }, [localDomain]);
+
+  async function restartLocalService() {
+    setBusy("restart");
+    try {
+      const domain = localDomain.trim().toLowerCase();
+      if (savedLocalDomain.current !== domain) {
+        await saveLocalDomain(domain);
+        savedLocalDomain.current = domain;
+        setLocalDomain(domain);
+      }
+      const result = await restartService();
+      notify({ kind: "success", message: `服务重启已受理，新地址：${result.url}` });
+      window.setTimeout(() => window.location.replace(new URL("/settings", `${result.url}/`).href), 0);
+    } catch (caught) {
+      notify({
+        kind: "error",
+        message: caught instanceof Error ? caught.message : String(caught),
+        action: { label: "故障恢复", href: "http://127.0.0.1:4319/settings" },
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
 
   if (state.status === "loading") return <div className="loading">正在读取设置...</div>;
   if (state.status === "error") return <div className="error-banner" role="alert">{state.error.message}</div>;
@@ -105,7 +128,7 @@ export function SettingsPage() {
       <div className="settings-form"><label><span>每日同步时间</span><input type="time" value={syncTime} onChange={(event) => setSyncTime(event.target.value)} required /></label><label className="wide-field"><span>教务系统地址</span><input type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required /></label><label className="settings-check"><input type="checkbox" checked={weightedOnly} disabled={busy !== null} onChange={(event) => changeWeightedOnly(event.target.checked)} />只看计入最终加权</label></div>
     </section>
     <section className="panel settings-section"><div className="settings-heading"><Globe2 size={18} /><div><h3>本地访问</h3><span>重启后访问 http://{localDomain.trim().toLowerCase()}</span></div></div>
-      <div className="settings-form local-domain-form"><label><span>本地域名</span><input aria-label="本地域名" type="text" value={localDomain} onChange={(event) => setLocalDomain(event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} required /></label><div className="form-actions"><button className="secondary-button" type="button" disabled={busy !== null || localDomain.trim().length === 0} onClick={() => void action("restart", async () => { const domain = localDomain.trim().toLowerCase(); if (savedLocalDomain.current !== domain) { await saveLocalDomain(domain); savedLocalDomain.current = domain; setLocalDomain(domain); } const result = await restartService(); return `服务正在重启，新地址：${result.url}`; }, false)}><RotateCw className={busy === "restart" ? "spin" : undefined} size={15} />重启服务</button></div></div>
+      <div className="settings-form local-domain-form"><label><span>本地域名</span><input aria-label="本地域名" type="text" value={localDomain} disabled={busy === "localDomain"} onChange={(event) => setLocalDomain(event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} required /></label><div className="form-actions"><button className="secondary-button" type="button" disabled={busy !== null || localDomain.trim().length === 0} onClick={() => void restartLocalService()}><RotateCw className={busy === "restart" ? "spin" : undefined} size={15} />重启服务</button></div></div>
     </section>
     <section className="panel settings-section"><div className="settings-heading"><Upload size={18} /><div><h3>数据</h3><span>导入与备份</span></div></div>
       <div className="data-actions"><label className="file-picker"><input type="file" accept=".csv,.xlsx,.xls" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /><span>{file?.name ?? "选择 Excel 或 CSV"}</span></label><button className="secondary-button" type="button" disabled={busy !== null || file === null} onClick={() => void action("import", async () => { if (file === null) throw new Error("请选择要导入的文件"); const count = await uploadGrades(file); setFile(null); return `已导入 ${count} 条课程记录`; })}><Upload size={15} />导入</button><a className="secondary-button" href="/api/export/courses.csv"><Download size={15} />导出 CSV</a><a className="secondary-button" href="/api/export/backup.json"><Download size={15} />完整备份</a></div>

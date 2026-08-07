@@ -1,10 +1,14 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 import { LocalDomainServiceError } from "../../domain/errors.js";
 import { normalizeLocalDomain } from "./domain.js";
 
 const helperPath = "/Library/PrivilegedHelperTools/cn.local.grade-archive-domain";
 const launchAgentLabel = "cn.local.grade-archive";
+
+export function createRestartCommand(target: string): string {
+  return `/bin/sleep 5; exec /bin/launchctl kickstart -k '${target}'`;
+}
 
 export interface LocalDomainController {
   applyAndRestart(domain: string): Promise<void>;
@@ -14,25 +18,31 @@ interface LocalDomainServiceOptions {
   readonly uid?: number;
   readonly helperPath?: string;
   readonly runCommand?: (file: string, args: string[]) => void;
-  readonly schedule?: (callback: () => void, delayMs: number) => void;
+  readonly queueRestart?: (target: string) => void;
 }
 
 export class LocalDomainService implements LocalDomainController {
   private readonly uid: number;
   private readonly helperPath: string;
   private readonly runCommand: (file: string, args: string[]) => void;
-  private readonly schedule: (callback: () => void, delayMs: number) => void;
+  private readonly queueRestart: (target: string) => void;
+  private restartPending = false;
 
   constructor(options: LocalDomainServiceOptions = {}) {
     this.uid = options.uid ?? process.getuid?.() ?? -1;
     this.helperPath = options.helperPath ?? helperPath;
     this.runCommand = options.runCommand ?? ((file, args) => { execFileSync(file, args, { stdio: "pipe" }); });
-    this.schedule = options.schedule ?? ((callback, delayMs) => { setTimeout(callback, delayMs); });
+    this.queueRestart = options.queueRestart ?? ((target) => {
+      const child = spawn("/bin/sh", ["-c", createRestartCommand(target)], { detached: true, stdio: "ignore" });
+      child.once("error", (error) => console.error("成绩服务重启失败", error));
+      child.unref();
+    });
   }
 
   async applyAndRestart(value: string): Promise<void> {
     const domain = normalizeLocalDomain(value);
     if (this.uid < 0) throw new Error("无法确定当前用户，不能重启成绩服务");
+    if (this.restartPending) throw new LocalDomainServiceError("SERVICE_RESTART_PENDING", "成绩服务正在重启，请稍后再试");
     const serviceTarget = `gui/${this.uid}/${launchAgentLabel}`;
     try {
       this.runCommand("/bin/launchctl", ["print", serviceTarget]);
@@ -52,8 +62,18 @@ export class LocalDomainService implements LocalDomainController {
         { cause: error },
       );
     }
-    this.schedule(() => {
-      this.runCommand("/bin/launchctl", ["kickstart", "-k", serviceTarget]);
-    }, 250);
+    this.restartPending = true;
+    try {
+      this.queueRestart(serviceTarget);
+    } catch (error) {
+      this.restartPending = false;
+      throw new LocalDomainServiceError(
+        "SERVICE_RESTART_UNAVAILABLE",
+        `无法提交服务重启：${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+    const reset = setTimeout(() => { this.restartPending = false; }, 10_000);
+    reset.unref?.();
   }
 }

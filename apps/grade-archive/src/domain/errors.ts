@@ -21,7 +21,7 @@ export class DataIntegrityError extends AppError {
 }
 
 export class RequestRejectedError extends AppError {
-  constructor(code: "FORBIDDEN_ORIGIN" | "INVALID_CSRF" | "INVALID_REQUEST", message: string) {
+  constructor(code: "FORBIDDEN_HOST" | "FORBIDDEN_ORIGIN" | "INVALID_CSRF" | "INVALID_REQUEST", message: string) {
     super(code, message);
   }
 }
@@ -85,7 +85,7 @@ export class NetworkServiceError extends AppError {
 }
 
 export class LocalDomainServiceError extends AppError {
-  constructor(code: "SERVICE_RESTART_UNAVAILABLE" | "PRIVILEGE_HELPER_UNAVAILABLE", message: string, options?: ErrorOptions) {
+  constructor(code: "SERVICE_RESTART_UNAVAILABLE" | "PRIVILEGE_HELPER_UNAVAILABLE" | "SERVICE_RESTART_PENDING", message: string, options?: ErrorOptions) {
     super(code, message, options);
   }
 }

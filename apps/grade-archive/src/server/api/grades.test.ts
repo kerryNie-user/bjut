@@ -7,6 +7,28 @@ import { SettingsRepository } from "../db/settings-repository.js";
 import { buildServer } from "../index.js";
 
 describe("grade APIs", () => {
+  it("rejects reads through an unknown host", async () => {
+    const app = buildServer({ databasePath: ":memory:", logger: false });
+
+    const response = await app.inject({ method: "GET", url: "/api/session", headers: { host: "attacker.example" } });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ code: "FORBIDDEN_HOST" });
+    await app.close();
+  });
+
+  it("accepts the new root-owned domain before the process restarts", async () => {
+    let activeDomain = "bjut.com";
+    const app = buildServer({ databasePath: ":memory:", logger: false, activeLocalDomain: () => activeDomain });
+    expect((await app.inject({ method: "GET", url: "/api/health", headers: { host: "bjut.com" } })).statusCode).toBe(200);
+
+    activeDomain = "grades.bjut.local";
+
+    expect((await app.inject({ method: "GET", url: "/api/health", headers: { host: "grades.bjut.local" } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/api/health", headers: { host: "bjut.com" } })).statusCode).toBe(403);
+    await app.close();
+  });
+
   it("starts with an empty dashboard instead of seeded data", async () => {
     const app = buildServer({ databasePath: ":memory:", logger: false });
     const dashboardResponse = await app.inject({ method: "GET", url: "/api/dashboard" });
@@ -61,6 +83,23 @@ describe("grade APIs", () => {
   });
 
   it("accepts a mutating request when the custom HTTP origin matches the host", async () => {
+    const app = buildServer({ databasePath: ":memory:", logger: false, activeLocalDomain: "grades.bjut.local" });
+    const session = await app.inject({ method: "GET", url: "/api/session", headers: { host: "grades.bjut.local" } });
+    const { csrfToken } = session.json<{ csrfToken: string }>();
+
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/courses/missing/inclusion",
+      headers: { origin: "http://grades.bjut.local", host: "grades.bjut.local", "x-csrf-token": csrfToken },
+      payload: { inclusionStatus: "excluded" },
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: "DATA_INTEGRITY" });
+    await app.close();
+  });
+
+  it("rejects a matching attacker origin and host", async () => {
     const app = buildServer({ databasePath: ":memory:", logger: false });
     const session = await app.inject({ method: "GET", url: "/api/session" });
     const { csrfToken } = session.json<{ csrfToken: string }>();
@@ -68,12 +107,12 @@ describe("grade APIs", () => {
     const response = await app.inject({
       method: "PATCH",
       url: "/api/courses/missing/inclusion",
-      headers: { origin: "http://bjut.com", host: "bjut.com", "x-csrf-token": csrfToken },
+      headers: { origin: "http://attacker.example", host: "attacker.example", "x-csrf-token": csrfToken },
       payload: { inclusionStatus: "excluded" },
     });
 
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toMatchObject({ code: "DATA_INTEGRITY" });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ code: "FORBIDDEN_HOST" });
     await app.close();
   });
 

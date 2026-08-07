@@ -166,6 +166,64 @@ describe("SettingsPage", () => {
     fireEvent.click(restartButton);
     await act(async () => {});
     expect(restarted).toBe(true);
-    expect(screen.getAllByRole("status").some((status) => status.textContent?.includes("http://grades.bjut.local"))).toBe(true);
+    expect(screen.getAllByRole("status").some((status) => status.textContent?.includes("已受理"))).toBe(true);
+  });
+
+  it("locks the domain input while its save request is in flight", async () => {
+    vi.useFakeTimers();
+    let resolveSave: (() => void) | undefined;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/settings" && init?.method === undefined) return new Response(JSON.stringify({
+        username: "student",
+        hasPassword: false,
+        syncTime: "08:30",
+        baseUrl: "https://jwglxt.bjut.edu.cn/",
+        weightedOnly: false,
+        localDomain: "bjut.com",
+      }), { status: 200, headers: { "content-type": "application/json" } });
+      if (path === "/api/settings/local-domain") {
+        await new Promise<void>((resolve) => { resolveSave = resolve; });
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`未处理请求：${path}`);
+    }));
+
+    renderPage();
+    await act(async () => {});
+    const input = screen.getByLabelText("本地域名");
+    fireEvent.change(input, { target: { value: "grades.bjut.local" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+
+    expect(input).toBeDisabled();
+    await act(async () => { resolveSave?.(); });
+    expect(input).not.toBeDisabled();
+    expect(input).toHaveValue("grades.bjut.local");
+  });
+
+  it("offers the loopback recovery URL when restart fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/settings" && init?.method === undefined) return new Response(JSON.stringify({
+        username: "student",
+        hasPassword: false,
+        syncTime: "08:30",
+        baseUrl: "https://jwglxt.bjut.edu.cn/",
+        weightedOnly: false,
+        localDomain: "bjut.com",
+      }), { status: 200, headers: { "content-type": "application/json" } });
+      if (path === "/api/settings/restart") return new Response(JSON.stringify({
+        code: "SERVICE_RESTART_UNAVAILABLE",
+        message: "无法提交服务重启",
+      }), { status: 503, headers: { "content-type": "application/json" } });
+      throw new Error(`未处理请求：${path}`);
+    }));
+
+    renderPage();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "重启服务" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("无法提交服务重启");
+    expect(screen.getByRole("link", { name: "故障恢复" })).toHaveAttribute("href", "http://127.0.0.1:4319/settings");
   });
 });

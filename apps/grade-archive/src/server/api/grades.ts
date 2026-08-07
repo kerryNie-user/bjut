@@ -6,7 +6,6 @@ import { calculateGradeSummary, calculateSemesterSummaries } from "../../domain/
 import { RequestRejectedError } from "../../domain/errors.js";
 import type { CourseRepository } from "../db/course-repository.js";
 import type { SettingsRepository } from "../db/settings-repository.js";
-import { assertLocalMutation } from "./mutation-guard.js";
 
 interface GradeRouteServices {
   readonly courses: CourseRepository;
@@ -55,7 +54,6 @@ export function registerGradeRoutes(app: FastifyInstance, services: GradeRouteSe
   app.patch<{ Params: { id: string } }>(
     "/api/courses/:id/inclusion",
     async (request, reply) => {
-      assertLocalMutation(request, services.csrfToken);
       const parsed = inclusionBodySchema.safeParse(request.body);
       if (!parsed.success) {
         throw new RequestRejectedError("INVALID_REQUEST", parsed.error.issues[0]?.message ?? "请求无效");

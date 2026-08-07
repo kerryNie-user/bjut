@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { AppError } from "../../domain/errors.js";
 
 const statusByCode: Readonly<Record<string, number>> = {
+  FORBIDDEN_HOST: 403,
   FORBIDDEN_ORIGIN: 403,
   INVALID_CSRF: 403,
   INVALID_REQUEST: 400,
@@ -18,6 +19,7 @@ const statusByCode: Readonly<Record<string, number>> = {
   DATA_INTEGRITY: 409,
   SERVICE_RESTART_UNAVAILABLE: 503,
   PRIVILEGE_HELPER_UNAVAILABLE: 503,
+  SERVICE_RESTART_PENDING: 409,
 };
 
 export function registerErrorHandler(app: FastifyInstance): void {
