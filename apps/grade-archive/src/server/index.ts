@@ -15,15 +15,15 @@ import { registerSettingsRoutes } from "./api/settings.js";
 import { registerSyncRoutes } from "./api/sync.js";
 import { assertAllowedHost, assertLocalMutation } from "./api/mutation-guard.js";
 import type { CredentialStore } from "./credentials/keychain.js";
-import { KeychainCredentialStore } from "./credentials/keychain.js";
 import { CourseRepository } from "./db/course-repository.js";
 import { createDatabase } from "./db/database.js";
 import { SettingsRepository } from "./db/settings-repository.js";
 import { SyncRepository } from "./db/sync-repository.js";
 import { ZhengfangClient } from "./jwgl/client.js";
-import { LocalDomainService, type LocalDomainController } from "./local-domain/service.js";
+import type { LocalDomainController } from "./local-domain/service.js";
 import { readActiveLocalDomain } from "./local-domain/active-domain.js";
-import { CliNetworkService, type NetworkService } from "./network/network-service.js";
+import type { NetworkService } from "./network/network-service.js";
+import { createPlatformServices } from "./platform/services.js";
 import type { GradeSyncAdapter } from "./sync/sync-service.js";
 import { SyncService } from "./sync/sync-service.js";
 import { DailySyncScheduler } from "./sync/scheduler.js";
@@ -39,6 +39,7 @@ interface BuildServerOptions {
   readonly enableScheduler?: boolean;
   readonly localDomainController?: LocalDomainController;
   readonly activeLocalDomain?: string | (() => string);
+  readonly platform?: NodeJS.Platform;
 }
 
 export function buildServer(options: BuildServerOptions = {}) {
@@ -46,10 +47,11 @@ export function buildServer(options: BuildServerOptions = {}) {
   const courses = new CourseRepository(database);
   const settings = new SettingsRepository(database);
   const syncRuns = new SyncRepository(database);
-  const credentials = options.credentialStore ?? new KeychainCredentialStore();
+  const platformServices = createPlatformServices(options.platform);
+  const credentials = options.credentialStore ?? platformServices.credentials;
   const gradeSyncAdapter = options.gradeSyncAdapter ?? new ZhengfangClient();
-  const networkService = options.networkService ?? new CliNetworkService();
-  const localDomainController = options.localDomainController ?? new LocalDomainService();
+  const networkService = options.networkService ?? platformServices.network;
+  const localDomainController = options.localDomainController ?? platformServices.localDomain;
   const configuredDomain = options.activeLocalDomain;
   const activeLocalDomain: () => string = typeof configuredDomain === "function"
     ? configuredDomain

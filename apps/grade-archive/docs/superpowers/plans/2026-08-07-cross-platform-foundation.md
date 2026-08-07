@@ -18,10 +18,10 @@
 - Modify: `src/server/db/database.ts`
 - Modify: `src/server/network/network-service.ts`
 
-- [ ] Write failing tests for macOS Application Support, Windows `LOCALAPPDATA`, Linux `XDG_DATA_HOME`, and their documented fallbacks.
-- [ ] Run the focused test and verify the missing module failure.
-- [ ] Implement pure `userDataDirectory()` and use it for the database and installed network API paths.
-- [ ] Run the focused tests and typecheck.
+- [x] Write failing tests for macOS Application Support, Windows `LOCALAPPDATA`, Linux `XDG_DATA_HOME`, and their documented fallbacks.
+- [x] Run the focused test and verify the missing module failure.
+- [x] Implement pure `userDataDirectory()` and use it for the database and installed network API paths.
+- [x] Run the focused tests and typecheck.
 
 ### Task 2: Platform service selection
 
@@ -33,11 +33,11 @@
 - Modify: `src/server/index.ts`
 - Modify: `src/server/api/grades.test.ts`
 
-- [ ] Write failing unit tests that non-macOS credentials report absent and reject secret access, network status reports unknown, and network login/domain restart reject with `PLATFORM_UNSUPPORTED`.
-- [ ] Write a failing API test with `platform: "win32"` proving dashboard/settings reads work and unsupported mutations return 501.
-- [ ] Implement the unsupported services and the platform factory without changing macOS classes.
-- [ ] Wire `buildServer()` through the factory and map `PLATFORM_UNSUPPORTED` to 501.
-- [ ] Run focused tests and typecheck.
+- [x] Write failing unit tests that non-macOS credentials report absent and reject secret access, network status reports unknown, and network login/domain restart reject with `PLATFORM_UNSUPPORTED`.
+- [x] Write a failing API test with `platform: "win32"` proving dashboard/settings reads work and unsupported mutations return 501.
+- [x] Implement the unsupported services and the platform factory without changing macOS classes.
+- [x] Wire `buildServer()` through the factory and map `PLATFORM_UNSUPPORTED` to 501.
+- [x] Run focused tests and typecheck.
 
 ### Task 3: Platform-neutral build and startup
 
@@ -48,10 +48,10 @@
 - Modify: `package.json`
 - Modify: `playwright.config.ts`
 
-- [ ] Write failing Node tests for server-output cleanup and child environment construction.
-- [ ] Implement the minimal exported helpers and CLI entry points.
-- [ ] Replace `rm -rf` and line-prefixed environment assignment in package and Playwright commands.
-- [ ] Run script tests and a production build.
+- [x] Write failing Node tests for server-output cleanup and child environment construction.
+- [x] Implement the minimal exported helpers and CLI entry points.
+- [x] Replace `rm -rf` and line-prefixed environment assignment in package and Playwright commands.
+- [x] Run script tests and a production build.
 
 ### Task 4: Verification
 
@@ -59,7 +59,7 @@
 - Modify: `README.md`
 - Modify: `apps/grade-archive/README.md`
 
-- [ ] Document the exact supported core and unsupported OS integrations.
-- [ ] Run `pnpm check`, `git diff --check`, and focused simulated-platform tests.
-- [ ] Confirm the installed macOS service and `http://bjut.com/api/health` still respond without reinstalling unchanged platform components.
-- [ ] Review the final diff for plaintext credential fallbacks or swallowed errors and commit the result.
+- [x] Document the exact supported core and unsupported OS integrations.
+- [x] Run `pnpm check`, `git diff --check`, and focused simulated-platform tests.
+- [x] Confirm the installed macOS service and `http://bjut.com/api/health` still respond without reinstalling unchanged platform components.
+- [x] Review the final diff for plaintext credential fallbacks or swallowed errors and commit the result.

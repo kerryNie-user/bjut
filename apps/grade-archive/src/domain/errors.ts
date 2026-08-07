@@ -84,6 +84,12 @@ export class NetworkServiceError extends AppError {
   }
 }
 
+export class PlatformUnsupportedError extends AppError {
+  constructor(message: string) {
+    super("PLATFORM_UNSUPPORTED", message);
+  }
+}
+
 export class LocalDomainServiceError extends AppError {
   constructor(code: "SERVICE_RESTART_UNAVAILABLE" | "PRIVILEGE_HELPER_UNAVAILABLE" | "SERVICE_RESTART_PENDING", message: string, options?: ErrorOptions) {
     super(code, message, options);

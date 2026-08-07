@@ -1,7 +1,8 @@
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+import { userDataDirectory } from "../platform/paths.js";
 
 const schema = `
   CREATE TABLE IF NOT EXISTS courses (
@@ -68,7 +69,7 @@ const courseTableDefinition = `
 `;
 
 export function defaultDatabasePath(): string {
-  return join(homedir(), "Library", "Application Support", "GradeArchive", "grades.sqlite");
+  return join(userDataDirectory("GradeArchive"), "grades.sqlite");
 }
 
 export function createDatabase(path = defaultDatabasePath()): DatabaseSync {

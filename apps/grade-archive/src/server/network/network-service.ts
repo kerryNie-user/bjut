@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { z } from "zod";
 
 import { NetworkServiceError } from "../../domain/errors.js";
+import { userDataDirectory } from "../platform/paths.js";
 
 const networkStateSchema = z.enum(["online", "captive", "unknown"]);
 const networkEnvironmentSchema = z.enum(["campus", "dorm", "unknown"]);
@@ -39,7 +39,7 @@ interface CommandResult {
 type NetworkCommandRunner = (command: "status" | "login") => Promise<CommandResult>;
 
 function defaultApiPath(): string {
-  return join(homedir(), "Library", "Application Support", "BJUT Network", "runtime", "bin", "bjut-network-api.mjs");
+  return join(userDataDirectory("BJUT Network"), "runtime", "bin", "bjut-network-api.mjs");
 }
 
 function createRunner(nodePath: string, apiPath: string): NetworkCommandRunner {

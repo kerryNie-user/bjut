@@ -1,6 +1,6 @@
 # 成绩档案
 
-仅在本机运行的个人成绩历史网页。课程历史来自教务系统同步或手动导入的 Excel/CSV，教务密码保存在 macOS 钥匙串。
+仅在本机运行的个人成绩历史网页。课程历史来自教务系统同步或手动导入的 Excel/CSV。macOS 使用钥匙串保存教务密码；Windows/Linux 的安全凭据后端尚未实现。
 
 ## 开发
 
@@ -25,7 +25,7 @@ pnpm start
 
 安装后台任务后，生产网页通过 `http://bjut.com` 访问；设置页可以修改该域名并重启服务。域名应用成功后，后台会等待 5 秒再重启，让页面先切换到新地址。`http://127.0.0.1:4319` 始终作为故障恢复入口。
 
-## 登录时启动
+## macOS 登录时启动
 
 ```bash
 pnpm build
@@ -50,10 +50,12 @@ pnpm uninstall-agent
 
 ## 本地数据
 
-- 数据库：`~/Library/Application Support/GradeArchive/grades.sqlite`
+- macOS 数据库：`~/Library/Application Support/GradeArchive/grades.sqlite`
+- Windows 数据库：`%LOCALAPPDATA%\GradeArchive\grades.sqlite`
+- Linux 数据库：`$XDG_DATA_HOME/GradeArchive/grades.sqlite`，未设置 XDG 时使用 `~/.local/share/GradeArchive/grades.sqlite`
 - 日志：`~/Library/Application Support/GradeArchive/server.log`
 - 错误日志：`~/Library/Application Support/GradeArchive/server-error.log`
-- 密码：macOS 钥匙串项目 `cn.local.grade-archive`
+- macOS 密码：钥匙串项目 `cn.local.grade-archive`
 
 设置页可导出课程 CSV 或完整 JSON 备份。备份不包含密码和教务 Cookie。
 

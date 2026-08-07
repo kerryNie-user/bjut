@@ -21,7 +21,7 @@ test("launch agent starts the built server without credentials", () => {
   assert.doesNotMatch(plist, /password|secret|Cookie/i);
 });
 
-test("staged pnpm links survive the atomic runtime rename", async (context) => {
+test("staged pnpm links survive the atomic runtime rename", { skip: process.platform === "win32" }, async (context) => {
   const root = realpathSync(await mkdtemp(join(tmpdir(), "grade-archive-agent-")));
   context.after(async () => rm(root, { recursive: true, force: true }));
   const project = join(root, "project");

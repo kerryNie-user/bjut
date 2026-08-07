@@ -47,7 +47,7 @@ test("installer carries immutable inline payloads into a root-owned stage", () =
   assert.match(script, /domain='bjut\.com'[\s\S]*domain\"/);
 });
 
-test("generated root scripts pass shell syntax validation", async (context) => {
+test("generated root scripts pass shell syntax validation", { skip: process.platform === "win32" }, async (context) => {
   const root = await mkdtemp(join(tmpdir(), "grade-root-script-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const installPath = join(root, "install.sh");
@@ -73,7 +73,7 @@ test("uninstaller removes every privileged artifact and managed block", () => {
   assert.match(script, /Application Support\/BJUTApp/);
 });
 
-test("macOS Apache accepts the generated proxy configuration", async (context) => {
+test("macOS Apache accepts the generated proxy configuration", { skip: process.platform !== "darwin" }, async (context) => {
   const root = await mkdtemp(join(tmpdir(), "grade-httpd-config-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const configPath = join(root, "httpd.conf");
@@ -84,7 +84,7 @@ test("macOS Apache accepts the generated proxy configuration", async (context) =
   assert.match(`${result.stdout}${result.stderr}`, /Syntax OK/);
 });
 
-test("domain helper replaces only its managed hosts block", async (context) => {
+test("domain helper replaces only its managed hosts block", { skip: process.platform === "win32" }, async (context) => {
   const root = await mkdtemp(join(tmpdir(), "grade-domain-helper-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const hosts = join(root, "etc", "hosts");
