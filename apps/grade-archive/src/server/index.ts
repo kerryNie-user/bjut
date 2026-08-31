@@ -88,11 +88,11 @@ export function buildServer(options: BuildServerOptions = {}) {
     syncService,
   );
   const scheduler = options.enableScheduler === true
-    ? new DailySyncScheduler(settings, credentials, syncRuns, syncService, (error) => {
+    ? new DailySyncScheduler(settings, credentials, syncService, (error) => {
       app.log.error({ err: error }, "background sync failed");
     })
     : null;
-  if (scheduler !== null) app.addHook("onReady", async () => scheduler.start());
+  if (scheduler !== null) app.addHook("onReady", () => scheduler.start());
   if (options.serveStatic === true) {
     app.setNotFoundHandler((request, reply) => {
       if (request.method === "GET" && !request.url.startsWith("/api/")) return reply.sendFile("index.html");

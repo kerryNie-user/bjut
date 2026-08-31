@@ -28,7 +28,10 @@ test("reads the structured macOS Wi-Fi report", async () => {
   } });
 
   assert.equal(ssid, "bjut-sushe-5G-pFp4");
-  assert.deepEqual(calls, [{ command: "/usr/sbin/system_profiler", args: ["-json", "SPAirPortDataType"] }]);
+  assert.deepEqual(calls, [{
+    command: "/usr/sbin/system_profiler",
+    args: ["-detailLevel", "basic", "-json", "SPAirPortDataType"],
+  }]);
 });
 
 test("reports a failed macOS Wi-Fi query", async () => {
@@ -56,6 +59,19 @@ test("selects the strongest visible BJUT Wi-Fi", () => {
     environment: "dorm",
     signalDbm: -42,
   });
+});
+
+test("uses the full Wi-Fi report only when scanning candidate networks", async () => {
+  const calls = [];
+  await wifi.findPreferredWifi({ run: async (command, args) => {
+    calls.push({ command, args });
+    return { code: 0, stdout: JSON.stringify({ SPAirPortDataType: [] }), stderr: "" };
+  } });
+
+  assert.deepEqual(calls, [{
+    command: "/usr/sbin/system_profiler",
+    args: ["-detailLevel", "full", "-json", "SPAirPortDataType"],
+  }]);
 });
 
 test("joins the selected Wi-Fi through macOS networksetup", async () => {

@@ -33,22 +33,19 @@ describe("NetworkPage", () => {
     expect(screen.queryByText("共享凭据")).not.toBeInTheDocument();
   });
 
-  it("rechecks a pending authentication until the network becomes online", async () => {
+  it("does not continuously launch expensive system checks while offline", async () => {
     vi.useFakeTimers();
     let requests = 0;
-    vi.stubGlobal("fetch", vi.fn(async () => json(++requests === 1
-      ? { configured: true, state: "captive", environment: "campus", ssid: "bjut_wifi" }
-      : { configured: true, state: "online", environment: "campus", ssid: "bjut_wifi" })));
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      requests += 1;
+      return json({ configured: true, state: "captive", environment: "campus", ssid: "bjut_wifi" });
+    }));
 
     render(<ToastProvider><NetworkPage /></ToastProvider>);
     await act(async () => {});
     expect(screen.getByText("等待认证")).toBeInTheDocument();
 
-    await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(screen.getByText("已联网")).toBeInTheDocument();
-    expect(requests).toBe(2);
-
-    await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(requests).toBe(2);
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(requests).toBe(1);
   });
 });

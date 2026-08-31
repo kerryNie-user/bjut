@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,6 +8,16 @@ import { runProcess } from "./credentials.mjs";
 
 export const LABEL = "cn.edu.bjut.network.autologin";
 export const DEFAULT_SOURCE_ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+export function resolveStableNodePath(nodePath = process.execPath, exists = existsSync) {
+  const match = nodePath.match(/^(.+)\/Cellar\/(node(?:@[^/]+)?)\/[^/]+\/bin\/node$/);
+  if (match === null) return nodePath;
+  const [, prefix, formula] = match;
+  const candidates = formula === "node"
+    ? [join(prefix, "bin", "node"), join(prefix, "opt", formula, "bin", "node")]
+    : [join(prefix, "opt", formula, "bin", "node"), join(prefix, "bin", "node")];
+  return candidates.find(exists) ?? nodePath;
+}
 
 function xml(value) {
   return String(value)
@@ -58,7 +69,7 @@ function paths(home) {
 export async function installAgent({
   sourceRoot = DEFAULT_SOURCE_ROOT,
   home = homedir(),
-  nodePath = process.execPath,
+  nodePath = resolveStableNodePath(),
   uid = process.getuid(),
   run = (command, args) => runProcess(command, args),
 } = {}) {

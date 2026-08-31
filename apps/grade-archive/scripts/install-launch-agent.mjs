@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readlinkSync,
@@ -17,6 +19,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { installLocalDomain } from "./install-local-domain.mjs";
 
 const label = "cn.local.grade-archive";
+
+export function resolveStableNodePath(nodePath = process.execPath, exists = existsSync) {
+  const match = nodePath.match(/^(.+)\/Cellar\/(node(?:@[^/]+)?)\/[^/]+\/bin\/node$/);
+  if (match === null) return nodePath;
+  const [, prefix, formula] = match;
+  const candidates = formula === "node"
+    ? [join(prefix, "bin", "node"), join(prefix, "opt", formula, "bin", "node")]
+    : [join(prefix, "opt", formula, "bin", "node"), join(prefix, "bin", "node")];
+  return candidates.find(exists) ?? nodePath;
+}
 
 function xml(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -36,6 +48,7 @@ export function createLaunchAgentPlist(nodePath, projectRoot) {
   <key>EnvironmentVariables</key><dict>
     <key>GRADE_ARCHIVE_SERVE_STATIC</key><string>1</string>
     <key>NODE_EXTRA_CA_CERTS</key><string>${xml(join(projectRoot, "certificates", "globalsign-rsa-ov-ssl-ca-2018.pem"))}</string>
+    <key>BJUT_NODE_PATH</key><string>${xml(nodePath)}</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -44,13 +57,29 @@ export function createLaunchAgentPlist(nodePath, projectRoot) {
 </dict></plist>\n`;
 }
 
+function dependencyRoot(projectRoot) {
+  let directory = resolve(projectRoot);
+  while (true) {
+    const modules = join(directory, "node_modules");
+    if (existsSync(join(modules, ".pnpm"))) return modules;
+    const parent = dirname(directory);
+    if (parent === directory) return join(projectRoot, "node_modules");
+    directory = parent;
+  }
+}
+
 function rewriteDependencyLinks(directory, sourceModules, runtimeModules) {
+  const workspaceRoot = dirname(sourceModules);
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isSymbolicLink()) {
       const target = readlinkSync(path);
       if (!isAbsolute(target)) continue;
       if (target !== sourceModules && !target.startsWith(`${sourceModules}${sep}`)) {
+        if (target.startsWith(`${workspaceRoot}${sep}`)) {
+          unlinkSync(path);
+          continue;
+        }
         throw new Error(`依赖包含外部绝对链接：${path} -> ${target}`);
       }
       unlinkSync(path);
@@ -61,16 +90,54 @@ function rewriteDependencyLinks(directory, sourceModules, runtimeModules) {
   }
 }
 
+function copyApplicationEntry(sourcePath, destinationPath, sourceModules, runtimeModules) {
+  const entry = lstatSync(sourcePath);
+  if (entry.isSymbolicLink()) {
+    const target = readlinkSync(sourcePath);
+    const absoluteTarget = isAbsolute(target) ? target : resolve(dirname(sourcePath), target);
+    const workspaceRoot = dirname(sourceModules);
+    if (absoluteTarget.startsWith(`${workspaceRoot}${sep}`) && !absoluteTarget.startsWith(`${sourceModules}${sep}`)) return;
+    if (absoluteTarget !== sourceModules && !absoluteTarget.startsWith(`${sourceModules}${sep}`)) {
+      throw new Error(`依赖包含外部绝对链接：${sourcePath} -> ${absoluteTarget}`);
+    }
+    const runtimeTarget = join(runtimeModules, relative(sourceModules, absoluteTarget));
+    symlinkSync(relative(dirname(destinationPath), runtimeTarget), destinationPath);
+    return;
+  }
+  if (entry.isDirectory()) {
+    mkdirSync(destinationPath, { recursive: true });
+    for (const child of readdirSync(sourcePath)) {
+      copyApplicationEntry(join(sourcePath, child), join(destinationPath, child), sourceModules, runtimeModules);
+    }
+    return;
+  }
+  cpSync(sourcePath, destinationPath, { force: true });
+}
+
+function copyApplicationLinks(projectRoot, sourceModules, runtimeModules) {
+  const projectModules = join(projectRoot, "node_modules");
+  if (!existsSync(projectModules)) return;
+  for (const entry of readdirSync(projectModules, { withFileTypes: true })) {
+    if ([".pnpm", ".modules.yaml", ".package-map.json"].includes(entry.name)) continue;
+    copyApplicationEntry(join(projectModules, entry.name), join(runtimeModules, entry.name), sourceModules, runtimeModules);
+  }
+}
+
 export function stageRuntime(projectRoot, runtimeRoot) {
   const temporaryRoot = `${runtimeRoot}.next`;
+  const sourceModules = dependencyRoot(projectRoot);
   rmSync(temporaryRoot, { recursive: true, force: true });
   mkdirSync(temporaryRoot, { recursive: true });
-  for (const name of ["certificates", "dist", "dist-server", "node_modules"]) {
+  for (const name of ["certificates", "dist", "dist-server"]) {
     cpSync(join(projectRoot, name), join(temporaryRoot, name), { recursive: true });
+  }
+  cpSync(sourceModules, join(temporaryRoot, "node_modules"), { recursive: true });
+  if (sourceModules !== join(projectRoot, "node_modules")) {
+    copyApplicationLinks(projectRoot, sourceModules, join(temporaryRoot, "node_modules"));
   }
   rewriteDependencyLinks(
     join(temporaryRoot, "node_modules"),
-    join(projectRoot, "node_modules"),
+    sourceModules,
     join(runtimeRoot, "node_modules"),
   );
   cpSync(join(projectRoot, "package.json"), join(temporaryRoot, "package.json"));
@@ -86,7 +153,7 @@ export function installLaunchAgent(projectRoot = resolve(dirname(fileURLToPath(i
   mkdirSync(support, { recursive: true });
   mkdirSync(dirname(plistPath), { recursive: true });
   stageRuntime(projectRoot, runtimeRoot);
-  writeFileSync(plistPath, createLaunchAgentPlist(process.execPath, runtimeRoot), "utf8");
+  writeFileSync(plistPath, createLaunchAgentPlist(resolveStableNodePath(), runtimeRoot), "utf8");
   const domain = `gui/${process.getuid()}`;
   try {
     execFileSync("/bin/launchctl", ["print", `${domain}/${label}`], { stdio: "ignore" });

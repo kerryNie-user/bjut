@@ -1,7 +1,6 @@
 import { SettingsError } from "../../domain/errors.js";
 import type { CredentialStore } from "../credentials/keychain.js";
 import type { SettingsRepository } from "../db/settings-repository.js";
-import type { SyncRepository } from "../db/sync-repository.js";
 import type { SyncService } from "./sync-service.js";
 
 export function parseSyncTime(value: string): readonly [number, number] {
@@ -21,30 +20,17 @@ export function millisecondsUntilNextRun(now: Date, localTime: string): number {
   return next.getTime() - now.getTime();
 }
 
-function timestamp(value: string): number {
-  const normalized = value.includes("T") ? value : `${value.replace(" ", "T")}Z`;
-  const parsed = Date.parse(normalized);
-  if (!Number.isFinite(parsed)) throw new SettingsError(`无法解析同步时间 ${value}`);
-  return parsed;
-}
-
 export class DailySyncScheduler {
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly settings: SettingsRepository,
     private readonly credentials: CredentialStore,
-    private readonly syncRuns: SyncRepository,
     private readonly syncService: SyncService,
     private readonly onError: (error: unknown) => void,
   ) {}
 
-  async start(): Promise<void> {
-    try {
-      if (await this.hasCredentials() && this.isStale()) await this.syncService.run();
-    } catch (error) {
-      this.onError(error);
-    }
+  start(): void {
     this.schedule();
   }
 
@@ -56,11 +42,6 @@ export class DailySyncScheduler {
   private async hasCredentials(): Promise<boolean> {
     const username = this.settings.get("username");
     return username !== null && username.length > 0 && this.credentials.has(username);
-  }
-
-  private isStale(): boolean {
-    const latest = this.syncRuns.latestSuccessful();
-    return latest === null || latest.finishedAt === null || Date.now() - timestamp(latest.finishedAt) > 86_400_000;
   }
 
   private schedule(): void {

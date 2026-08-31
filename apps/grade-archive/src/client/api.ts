@@ -84,6 +84,8 @@ export type DashboardDto = z.infer<typeof dashboardSchema>;
 export type InclusionStatus = z.infer<typeof inclusionSchema>;
 export type SettingsDto = z.infer<typeof settingsSchema>;
 export type NetworkStatus = z.infer<typeof networkStatusSchema>;
+export type NetworkLoginResult = z.infer<typeof networkLoginSchema>;
+export type SyncRunDto = z.infer<typeof syncRunSchema>;
 
 export class ApiError extends Error {
   constructor(readonly code: string, message: string, options?: ErrorOptions) {
@@ -143,7 +145,23 @@ async function mutate(path: string, init: RequestInit): Promise<void> {
 export const getDashboard = () => request("/api/dashboard", dashboardSchema);
 export const getCourses = () => request("/api/courses", z.array(courseSchema));
 export const getSettings = () => request("/api/settings", settingsSchema);
-export const getNetworkStatus = () => request("/api/network", networkStatusSchema);
+let pendingNetworkStatus: Promise<NetworkStatus> | null = null;
+export function getNetworkStatus(): Promise<NetworkStatus> {
+  if (pendingNetworkStatus === null) {
+    const pending = request("/api/network", networkStatusSchema);
+    pendingNetworkStatus = pending.then(
+      (status) => {
+        pendingNetworkStatus = null;
+        return status;
+      },
+      (error: unknown) => {
+        pendingNetworkStatus = null;
+        throw error;
+      },
+    );
+  }
+  return pendingNetworkStatus;
+}
 
 export async function setCourseInclusion(id: string, inclusionStatus: InclusionStatus): Promise<void> {
   await mutate(`/api/courses/${encodeURIComponent(id)}/inclusion`, {

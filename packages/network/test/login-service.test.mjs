@@ -3,12 +3,14 @@ import { test } from "node:test";
 
 import { LoginService } from "../src/login-service.mjs";
 
-function harness({ network, credentials = null, loginResult = { success: true }, ssid = null } = {}) {
+function harness({ network, networks, credentials = null, loginResult = { success: true }, ssid = null, ssids, wifiCandidate = null } = {}) {
   const calls = [];
+  let networkIndex = 0;
+  let ssidIndex = 0;
   let storedCredentials = credentials;
   let storedState = null;
   const service = new LoginService({
-    probeNetworkImpl: async () => network ?? { state: "online" },
+    probeNetworkImpl: async () => networks?.[networkIndex++] ?? network ?? { state: "online" },
     credentialStore: {
       get: async () => storedCredentials,
       set: async (value) => { storedCredentials = value; },
@@ -24,7 +26,9 @@ function harness({ network, credentials = null, loginResult = { success: true },
     },
     retryLoginImpl: async (operation) => operation(),
     stateStore: { save: async (value) => { storedState = value; } },
-    readWifiSsidImpl: async () => ssid,
+    readWifiSsidImpl: async () => ssids?.[ssidIndex++] ?? ssid,
+    findPreferredWifiImpl: async () => wifiCandidate,
+    connectWifiImpl: async (candidate) => { calls.push({ adapter: "wifi", input: candidate }); },
   });
   return {
     service,
@@ -135,4 +139,28 @@ test("returns a sanitized credential rejection", async () => {
     code: "credential_rejected",
     message: "账号或密码错误。",
   });
+});
+
+test("connects the strongest visible BJUT Wi-Fi before web-triggered authentication", async () => {
+  const candidate = {
+    device: "en0",
+    ssid: "bjut-sushe-5G-pFp4",
+    environment: "dorm",
+    signalDbm: -38,
+  };
+  const h = harness({
+    networks: [
+      { state: "unknown", environment: "unknown" },
+      { state: "captive", environment: "dorm", portalUrl: "http://10.0.0.1/a79.htm" },
+    ],
+    credentials: { username: "student", password: "secret" },
+    ssids: [null, candidate.ssid],
+    wifiCandidate: candidate,
+  });
+
+  const result = await h.service.login();
+
+  assert.equal(result.success, true);
+  assert.deepEqual(h.calls.map((call) => call.adapter), ["wifi", "dorm"]);
+  assert.equal(h.calls[1].input.portalUrl, "http://10.0.0.1/a79.htm");
 });

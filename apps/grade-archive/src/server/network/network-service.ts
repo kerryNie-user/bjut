@@ -38,6 +38,13 @@ interface CommandResult {
 
 type NetworkCommandRunner = (command: "status" | "login") => Promise<CommandResult>;
 
+export function resolveNodePath(
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+  current = process.execPath,
+): string {
+  return environment.BJUT_NODE_PATH || current;
+}
+
 function defaultApiPath(): string {
   return join(userDataDirectory("BJUT Network"), "runtime", "bin", "bjut-network-api.mjs");
 }
@@ -57,7 +64,7 @@ function createRunner(nodePath: string, apiPath: string): NetworkCommandRunner {
 export class CliNetworkService implements NetworkService {
   private readonly run: NetworkCommandRunner;
 
-  constructor(run: NetworkCommandRunner = createRunner(process.execPath, defaultApiPath())) {
+  constructor(run: NetworkCommandRunner = createRunner(resolveNodePath(), defaultApiPath())) {
     this.run = run;
   }
 

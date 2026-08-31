@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { APP_REFRESH_EVENT } from "../startup";
+
 export type QueryState<T> =
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly error: Error }
@@ -8,6 +10,12 @@ export type QueryState<T> =
 export function useApiQuery<T>(loader: () => Promise<T>) {
   const [version, setVersion] = useState(0);
   const [state, setState] = useState<QueryState<T>>({ status: "loading" });
+  const reload = useCallback(() => setVersion((current) => current + 1), []);
+
+  useEffect(() => {
+    window.addEventListener(APP_REFRESH_EVENT, reload);
+    return () => window.removeEventListener(APP_REFRESH_EVENT, reload);
+  }, [reload]);
 
   useEffect(() => {
     let active = true;
@@ -24,6 +32,5 @@ export function useApiQuery<T>(loader: () => Promise<T>) {
     return () => { active = false; };
   }, [loader, version]);
 
-  const reload = useCallback(() => setVersion((current) => current + 1), []);
   return { state, reload };
 }

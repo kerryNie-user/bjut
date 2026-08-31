@@ -5,13 +5,17 @@ import { main } from "../src/main.mjs";
 
 function harness({ probe, probes, credentials = null, loginResult = { success: true }, ssid = null, ssids, wifiCandidate = null } = {}) {
   const messages = [];
+  const logs = [];
   const calls = [];
   let probeIndex = 0;
   let ssidIndex = 0;
   let savedCredentials = credentials;
   let savedState = null;
   const options = {
-    io: { log: (message) => messages.push(message), error: (message) => messages.push(message) },
+    io: {
+      log: (message, fields) => { messages.push(message); logs.push({ level: "info", message, fields }); },
+      error: (message, fields) => { messages.push(message); logs.push({ level: "error", message, fields }); },
+    },
     probeNetworkImpl: async () => probes?.[probeIndex++] ?? probe ?? { state: "online", probe: "fixture" },
     credentialStore: {
       get: async () => savedCredentials,
@@ -44,7 +48,7 @@ function harness({ probe, probes, credentials = null, loginResult = { success: t
     findPreferredWifiImpl: async () => wifiCandidate,
     connectWifiImpl: async (candidate) => { calls.push({ adapter: "wifi", value: candidate }); },
   };
-  return { options, messages, calls, credentials: () => savedCredentials, state: () => savedState };
+  return { options, messages, logs, calls, credentials: () => savedCredentials, state: () => savedState };
 }
 
 test("does nothing when Internet access already exists", async () => {
@@ -97,6 +101,48 @@ test("routes campus login without exposing credentials in output", async () => {
   assert.equal(await main(["login"], h.options), 0);
   assert.equal(h.calls[0].adapter, "campus");
   assert.doesNotMatch(h.messages.join(" "), /student|secret/);
+});
+
+test("logs probe context and the authentication request failure reason", async () => {
+  const h = harness({
+    probe: {
+      state: "captive",
+      environment: "campus",
+      portalUrl: "http://wlgn.bjut.edu.cn/drcom/login?DDDDD=student&upass=secret",
+      failures: ["connectivity probe timeout"],
+    },
+    credentials: { username: "student", password: "secret" },
+  });
+  h.options.retryLoginImpl = async () => {
+    throw new Error("Network request failed: timeout");
+  };
+
+  assert.equal(await main(["login", "--non-interactive"], h.options), 1);
+  const probeLog = h.logs.find((entry) => entry.message === "网络探测完成");
+  assert.deepEqual(probeLog?.fields, {
+    phase: "initial",
+    ssid: null,
+    state: "captive",
+    environment: "campus",
+    portalUrl: "http://wlgn.bjut.edu.cn/drcom/login",
+    failures: ["connectivity probe timeout"],
+  });
+  const failureLog = h.logs.find((entry) => entry.message === "校园网认证请求失败");
+  assert.equal(failureLog?.level, "error");
+  assert.equal(failureLog?.fields?.reason, "Network request failed: timeout");
+  assert.doesNotMatch(JSON.stringify(h.logs), /student|secret|upass|DDDDD/);
+});
+
+test("does not log credentials echoed by the authentication server", async () => {
+  const h = harness({
+    probe: { state: "captive", environment: "campus", portalUrl: "http://wlgn.bjut.edu.cn/" },
+    credentials: { username: "student", password: "secret" },
+    loginResult: { success: false, message: "student secret" },
+  });
+
+  assert.equal(await main(["login", "--non-interactive"], h.options), 1);
+  assert.doesNotMatch(JSON.stringify(h.logs), /student|secret/);
+  assert.match(JSON.stringify(h.logs), /REDACTED/);
 });
 
 test("routes bjut_wifi to the wlgn campus portal when generic probes fail", async () => {

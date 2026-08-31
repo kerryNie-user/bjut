@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { buildPlist, installAgent, uninstallAgent } from "../src/agent.mjs";
+import { buildPlist, installAgent, resolveStableNodePath, uninstallAgent } from "../src/agent.mjs";
 
 test("builds an escaped 60-second per-user LaunchAgent plist", () => {
   const plist = buildPlist({
@@ -18,6 +18,15 @@ test("builds an escaped 60-second per-user LaunchAgent plist", () => {
   assert.match(plist, /--non-interactive/);
   assert.match(plist, /with&amp;node/);
   assert.match(plist, /&lt;entry&gt;/);
+});
+
+test("uses the stable Homebrew Node entry instead of a versioned Cellar path", () => {
+  const executable = resolveStableNodePath(
+    "/opt/homebrew/Cellar/node/26.7.0/bin/node",
+    (path) => path === "/opt/homebrew/bin/node",
+  );
+
+  assert.equal(executable, "/opt/homebrew/bin/node");
 });
 
 test("installs and uninstalls a copied runtime", async () => {

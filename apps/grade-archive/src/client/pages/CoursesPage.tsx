@@ -18,7 +18,6 @@ export function CoursesPage() {
   const [selectedTerm, setSelectedTerm] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [autoSyncAttempted, setAutoSyncAttempted] = useState(false);
   const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase("zh-CN"));
 
   const courses = state.status === "success" ? state.data : [];
@@ -83,12 +82,6 @@ export function CoursesPage() {
       setSyncing(false);
     }
   }
-
-  useEffect(() => {
-    if (state.status !== "success" || state.data.length !== 0 || autoSyncAttempted) return;
-    setAutoSyncAttempted(true);
-    void synchronize();
-  }, [autoSyncAttempted, state]);
 
   if (state.status === "loading") return <div className="loading">正在读取课程...</div>;
   if (state.status === "error") return <div className="error-state" role="alert"><AlertTriangle /><div><strong>无法读取课程</strong><p>{state.error.message}</p></div></div>;

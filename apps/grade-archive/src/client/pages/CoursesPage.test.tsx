@@ -89,7 +89,7 @@ function renderPage() {
 describe("CoursesPage", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-  it("automatically synchronizes an empty history and shows failures for manual retry", async () => {
+  it("keeps empty history usable and shows manual synchronization failures", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === "/api/courses") return json([]);
@@ -102,6 +102,8 @@ describe("CoursesPage", () => {
     renderPage();
 
     expect(await screen.findByText("0 门课程")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([input]) => String(input) === "/api/sync")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("无法访问教务系统：fetch failed");
     expect(alert).toHaveClass("toast", "error");
@@ -113,7 +115,7 @@ describe("CoursesPage", () => {
     ).toHaveLength(2));
   });
 
-  it("links to settings when empty-history synchronization has no credentials", async () => {
+  it("links to settings when manual synchronization has no credentials", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === "/api/courses") return json([]);
@@ -124,6 +126,8 @@ describe("CoursesPage", () => {
 
     renderPage();
 
+    await screen.findByText("0 门课程");
+    fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("尚未配置教务系统账号密码");
     expect(screen.getByRole("link", { name: "去设置" })).toHaveAttribute("href", "/settings");
   });

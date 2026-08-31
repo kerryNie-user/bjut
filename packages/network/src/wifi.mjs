@@ -69,8 +69,13 @@ export function parseWifiSsid(report) {
   return null;
 }
 
-async function readWifiReport(run) {
-  const result = await run("/usr/sbin/system_profiler", ["-json", "SPAirPortDataType"]);
+async function readWifiReport(run, detailLevel) {
+  const result = await run("/usr/sbin/system_profiler", [
+    "-detailLevel",
+    detailLevel,
+    "-json",
+    "SPAirPortDataType",
+  ]);
   if (result.code !== 0) throw new Error(`无法读取当前 Wi-Fi 信息：${result.stderr.trim() || `退出码 ${result.code}`}`);
   try {
     return JSON.parse(result.stdout);
@@ -80,11 +85,11 @@ async function readWifiReport(run) {
 }
 
 export async function readWifiSsid({ run = runProcess } = {}) {
-  return parseWifiSsid(await readWifiReport(run));
+  return parseWifiSsid(await readWifiReport(run, "basic"));
 }
 
 export async function findPreferredWifi({ run = runProcess } = {}) {
-  return selectBjutWifi(await readWifiReport(run));
+  return selectBjutWifi(await readWifiReport(run, "full"));
 }
 
 export async function connectWifi(candidate, { run = runProcess } = {}) {

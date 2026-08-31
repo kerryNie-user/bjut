@@ -4,6 +4,7 @@ import { HELP, parseArgs } from "./cli.mjs";
 import { CredentialStore, promptCredentials } from "./credentials.mjs";
 import { probeNetwork } from "./discovery.mjs";
 import * as dorm from "./dorm.mjs";
+import { createLogger, errorSummary, redactSecrets, sanitizeLogUrl } from "./log.mjs";
 import { retryLogin } from "./retry.mjs";
 import { StateStore } from "./state.mjs";
 import { startWebServer } from "./web-server.mjs";
@@ -13,10 +14,21 @@ function environmentName(environment) {
   return environment === "dorm" ? "宿舍网" : environment === "campus" ? "校园网" : "未知网络";
 }
 
+function logProbe(io, phase, network, ssid) {
+  io.log("网络探测完成", {
+    phase,
+    ssid,
+    state: network.state,
+    environment: network.environment ?? "unknown",
+    portalUrl: network.portalUrl ? sanitizeLogUrl(network.portalUrl) : undefined,
+    failures: network.failures,
+  });
+}
+
 export async function main(
   argv,
   {
-    io = console,
+    io = createLogger(),
     probeNetworkImpl = probeNetwork,
     credentialStore = new CredentialStore(),
     promptCredentialsImpl = promptCredentials,
@@ -64,7 +76,9 @@ export async function main(
   }
 
   if (args.command === "status" || args.command === "test") {
-    const network = resolveNetwork(await probeNetworkImpl(), await readWifiSsidImpl());
+    const ssid = await readWifiSsidImpl();
+    const network = resolveNetwork(await probeNetworkImpl(), ssid);
+    logProbe(io, "status", network, ssid);
     if (network.state === "online") io.log("状态：已经联网。");
     else if (network.state === "captive") io.log(`状态：等待认证，环境：${environmentName(network.environment)}。`);
     else io.log("状态：未发现可识别的北工大认证门户。");
@@ -75,17 +89,24 @@ export async function main(
   }
 
   if (args.command === "login") {
+    io.log("自动检查开始", { command: "login", nonInteractive: args.nonInteractive });
     let ssid = await readWifiSsidImpl();
     let network = resolveNetwork(await probeNetworkImpl(), ssid);
+    logProbe(io, "initial", network, ssid);
     if (network.state === "online") {
       io.log("已经联网，无需重复认证。");
       return 0;
     }
     const candidate = await findPreferredWifiImpl();
+    io.log("Wi-Fi 候选扫描完成", candidate
+      ? { ssid: candidate.ssid, environment: candidate.environment, signalDbm: candidate.signalDbm }
+      : { candidate: "none" });
     if (candidate && candidate.ssid !== ssid) {
+      io.log("开始切换 Wi-Fi", { from: ssid, to: candidate.ssid, signalDbm: candidate.signalDbm });
       await connectWifiImpl(candidate);
       ssid = await readWifiSsidImpl();
       network = resolveNetwork(await probeNetworkImpl(), ssid);
+      logProbe(io, "after_wifi_connect", network, ssid);
       if (network.state === "online") {
         io.log(`已连接 ${candidate.ssid}，无需重复认证。`);
         return 0;
@@ -107,24 +128,34 @@ export async function main(
     }
 
     const adapter = network.environment === "dorm" ? dormAdapter : campusAdapter;
+    io.log("开始认证", {
+      ssid,
+      environment: network.environment,
+      portalUrl: network.portalUrl ? sanitizeLogUrl(network.portalUrl) : undefined,
+    });
     let result;
     try {
       result = await retryLoginImpl(() =>
         adapter.login({ portalUrl: network.portalUrl, credentials }),
       );
-    } catch {
-      io.error(`${environmentName(network.environment)}认证请求失败。`);
+    } catch (error) {
+      io.error(`${environmentName(network.environment)}认证请求失败`, {
+        reason: redactSecrets(errorSummary(error), [credentials.username, credentials.password]),
+      });
       return 1;
     }
     if (!result?.success) {
-      io.error(result?.credentialRejected ? "认证失败：账号或密码错误。" : "认证失败，请稍后重试。");
+      io.error(result?.credentialRejected ? "认证失败：账号或密码错误。" : "认证失败，请稍后重试。", {
+        environment: network.environment,
+        reason: redactSecrets(result?.message || "认证接口未返回原因", [credentials.username, credentials.password]),
+      });
       return 1;
     }
     const state = network.environment === "dorm"
       ? { environment: "dorm", context: result.context }
       : { environment: "campus", portalUrl: network.portalUrl };
     await stateStore.save(state);
-    io.log(`${environmentName(network.environment)}认证成功。`);
+    io.log(`${environmentName(network.environment)}认证成功。`, { ssid, environment: network.environment });
     return 0;
   }
 

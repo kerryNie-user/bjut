@@ -4,7 +4,7 @@ import { probeNetwork } from "./discovery.mjs";
 import * as dorm from "./dorm.mjs";
 import { retryLogin } from "./retry.mjs";
 import { StateStore } from "./state.mjs";
-import { readWifiSsid, resolveNetwork } from "./wifi.mjs";
+import { connectWifi, findPreferredWifi, readWifiSsid, resolveNetwork } from "./wifi.mjs";
 
 export class LoginService {
   constructor({
@@ -15,6 +15,8 @@ export class LoginService {
     retryLoginImpl = retryLogin,
     stateStore = new StateStore(),
     readWifiSsidImpl = readWifiSsid,
+    findPreferredWifiImpl = findPreferredWifi,
+    connectWifiImpl = connectWifi,
   } = {}) {
     this.probeNetwork = probeNetworkImpl;
     this.credentialStore = credentialStore;
@@ -23,6 +25,8 @@ export class LoginService {
     this.retryLogin = retryLoginImpl;
     this.stateStore = stateStore;
     this.readWifiSsid = readWifiSsidImpl;
+    this.findPreferredWifi = findPreferredWifiImpl;
+    this.connectWifi = connectWifiImpl;
   }
 
   async status() {
@@ -46,17 +50,34 @@ export class LoginService {
   }
 
   async login() {
-    const [probedNetwork, ssid] = await Promise.all([this.probeNetwork(), this.readWifiSsid()]);
-    const network = resolveNetwork(probedNetwork, ssid);
-    const environment = network.environment;
+    let [probedNetwork, ssid] = await Promise.all([this.probeNetwork(), this.readWifiSsid()]);
+    let network = resolveNetwork(probedNetwork, ssid);
     if (network.state === "online") {
       return {
         success: true,
         state: "online",
-        environment,
+        environment: network.environment,
         message: "已经联网，无需重复认证。",
       };
     }
+
+    const candidate = await this.findPreferredWifi();
+    if (candidate && candidate.ssid !== ssid) {
+      await this.connectWifi(candidate);
+      ssid = await this.readWifiSsid();
+      probedNetwork = await this.probeNetwork();
+      network = resolveNetwork(probedNetwork, ssid);
+      if (network.state === "online") {
+        return {
+          success: true,
+          state: "online",
+          environment: network.environment,
+          message: `已连接 ${candidate.ssid}。`,
+        };
+      }
+    }
+
+    const environment = network.environment;
     if (network.state !== "captive" || environment === "unknown") {
       return {
         success: false,
