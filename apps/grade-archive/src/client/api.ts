@@ -145,6 +145,7 @@ async function mutate(path: string, init: RequestInit): Promise<void> {
 export const getDashboard = () => request("/api/dashboard", dashboardSchema);
 export const getCourses = () => request("/api/courses", z.array(courseSchema));
 export const getSettings = () => request("/api/settings", settingsSchema);
+export const getSyncRuns = () => request("/api/sync-runs", z.array(syncRunSchema));
 let pendingNetworkStatus: Promise<NetworkStatus> | null = null;
 export function getNetworkStatus(): Promise<NetworkStatus> {
   if (pendingNetworkStatus === null) {

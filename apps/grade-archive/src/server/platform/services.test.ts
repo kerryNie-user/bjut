@@ -3,8 +3,16 @@ import { describe, expect, it } from "vitest";
 import { createPlatformServices } from "./services.js";
 
 describe("createPlatformServices", () => {
-  it.each(["win32", "linux"] as const)("keeps history available without pretending %s integrations exist", async (platform) => {
-    const services = createPlatformServices(platform);
+  it("uses the Windows credential, network, and local-domain implementations", () => {
+    const services = createPlatformServices("win32");
+
+    expect(services.credentials.constructor.name).toBe("WindowsCredentialStore");
+    expect(services.network.constructor.name).toBe("CliNetworkService");
+    expect(services.localDomain.constructor.name).toBe("WindowsLocalDomainService");
+  });
+
+  it("keeps history available without pretending Linux integrations exist", async () => {
+    const services = createPlatformServices("linux");
 
     await expect(services.credentials.has("student")).resolves.toBe(false);
     await expect(services.credentials.save("student", "secret")).rejects.toMatchObject({ code: "PLATFORM_UNSUPPORTED" });

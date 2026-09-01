@@ -31,6 +31,31 @@ function signalDbm(network) {
   return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
 }
 
+export function parseWindowsWifiSsid(report) {
+  for (const line of String(report).split(/\r?\n/)) {
+    const match = line.match(/^\s*SSID\s*:\s*(.+?)\s*$/i);
+    if (match && match[1]) return match[1];
+  }
+  return null;
+}
+
+export function selectWindowsBjutWifi(report) {
+  const candidates = [];
+  let current = null;
+  for (const line of String(report).split(/\r?\n/)) {
+    const ssid = line.match(/^\s*SSID\s+\d+\s*:\s*(.+?)\s*$/i)?.[1];
+    if (ssid) {
+      const environment = environmentForSsid(ssid);
+      current = environment === "unknown" ? null : { device: null, ssid, environment, signalDbm: Number.NEGATIVE_INFINITY };
+      if (current) candidates.push(current);
+      continue;
+    }
+    const signal = line.match(/^\s*(?:Signal|信号)\s*:\s*(\d+)%/i)?.[1];
+    if (current && signal) current.signalDbm = Number(signal) / 2 - 100;
+  }
+  return candidates.sort((left, right) => right.signalDbm - left.signalDbm)[0] ?? null;
+}
+
 export function selectBjutWifi(report) {
   const sections = report?.SPAirPortDataType;
   if (!Array.isArray(sections)) throw new Error("Wi-Fi 系统报告结构无效");
@@ -84,16 +109,30 @@ async function readWifiReport(run, detailLevel) {
   }
 }
 
-export async function readWifiSsid({ run = runProcess } = {}) {
+export async function readWifiSsid({ run = runProcess, platform = process.platform } = {}) {
+  if (platform === "win32") {
+    const result = await run("netsh.exe", ["wlan", "show", "interfaces"]);
+    if (result.code !== 0) throw new Error(`无法读取当前 Wi-Fi 信息：${result.stderr.trim() || `退出码 ${result.code}`}`);
+    return parseWindowsWifiSsid(result.stdout);
+  }
   return parseWifiSsid(await readWifiReport(run, "basic"));
 }
 
-export async function findPreferredWifi({ run = runProcess } = {}) {
+export async function findPreferredWifi({ run = runProcess, platform = process.platform } = {}) {
+  if (platform === "win32") {
+    const result = await run("netsh.exe", ["wlan", "show", "networks", "mode=bssid"]);
+    if (result.code !== 0) throw new Error(`无法扫描 Wi-Fi：${result.stderr.trim() || `退出码 ${result.code}`}`);
+    return selectWindowsBjutWifi(result.stdout);
+  }
   return selectBjutWifi(await readWifiReport(run, "full"));
 }
 
-export async function connectWifi(candidate, { run = runProcess } = {}) {
-  const result = await run("/usr/sbin/networksetup", ["-setairportnetwork", candidate.device, candidate.ssid]);
+export async function connectWifi(candidate, { run = runProcess, platform = process.platform } = {}) {
+  const executable = platform === "win32" ? "netsh.exe" : "/usr/sbin/networksetup";
+  const args = platform === "win32"
+    ? ["wlan", "connect", `name=${candidate.ssid}`, `ssid=${candidate.ssid}`]
+    : ["-setairportnetwork", candidate.device, candidate.ssid];
+  const result = await run(executable, args);
   if (result.code !== 0) {
     throw new Error(`无法连接 Wi-Fi ${candidate.ssid}：${result.stderr.trim() || `退出码 ${result.code}`}`);
   }

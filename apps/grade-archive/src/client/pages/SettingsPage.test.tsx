@@ -60,7 +60,7 @@ describe("SettingsPage", () => {
     expect(savedBody).toEqual({ username: "student", password: "secret" });
     expect(screen.queryByRole("button", { name: "保存凭据" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("教务密码")).toHaveValue("");
-    expect(screen.getByRole("status")).toHaveTextContent("凭据已保存到 macOS 钥匙串");
+    expect(screen.getByRole("status")).toHaveTextContent("凭据已安全保存，后台正在尝试连接教务系统");
     expect(document.querySelector(".settings-stack > .success-banner")).not.toBeInTheDocument();
   });
 
@@ -225,5 +225,47 @@ describe("SettingsPage", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("无法提交服务重启");
     expect(screen.getByRole("link", { name: "故障恢复" })).toHaveAttribute("href", "http://127.0.0.1:4319/settings");
+  });
+
+  it("connects and synchronizes immediately from the automatic sync section", async () => {
+    const completedRun = {
+      id: 15,
+      startedAt: "2026-08-31 15:32:24",
+      finishedAt: "2026-08-31 15:32:30",
+      status: "succeeded",
+      fetchedCount: 52,
+      insertedCount: 52,
+      updatedCount: 0,
+      errorCode: null,
+      errorMessage: null,
+    } as const;
+    let syncRequests = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/settings") return new Response(JSON.stringify({
+        username: "student",
+        hasPassword: true,
+        syncTime: "08:30",
+        baseUrl: "https://jwglxt.bjut.edu.cn/",
+        weightedOnly: false,
+        localDomain: "bjut.com",
+      }), { status: 200, headers: { "content-type": "application/json" } });
+      if (path === "/api/sync-runs") return new Response(JSON.stringify(syncRequests > 0 ? [completedRun] : []), { status: 200, headers: { "content-type": "application/json" } });
+      if (path === "/api/session") return new Response(JSON.stringify({ csrfToken: "a".repeat(64) }), { status: 200, headers: { "content-type": "application/json" } });
+      if (path === "/api/sync" && init?.method === "POST") {
+        syncRequests += 1;
+        return new Response(JSON.stringify(completedRun), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`未处理请求：${path}`);
+    }));
+
+    renderPage();
+
+    const button = await screen.findByRole("button", { name: "立即联网同步" });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(syncRequests).toBe(1));
+    expect(await screen.findByText("最近连接成功：52 门课程")).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent("联网成功，已同步 52 门课程");
   });
 });

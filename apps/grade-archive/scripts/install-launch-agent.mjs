@@ -13,10 +13,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { installLocalDomain } from "./install-local-domain.mjs";
+import { installWindowsService } from "./install-windows-service.mjs";
 
 const label = "cn.local.grade-archive";
 
@@ -25,8 +26,8 @@ export function resolveStableNodePath(nodePath = process.execPath, exists = exis
   if (match === null) return nodePath;
   const [, prefix, formula] = match;
   const candidates = formula === "node"
-    ? [join(prefix, "bin", "node"), join(prefix, "opt", formula, "bin", "node")]
-    : [join(prefix, "opt", formula, "bin", "node"), join(prefix, "bin", "node")];
+    ? [posix.join(prefix, "bin", "node"), posix.join(prefix, "opt", formula, "bin", "node")]
+    : [posix.join(prefix, "opt", formula, "bin", "node"), posix.join(prefix, "bin", "node")];
   return candidates.find(exists) ?? nodePath;
 }
 
@@ -35,25 +36,25 @@ function xml(value) {
 }
 
 export function createLaunchAgentPlist(nodePath, projectRoot) {
-  const support = join(homedir(), "Library", "Application Support", "GradeArchive");
+  const support = posix.join(homedir(), "Library", "Application Support", "GradeArchive");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>${label}</string>
   <key>ProgramArguments</key><array>
     <string>${xml(nodePath)}</string>
-    <string>${xml(join(projectRoot, "dist-server", "server", "index.js"))}</string>
+    <string>${xml(posix.join(projectRoot, "dist-server", "server", "index.js"))}</string>
   </array>
   <key>WorkingDirectory</key><string>${xml(projectRoot)}</string>
   <key>EnvironmentVariables</key><dict>
     <key>GRADE_ARCHIVE_SERVE_STATIC</key><string>1</string>
-    <key>NODE_EXTRA_CA_CERTS</key><string>${xml(join(projectRoot, "certificates", "globalsign-rsa-ov-ssl-ca-2018.pem"))}</string>
+    <key>NODE_EXTRA_CA_CERTS</key><string>${xml(posix.join(projectRoot, "certificates", "globalsign-rsa-ov-ssl-ca-2018.pem"))}</string>
     <key>BJUT_NODE_PATH</key><string>${xml(nodePath)}</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>${xml(join(support, "server.log"))}</string>
-  <key>StandardErrorPath</key><string>${xml(join(support, "server-error.log"))}</string>
+  <key>StandardOutPath</key><string>${xml(posix.join(support, "server.log"))}</string>
+  <key>StandardErrorPath</key><string>${xml(posix.join(support, "server-error.log"))}</string>
 </dict></plist>\n`;
 }
 
@@ -171,6 +172,11 @@ export function installLaunchAgent(projectRoot = resolve(dirname(fileURLToPath(i
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
   const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  console.log(installLaunchAgent(projectRoot));
-  installLocalDomain(projectRoot);
+  if (process.platform === "win32") {
+    console.log(installWindowsService(projectRoot));
+    installLocalDomain(projectRoot);
+  } else {
+    console.log(installLaunchAgent(projectRoot));
+    installLocalDomain(projectRoot);
+  }
 }

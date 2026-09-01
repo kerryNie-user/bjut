@@ -7,6 +7,8 @@ const loopbackOrigins = new Set([
   "http://localhost:4318",
   "http://127.0.0.1:4319",
   "http://localhost:4319",
+  "http://bjut.com",
+  "http://www.bjut.com",
 ]);
 
 export function assertAllowedHost(request: FastifyRequest, activeDomain: string): void {

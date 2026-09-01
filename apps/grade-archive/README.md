@@ -1,6 +1,6 @@
 # 成绩档案
 
-仅在本机运行的个人成绩历史网页。课程历史来自教务系统同步或手动导入的 Excel/CSV。macOS 使用钥匙串保存教务密码；Windows/Linux 的安全凭据后端尚未实现。
+仅在本机运行的个人成绩历史网页。课程历史来自教务系统同步或手动导入的 Excel/CSV。macOS 使用钥匙串保存教务密码，Windows 使用当前用户 DPAPI 加密保存。
 
 ## 开发
 
@@ -25,14 +25,14 @@ pnpm start
 
 安装后台任务后，生产网页通过 `http://bjut.com` 访问；设置页可以修改该域名并重启服务。域名应用成功后，后台会等待 5 秒再重启，让页面先切换到新地址。`http://127.0.0.1:4319` 始终作为故障恢复入口。
 
-## macOS 登录时启动
+## 登录时启动
 
 ```bash
 pnpm build
 pnpm install-agent
 ```
 
-安装脚本会把构建产物和运行依赖复制到 `~/Library/Application Support/GradeArchive/app`，避免 macOS 后台进程读取 Documents 目录时受隐私权限限制。首次安装还会请求一次管理员授权，将所选域名写入受管理的 hosts 区段，并安装仅监听 `127.0.0.1:80` 的系统 Apache 代理。
+macOS 安装脚本会把构建产物和运行依赖复制到 `~/Library/Application Support/GradeArchive/app`。Windows 使用 `HKCU Run` 和隐藏的 `wscript.exe` 启动器，不显示终端窗口；首次写入本地域名时会请求管理员授权。
 
 重复安装会保留当前已经应用的本地域名，不会重置为 `bjut.com`。
 
@@ -56,6 +56,7 @@ pnpm uninstall-agent
 - 日志：`~/Library/Application Support/GradeArchive/server.log`
 - 错误日志：`~/Library/Application Support/GradeArchive/server-error.log`
 - macOS 密码：钥匙串项目 `cn.local.grade-archive`
+- Windows 密码：当前用户 DPAPI 加密文件 `%LOCALAPPDATA%\GradeArchive\credentials.json`
 
 设置页可导出课程 CSV 或完整 JSON 备份。备份不包含密码和教务 Cookie。
 

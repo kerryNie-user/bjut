@@ -1,13 +1,14 @@
-import { Download, Globe2, KeyRound, RotateCw, Save, Trash2, Upload } from "lucide-react";
+import { Download, Globe2, KeyRound, RefreshCw, RotateCw, Save, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { clearCredentials, getSettings, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, uploadGrades } from "../api";
+import { clearCredentials, getSettings, getSyncRuns, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, startSync, uploadGrades, type SyncRunDto } from "../api";
 import { useToast } from "../components/ToastProvider";
 import { useApiQuery } from "../hooks/useApiQuery";
 import "../settings.css";
 
 export function SettingsPage() {
   const { state, reload } = useApiQuery(getSettings);
+  const syncRuns = useApiQuery(getSyncRuns);
   const { notify } = useToast();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -51,6 +52,14 @@ export function SettingsPage() {
     }, false);
   }
 
+  function synchronizeNow() {
+    void action("connect", async () => {
+      const result = await startSync();
+      await syncRuns.reload();
+      return `联网成功，已同步 ${result.fetchedCount} 门课程`;
+    }, false);
+  }
+
   useEffect(() => {
     const next = { username: username.trim(), password };
     const saved = savedCredentials.current;
@@ -60,7 +69,7 @@ export function SettingsPage() {
         await saveCredentials(next.username, next.password);
         savedCredentials.current = next;
         setPassword((current) => current === next.password ? "" : current);
-        return "凭据已保存到 macOS 钥匙串";
+        return "凭据已安全保存，后台正在尝试连接教务系统";
       });
     }, 600);
     return () => window.clearTimeout(timeout);
@@ -117,6 +126,20 @@ export function SettingsPage() {
     }
   }
 
+  useEffect(() => {
+    const timer = window.setInterval(syncRuns.reload, 5000);
+    return () => window.clearInterval(timer);
+  }, [syncRuns.reload]);
+
+  const latestSync: SyncRunDto | null = syncRuns.state.status === "success" ? syncRuns.state.data[0] ?? null : null;
+  const syncStatus = latestSync === null
+    ? (state.status === "success" && state.data.hasPassword ? "等待自动连接" : "尚未配置账号")
+    : latestSync.status === "running"
+      ? "正在连接教务系统"
+      : latestSync.status === "succeeded"
+        ? `最近连接成功：${latestSync.fetchedCount} 门课程`
+        : `连接失败：${latestSync.errorMessage ?? latestSync.errorCode ?? "未知错误"}`;
+
   if (state.status === "loading") return <div className="loading">正在读取设置...</div>;
   if (state.status === "error") return <div className="error-banner" role="alert">{state.error.message}</div>;
 
@@ -124,7 +147,8 @@ export function SettingsPage() {
     <section className="panel settings-section"><div className="settings-heading"><KeyRound size={18} /><div><h3>教务凭据</h3><span>{state.data.hasPassword ? "密码已配置" : "尚未配置密码"}</span></div></div>
       <div className="settings-form"><label><span>教务账号</span><input aria-label="教务账号" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required /></label><label><span>教务密码</span><input aria-label="教务密码" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder={state.data.hasPassword ? "输入新密码以更新" : "输入密码"} required /></label><div className="form-actions"><button className="danger-button" type="button" disabled={busy !== null || !state.data.hasPassword} onClick={() => void action("delete", async () => { await clearCredentials(); return "凭据已清除"; })}><Trash2 size={15} />清除</button></div></div>
     </section>
-    <section className="panel settings-section"><div className="settings-heading"><Save size={18} /><div><h3>同步设置</h3><span>本地后台任务</span></div></div>
+    <section className="panel settings-section"><div className="settings-heading"><Save size={18} /><div><h3>自动同步</h3><span>后台每日连接教务系统</span></div></div>
+      <div className="sync-status-row"><div className={`sync-status ${latestSync?.status ?? "idle"}`} aria-live="polite">{syncStatus}</div><button className="primary-button" type="button" disabled={busy !== null || !state.data.hasPassword} onClick={synchronizeNow}><RefreshCw size={15} className={busy === "connect" ? "spin" : ""} />{busy === "connect" ? "正在联网" : "立即联网同步"}</button></div>
       <div className="settings-form"><label><span>每日同步时间</span><input type="time" value={syncTime} onChange={(event) => setSyncTime(event.target.value)} required /></label><label className="wide-field"><span>教务系统地址</span><input type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required /></label><label className="settings-check"><input type="checkbox" checked={weightedOnly} disabled={busy !== null} onChange={(event) => changeWeightedOnly(event.target.checked)} />只看计入最终加权</label></div>
     </section>
     <section className="panel settings-section"><div className="settings-heading"><Globe2 size={18} /><div><h3>本地访问</h3><span>重启后访问 http://{localDomain.trim().toLowerCase()}</span></div></div>

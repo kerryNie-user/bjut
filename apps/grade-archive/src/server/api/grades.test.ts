@@ -12,29 +12,9 @@ describe("grade APIs", () => {
 
     const dashboard = await app.inject({ method: "GET", url: "/api/dashboard" });
     const settings = await app.inject({ method: "GET", url: "/api/settings" });
-    const network = await app.inject({ method: "GET", url: "/api/network" });
 
     expect(dashboard.statusCode).toBe(200);
     expect(settings.statusCode).toBe(200);
-    expect(network.statusCode).toBe(200);
-    expect(network.json()).toEqual({ configured: false, state: "unknown", environment: "unknown", ssid: null });
-
-    const session = await app.inject({ method: "GET", url: "/api/session" });
-    const { csrfToken } = session.json<{ csrfToken: string }>();
-    const headers = { origin: "http://127.0.0.1:4319", "x-csrf-token": csrfToken };
-    const credentials = await app.inject({
-      method: "PUT",
-      url: "/api/settings/credentials",
-      headers,
-      payload: { username: "student", password: "secret" },
-    });
-    const networkLogin = await app.inject({ method: "POST", url: "/api/network/login", headers });
-    const restart = await app.inject({ method: "POST", url: "/api/settings/restart", headers });
-
-    for (const response of [credentials, networkLogin, restart]) {
-      expect(response.statusCode).toBe(501);
-      expect(response.json()).toMatchObject({ code: "PLATFORM_UNSUPPORTED" });
-    }
     await app.close();
   });
 

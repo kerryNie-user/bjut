@@ -51,7 +51,7 @@ function defaultApiPath(): string {
 
 function createRunner(nodePath: string, apiPath: string): NetworkCommandRunner {
   return (command) => new Promise((resolve, reject) => {
-    const child = spawn(nodePath, [apiPath, command], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(nodePath, [apiPath, command], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => { stdout += chunk; });

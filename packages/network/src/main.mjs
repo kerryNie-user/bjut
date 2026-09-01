@@ -52,7 +52,7 @@ export async function main(
   if (args.command === "setup") {
     const credentials = await promptCredentialsImpl();
     await credentialStore.set(credentials);
-    io.log("凭据已安全保存到 macOS 钥匙串。");
+    io.log("凭据已安全保存到系统凭据存储。");
     return 0;
   }
 
@@ -71,7 +71,7 @@ export async function main(
 
   if (args.command === "uninstall-agent") {
     await agentManager.uninstallAgent();
-    io.log("后台自动登录已卸载，钥匙串凭据已保留。");
+    io.log("后台自动登录已卸载，系统凭据已保留。");
     return 0;
   }
 
@@ -83,7 +83,7 @@ export async function main(
     else if (network.state === "captive") io.log(`状态：等待认证，环境：${environmentName(network.environment)}。`);
     else io.log("状态：未发现可识别的北工大认证门户。");
     if (args.command === "test") {
-      io.log(`钥匙串凭据：${(await credentialStore.get()) ? "已配置" : "未配置"}。`);
+      io.log(`系统凭据：${(await credentialStore.get()) ? "已配置" : "未配置"}。`);
     }
     return network.state === "unknown" ? 1 : 0;
   }

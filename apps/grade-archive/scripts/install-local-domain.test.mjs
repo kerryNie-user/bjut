@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import test from "node:test";
 
-import { createHttpdConfig, createLaunchDaemonPlist, createRootInstaller, createSudoersEntry } from "./install-local-domain.mjs";
+import { createHttpdConfig, createLaunchDaemonPlist, createRootInstaller, createSudoersEntry, windowsHostsMapsDomain } from "./install-local-domain.mjs";
 import { createRootUninstaller } from "./uninstall-local-domain.mjs";
 
 const run = promisify(execFile);
@@ -29,6 +29,12 @@ test("generated system files keep the proxy local and privilege narrow", () => {
     createSudoersEntry("kerry-mac"),
     "kerry-mac ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/cn.local.grade-archive-domain\n",
   );
+});
+
+test("recognizes an existing Windows localhost mapping", () => {
+  const hosts = "127.0.0.1 localhost\r\n127.0.0.1 bjut.com www.bjut.com # managed\r\n";
+  assert.equal(windowsHostsMapsDomain(hosts, "bjut.com"), true);
+  assert.equal(windowsHostsMapsDomain(hosts, "other.test"), false);
 });
 
 test("installer carries immutable inline payloads into a root-owned stage", () => {

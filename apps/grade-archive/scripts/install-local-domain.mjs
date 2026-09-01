@@ -129,7 +129,33 @@ export function authorizeRootCommand(command) {
   });
 }
 
+export function windowsHostsMapsDomain(contents, domain) {
+  return String(contents).split(/\r?\n/).some((line) => {
+    const fields = line.replace(/#.*/, "").trim().split(/\s+/);
+    return fields[0] === "127.0.0.1" && fields.slice(1).includes(domain);
+  });
+}
+
+export function installWindowsLocalDomain(projectRoot, domain = "bjut.com") {
+  const hostsPath = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "drivers", "etc", "hosts");
+  try {
+    if (windowsHostsMapsDomain(readFileSync(hostsPath, "utf8"), domain)) return;
+  } catch {
+    // Let the elevated script report the actionable hosts error.
+  }
+  execFileSync("powershell.exe", [
+    "-NoProfile",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    join(projectRoot, "scripts", "set-local-domain.ps1"),
+    "-Domain",
+    domain,
+  ], { stdio: "inherit", windowsHide: true });
+}
+
 export function installLocalDomain(projectRoot = join(dirname(fileURLToPath(import.meta.url)), "..")) {
+  if (process.platform === "win32") return installWindowsLocalDomain(projectRoot);
   if (process.platform !== "darwin") throw new Error("本地域名安装仅支持 macOS");
   const username = userInfo().username;
   const group = execFileSync("/usr/bin/id", ["-gn", username], { encoding: "utf8" }).trim();

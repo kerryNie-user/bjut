@@ -339,14 +339,14 @@
               <path d="M17 21v-8H7v8"></path>
               <path d="M7 3v5h8"></path>
             </svg>
-            保存到 macOS 钥匙串
+            保存到系统凭据存储
           </button>
           <p class="privacy">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect width="18" height="11" x="3" y="11" rx="2"></rect>
               <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
             </svg>
-            密码由 macOS 钥匙串保存，不写入网页或配置文件
+            密码由系统安全存储保护，不写入网页或普通配置文件
           </p>
         </form>
 
@@ -468,7 +468,7 @@
           (!username ? elements.username : elements.password).focus();
           return;
         }
-        setBusy(true, "正在保存到 macOS 钥匙串");
+        setBusy(true, "正在保存到系统凭据存储");
         try {
           await apiRequest("/api/credentials", {
             method: "POST",
@@ -504,7 +504,7 @@
       function editCredentials() {
         showConfigured(false);
         elements.username.focus();
-        setStatus("idle", "输入新凭据后将覆盖钥匙串中的旧凭据");
+        setStatus("idle", "输入新凭据后将覆盖系统中保存的旧凭据");
       }
 
       function togglePassword() {

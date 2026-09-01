@@ -1,6 +1,28 @@
 import { spawn } from "node:child_process";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 
 const gradeArchiveService = "cn.local.grade-archive";
+const windowsCredentialPath = join(
+  process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"),
+  "GradeArchive",
+  "credentials.json",
+);
+const protectCommand = [
+  "Add-Type -AssemblyName System.Security;",
+  "$value=[Console]::In.ReadToEnd();",
+  "[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect(",
+  "[Text.Encoding]::UTF8.GetBytes($value),$null,",
+  "[Security.Cryptography.DataProtectionScope]::CurrentUser))",
+].join("");
+const unprotectCommand = [
+  "Add-Type -AssemblyName System.Security;",
+  "$value=[Console]::In.ReadToEnd();",
+  "[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect(",
+  "[Convert]::FromBase64String($value),$null,",
+  "[Security.Cryptography.DataProtectionScope]::CurrentUser))",
+].join("");
 
 function valid(credentials) {
   return (
@@ -14,7 +36,7 @@ function valid(credentials) {
 
 export function runProcess(executable, args, input = "") {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(executable, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -25,6 +47,37 @@ export function runProcess(executable, args, input = "") {
   });
 }
 
+async function readCredentialFile(path) {
+  try {
+    const value = JSON.parse(await readFile(path, "utf8"));
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch (error) {
+    if (error?.code === "ENOENT") return {};
+    throw new Error("无法读取 Windows 凭据文件", { cause: error });
+  }
+}
+
+async function writeCredentialFile(path, credentials) {
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.next`;
+  try {
+    await writeFile(temporary, `${JSON.stringify(credentials)}\n`, { encoding: "utf8", mode: 0o600 });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+async function runDpapi(command, value) {
+  const result = await runProcess(
+    "powershell.exe",
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+    value,
+  );
+  if (result.code !== 0) throw new Error(result.stderr.trim() || `PowerShell 退出码 ${result.code}`);
+  return result.stdout.trimEnd();
+}
+
 function accountFrom(result) {
   const match = `${result.stdout}\n${result.stderr}`.match(/"acct"<blob>="([^"]+)"/);
   return match?.[1] ?? null;
@@ -32,12 +85,22 @@ function accountFrom(result) {
 
 export class CredentialStore {
   constructor({
+    platform = process.platform,
     runSecurity = (args) => runProcess("/usr/bin/security", args),
+    credentialPath = windowsCredentialPath,
+    runDpapiImpl = runDpapi,
   } = {}) {
+    this.platform = platform;
     this.runSecurity = runSecurity;
+    this.credentialPath = credentialPath;
+    this.runDpapi = runDpapiImpl;
   }
 
   async username() {
+    if (this.platform === "win32") {
+      const usernames = Object.keys(await readCredentialFile(this.credentialPath));
+      return usernames.at(-1) ?? null;
+    }
     const result = await this.runSecurity(["find-generic-password", "-s", gradeArchiveService]);
     if (result.code === 44) return null;
     if (result.code !== 0) throw new Error("无法查询成绩系统钥匙串");
@@ -49,6 +112,13 @@ export class CredentialStore {
   async get() {
     const username = await this.username();
     if (username === null) return null;
+    if (this.platform === "win32") {
+      const encrypted = (await readCredentialFile(this.credentialPath))[username];
+      if (typeof encrypted !== "string" || encrypted.length === 0) throw new Error("Windows 凭据无效");
+      const credentials = { username, password: await this.runDpapi(unprotectCommand, encrypted) };
+      if (!valid(credentials)) throw new Error("Windows 凭据无效");
+      return credentials;
+    }
     const result = await this.runSecurity([
       "find-generic-password", "-s", gradeArchiveService, "-a", username, "-w",
     ]);
@@ -60,6 +130,14 @@ export class CredentialStore {
 
   async set(credentials) {
     if (!valid(credentials)) throw new Error("账号和密码不能为空");
+    if (this.platform === "win32") {
+      const encrypted = await this.runDpapi(protectCommand, credentials.password);
+      if (encrypted.length === 0) throw new Error("DPAPI 返回了空值");
+      const stored = await readCredentialFile(this.credentialPath);
+      stored[credentials.username] = encrypted;
+      await writeCredentialFile(this.credentialPath, stored);
+      return;
+    }
     const result = await this.runSecurity([
       "add-generic-password", "-U", "-s", gradeArchiveService,
       "-a", credentials.username, "-w", credentials.password,
@@ -70,6 +148,12 @@ export class CredentialStore {
   async delete() {
     const username = await this.username();
     if (username === null) return;
+    if (this.platform === "win32") {
+      const stored = await readCredentialFile(this.credentialPath);
+      delete stored[username];
+      await writeCredentialFile(this.credentialPath, stored);
+      return;
+    }
     const result = await this.runSecurity([
       "delete-generic-password", "-s", gradeArchiveService, "-a", username,
     ]);

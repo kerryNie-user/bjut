@@ -23,6 +23,7 @@ import { ZhengfangClient } from "./jwgl/client.js";
 import type { LocalDomainController } from "./local-domain/service.js";
 import { readActiveLocalDomain } from "./local-domain/active-domain.js";
 import type { NetworkService } from "./network/network-service.js";
+import { configureNetworkProxy } from "./network-proxy.js";
 import { createPlatformServices } from "./platform/services.js";
 import type { GradeSyncAdapter } from "./sync/sync-service.js";
 import { SyncService } from "./sync/sync-service.js";
@@ -78,7 +79,6 @@ export function buildServer(options: BuildServerOptions = {}) {
     settings,
     csrfToken,
   });
-  registerSettingsRoutes(app, { settings, credentials, localDomainController });
   registerNetworkRoutes(app, { network: networkService });
   registerImportRoute(app, courses);
   const syncService = new SyncService(courses, syncRuns, settings, credentials, gradeSyncAdapter);
@@ -92,6 +92,15 @@ export function buildServer(options: BuildServerOptions = {}) {
       app.log.error({ err: error }, "background sync failed");
     })
     : null;
+  registerSettingsRoutes(app, {
+    settings,
+    credentials,
+    localDomainController,
+    ...(scheduler === null ? {} : {
+      onCredentialsSaved: () => scheduler.syncNow(),
+      onSyncSettingsChanged: () => scheduler.reschedule(),
+    }),
+  });
   if (scheduler !== null) app.addHook("onReady", () => scheduler.start());
   if (options.serveStatic === true) {
     app.setNotFoundHandler((request, reply) => {
@@ -114,6 +123,7 @@ export function parsePort(value: string | undefined): number {
 const entryPath = process.argv[1];
 if (entryPath !== undefined && import.meta.url === pathToFileURL(entryPath).href) {
   const databasePath = process.env.GRADE_ARCHIVE_DATABASE;
+  configureNetworkProxy();
   const app = buildServer({
     ...(databasePath === undefined ? {} : { databasePath }),
     serveStatic: process.env.GRADE_ARCHIVE_SERVE_STATIC === "1",

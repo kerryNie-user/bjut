@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { CredentialStoreError } from "../../domain/errors.js";
+import { WindowsCredentialStore } from "./windows.js";
 
 const execFileAsync = promisify(execFile);
 const defaultService = "cn.local.grade-archive";
@@ -113,4 +114,10 @@ export class KeychainCredentialStore implements CredentialStore {
   private wrap(error: unknown, message: string): CredentialStoreError {
     return new CredentialStoreError(message, { cause: error });
   }
+}
+
+export function createCredentialStore(): CredentialStore {
+  if (process.platform === "win32") return new WindowsCredentialStore();
+  if (process.platform === "darwin") return new KeychainCredentialStore();
+  throw new CredentialStoreError("当前系统不支持安全凭据存储");
 }

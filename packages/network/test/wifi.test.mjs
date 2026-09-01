@@ -16,13 +16,32 @@ test("extracts the connected Wi-Fi name from the macOS system report", () => {
   assert.equal(wifi.parseWifiSsid(connectedReport), "bjut-sushe-5G-pFp4");
 });
 
+test("extracts the connected Wi-Fi name from Windows netsh output", () => {
+  assert.equal(wifi.parseWindowsWifiSsid("    State : connected\r\n    SSID : bjut_wifi\r\n    BSSID : 00:11:22:33:44:55"), "bjut_wifi");
+});
+
+test("selects the strongest visible BJUT Wi-Fi from Windows netsh output", () => {
+  const report = [
+    "SSID 1 : bjut_wifi",
+    "    Signal : 64%",
+    "SSID 2 : bjut-sushe-5G-demo",
+    "    Signal : 88%",
+  ].join("\r\n");
+  assert.deepEqual(wifi.selectWindowsBjutWifi(report), {
+    device: null,
+    ssid: "bjut-sushe-5G-demo",
+    environment: "dorm",
+    signalDbm: -56,
+  });
+});
+
 test("returns null when no Wi-Fi interface is connected", () => {
   assert.equal(wifi.parseWifiSsid({ SPAirPortDataType: [{ spairport_airport_interfaces: [] }] }), null);
 });
 
 test("reads the structured macOS Wi-Fi report", async () => {
   const calls = [];
-  const ssid = await wifi.readWifiSsid({ run: async (command, args) => {
+  const ssid = await wifi.readWifiSsid({ platform: "darwin", run: async (command, args) => {
     calls.push({ command, args });
     return { code: 0, stdout: JSON.stringify(connectedReport), stderr: "" };
   } });
@@ -36,7 +55,7 @@ test("reads the structured macOS Wi-Fi report", async () => {
 
 test("reports a failed macOS Wi-Fi query", async () => {
   await assert.rejects(
-    wifi.readWifiSsid({ run: async () => ({ code: 1, stdout: "", stderr: "failed" }) }),
+    wifi.readWifiSsid({ platform: "darwin", run: async () => ({ code: 1, stdout: "", stderr: "failed" }) }),
     /无法读取当前 Wi-Fi 信息：failed/,
   );
 });
@@ -63,7 +82,7 @@ test("selects the strongest visible BJUT Wi-Fi", () => {
 
 test("uses the full Wi-Fi report only when scanning candidate networks", async () => {
   const calls = [];
-  await wifi.findPreferredWifi({ run: async (command, args) => {
+  await wifi.findPreferredWifi({ platform: "darwin", run: async (command, args) => {
     calls.push({ command, args });
     return { code: 0, stdout: JSON.stringify({ SPAirPortDataType: [] }), stderr: "" };
   } });
@@ -78,7 +97,7 @@ test("joins the selected Wi-Fi through macOS networksetup", async () => {
   const calls = [];
   await wifi.connectWifi?.(
     { device: "en0", ssid: "bjut_wifi", environment: "campus", signalDbm: -40 },
-    { run: async (command, args) => { calls.push({ command, args }); return { code: 0, stdout: "", stderr: "" }; } },
+    { platform: "darwin", run: async (command, args) => { calls.push({ command, args }); return { code: 0, stdout: "", stderr: "" }; } },
   );
 
   assert.deepEqual(calls, [{

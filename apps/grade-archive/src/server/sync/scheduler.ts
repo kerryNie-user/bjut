@@ -22,6 +22,7 @@ export function millisecondsUntilNextRun(now: Date, localTime: string): number {
 
 export class DailySyncScheduler {
   private timer: NodeJS.Timeout | null = null;
+  private activeRun: Promise<void> | null = null;
 
   constructor(
     private readonly settings: SettingsRepository,
@@ -39,6 +40,16 @@ export class DailySyncScheduler {
     this.timer = null;
   }
 
+  async syncNow(): Promise<void> {
+    await this.runIfConfigured();
+  }
+
+  reschedule(): void {
+    if (this.timer === null) return;
+    clearTimeout(this.timer);
+    this.schedule();
+  }
+
   private async hasCredentials(): Promise<boolean> {
     const username = this.settings.get("username");
     return username !== null && username.length > 0 && this.credentials.has(username);
@@ -51,11 +62,22 @@ export class DailySyncScheduler {
     }, millisecondsUntilNextRun(new Date(), syncTime));
   }
 
+  private runIfConfigured(): Promise<void> {
+    if (this.activeRun !== null) return this.activeRun;
+    this.activeRun = (async () => {
+      if (!(await this.hasCredentials())) return;
+      try {
+        await this.syncService.run();
+      } catch (error) {
+        this.onError(error);
+      }
+    })().finally(() => {
+      this.activeRun = null;
+    });
+    return this.activeRun;
+  }
+
   private async runScheduled(): Promise<void> {
-    try {
-      if (await this.hasCredentials()) await this.syncService.run();
-    } catch (error) {
-      this.onError(error);
-    }
+    await this.runIfConfigured();
   }
 }

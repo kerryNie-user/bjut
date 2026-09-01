@@ -1,7 +1,7 @@
 {
   "name": "bjut-network",
   "version": "0.1.0",
-  "description": "Automatic BJUT campus and dormitory network login for macOS",
+  "description": "Automatic BJUT campus and dormitory network login for macOS and Windows",
   "type": "module",
   "bin": { "bjut-network": "bin/bjut-network.mjs" },
   "files": [

@@ -1,6 +1,8 @@
 import { PlatformUnsupportedError } from "../../domain/errors.js";
 import { KeychainCredentialStore, type CredentialStore } from "../credentials/keychain.js";
+import { WindowsCredentialStore } from "../credentials/windows.js";
 import { LocalDomainService, type LocalDomainController } from "../local-domain/service.js";
+import { WindowsLocalDomainService } from "../local-domain/windows-service.js";
 import { CliNetworkService, type NetworkLoginResult, type NetworkService, type NetworkStatus } from "../network/network-service.js";
 
 export interface PlatformServices {
@@ -58,6 +60,13 @@ export function createPlatformServices(platform: NodeJS.Platform = process.platf
     return {
       credentials: new KeychainCredentialStore(),
       localDomain: new LocalDomainService(),
+      network: new CliNetworkService(),
+    };
+  }
+  if (platform === "win32") {
+    return {
+      credentials: new WindowsCredentialStore(),
+      localDomain: new WindowsLocalDomainService(),
       network: new CliNetworkService(),
     };
   }

@@ -1,4 +1,6 @@
-import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { LOCAL_DOMAIN_PATHS, authorizeRootCommand } from "./install-local-domain.mjs";
 
@@ -35,6 +37,18 @@ export function createRootUninstaller() {
 }
 
 export function uninstallLocalDomain() {
+  if (process.platform === "win32") {
+    const projectRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+    execFileSync("powershell.exe", [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      join(projectRoot, "scripts", "set-local-domain.ps1"),
+      "-Remove",
+    ], { stdio: "inherit", windowsHide: true });
+    return;
+  }
   if (process.platform !== "darwin") throw new Error("本地域名卸载仅支持 macOS");
   authorizeRootCommand(createRootUninstaller());
 }

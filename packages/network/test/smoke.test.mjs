@@ -25,11 +25,13 @@ test("ships working help, Finder launchers, and native validation", async () => 
   }
   assert.match(await readFile("bjut-network-setup.command", "utf8"), /bjut-network\.mjs setup/);
   assert.match(await readFile("bjut-network-web.command", "utf8"), /bjut-network\.mjs web/);
-  const helper = await run(
-    "bin/keychain-helper",
-    ["validate"],
-    '{"username":"fixture","password":"fixture-secret"}',
-  );
-  assert.equal(helper.code, 0);
-  assert.equal(helper.stdout.trim(), "ok");
+  if (process.platform === "darwin") {
+    const helper = await run(
+      "bin/keychain-helper",
+      ["validate"],
+      '{"username":"fixture","password":"fixture-secret"}',
+    );
+    assert.equal(helper.code, 0);
+    assert.equal(helper.stdout.trim(), "ok");
+  }
 });

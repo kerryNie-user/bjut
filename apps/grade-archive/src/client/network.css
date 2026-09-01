@@ -34,6 +34,11 @@
 .network-details dt { color: var(--muted); font-size: 11px; }
 .network-details dd { margin: 5px 0 0; color: #29363d; font-size: 13px; }
 
+.network-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .icon-button {
   display: inline-grid;
   place-items: center;

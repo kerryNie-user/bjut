@@ -3,9 +3,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 export const DEFAULT_STATE_PATH = join(
-  homedir(),
-  "Library",
-  "Application Support",
+  process.platform === "win32"
+    ? process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local")
+    : join(homedir(), "Library", "Application Support"),
   "BJUT Network",
   "state.json",
 );

@@ -7,15 +7,18 @@
 - `apps/grade-archive`：成绩历史、同步、导入导出与加权统计。
 - `packages/network`：校园网与宿舍网的认证、状态检测和后台自动登录。
 
-在 macOS 上，两者共用 `cn.local.grade-archive` 的钥匙串凭据。网络模块不保存独立密码；修改任一入口的账号或密码后，另一个模块会使用同一份凭据。
+在 macOS 上，两者共用 `cn.local.grade-archive` 的钥匙串凭据；在 Windows 上，两者共用当前用户 DPAPI 加密的 `%LOCALAPPDATA%\GradeArchive\credentials.json`。网络模块不保存独立密码；修改任一入口的账号或密码后，另一个模块会使用同一份凭据。
 
 ## 平台状态
 
 - macOS：成绩、钥匙串、校园网控制、自启动和 `bjut.com` 本地域名均可用。
-- Windows/Linux：成绩历史、统计、导入导出和平台原生数据目录已适配；安全凭据、校园网控制、自启动和本地域名尚未实现，相关写操作会明确返回 `PLATFORM_UNSUPPORTED`。
-- Windows/Linux 支持目前由注入平台的自动化测试验证，仍需在真实系统完成安装与运行验收。
+- Windows：成绩、DPAPI 凭据、校园网控制、无窗口登录自启动和 `bjut.com` 本地域名均可用。
+- Linux：成绩历史、统计、导入导出和平台原生数据目录已适配；平台集成写操作会明确返回 `PLATFORM_UNSUPPORTED`。
+- Windows 安装器会注册当前用户启动项并使用隐藏启动器运行；Linux 的平台集成仍只提供明确的不支持响应。
 
 ## 使用
+
+需要 Node.js 24 或更高版本，以及 pnpm。
 
 ```bash
 pnpm install
@@ -37,7 +40,7 @@ pnpm network:web
 pnpm agents:install
 ```
 
-首次安装会请求一次 macOS 管理员授权，用于配置本地域名和本机 80 端口代理。之后可在设置页修改域名并重启服务。
+首次安装会在需要修改 hosts 时请求管理员授权，用于配置本地域名。之后可在设置页修改域名并重启服务。
 
 卸载成绩后台服务和本地域名组件：
 

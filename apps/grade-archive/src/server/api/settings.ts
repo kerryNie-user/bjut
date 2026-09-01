@@ -11,6 +11,8 @@ interface SettingsRouteServices {
   readonly settings: SettingsRepository;
   readonly credentials: CredentialStore;
   readonly localDomainController: LocalDomainController;
+  readonly onCredentialsSaved?: () => void | Promise<void>;
+  readonly onSyncSettingsChanged?: () => void;
 }
 
 const credentialSchema = z.object({
@@ -55,6 +57,7 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
     }
     await services.credentials.save(parsed.data.username, parsed.data.password);
     services.settings.set("username", parsed.data.username);
+    void services.onCredentialsSaved?.();
     return reply.status(204).send();
   });
 
@@ -66,6 +69,7 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
     services.settings.set("sync_time", parsed.data.syncTime);
     services.settings.set("base_url", parsed.data.baseUrl);
     services.settings.setBoolean("weighted_only", parsed.data.weightedOnly);
+    services.onSyncSettingsChanged?.();
     return reply.status(204).send();
   });
 
@@ -85,6 +89,7 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
     }
     services.settings.set("sync_time", parsed.data.syncTime);
     services.settings.set("base_url", parsed.data.baseUrl);
+    services.onSyncSettingsChanged?.();
     return reply.status(204).send();
   });
 

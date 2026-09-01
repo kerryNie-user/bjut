@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { buildPlist, installAgent, resolveStableNodePath, uninstallAgent } from "../src/agent.mjs";
+import { buildPlist, buildWindowsCommand, buildWindowsLauncher, buildWindowsStopCommand, installAgent, resolveStableNodePath, uninstallAgent } from "../src/agent.mjs";
 
 test("builds an escaped 60-second per-user LaunchAgent plist", () => {
   const plist = buildPlist({
@@ -29,6 +29,23 @@ test("uses the stable Homebrew Node entry instead of a versioned Cellar path", (
   assert.equal(executable, "/opt/homebrew/bin/node");
 });
 
+test("builds a hidden repeating Windows auto-login launcher", () => {
+  const command = buildWindowsCommand({
+    nodePath: "C:\\Program Files\\nodejs\\node.exe",
+    entryPath: "C:\\app\\bin\\bjut-network.mjs",
+    stdoutPath: "C:\\logs\\network.log",
+    stderrPath: "C:\\logs\\network-error.log",
+  });
+  assert.match(command, /login --non-interactive/);
+  assert.match(command, /timeout \/t 60/);
+  assert.match(command, /goto loop/);
+  assert.match(buildWindowsLauncher("C:\\app\\start.cmd"), /, 0, False/);
+  const stopCommand = buildWindowsStopCommand("C:\\app's\\start.cmd");
+  assert.match(stopCommand, /Get-CimInstance Win32_Process/);
+  assert.match(stopCommand, /taskkill\.exe \/PID/);
+  assert.match(stopCommand, /C:\\app''s\\start\.cmd/);
+});
+
 test("installs and uninstalls a copied runtime", async () => {
   const root = await mkdtemp(join(tmpdir(), "bjut-agent-source-"));
   const home = await mkdtemp(join(tmpdir(), "bjut-agent-home-"));
@@ -43,13 +60,13 @@ test("installs and uninstalls a copied runtime", async () => {
     return { code: command === "/bin/launchctl" && args[0] === "bootout" ? 3 : 0 };
   };
 
-  const installed = await installAgent({ sourceRoot: root, home, nodePath: "/usr/local/bin/node", uid: 501, run });
+  const installed = await installAgent({ sourceRoot: root, home, nodePath: "/usr/local/bin/node", uid: 501, platform: "darwin", run });
   const plist = await readFile(installed.plistPath, "utf8");
   assert.match(plist, /StartInterval/);
   assert.match(plist, /Application Support\/BJUT Network\/runtime\/bin\/bjut-network.mjs/);
   assert.ok(calls.some(([, args]) => args[0] === "bootstrap"));
 
-  await uninstallAgent({ home, uid: 501, run });
+  await uninstallAgent({ home, uid: 501, platform: "darwin", run });
   assert.ok(calls.some(([, args]) => args[0] === "bootout"));
   await assert.rejects(readFile(installed.plistPath, "utf8"));
 });

@@ -1,6 +1,6 @@
 # BJUT Network
 
-BJUT Network 是一个面向 macOS 的北工大校园网与宿舍网自动登录工具。它提供本地网页和命令行两种入口，会先检查是否已经联网，再动态识别门户并选择对应协议。
+BJUT Network 是一个面向 macOS 和 Windows 的北工大校园网与宿舍网自动登录工具。它提供本地网页和命令行两种入口，会先检查是否已经联网，再动态识别门户并选择对应协议。
 
 支持的环境：
 
@@ -15,29 +15,30 @@ BJUT Network 是一个面向 macOS 的北工大校园网与宿舍网自动登录
 bjut-network-web.command
 ```
 
-程序会启动一个仅监听 `127.0.0.1` 的本地后端并自动打开操作页。凭据与本机“加权成绩”服务共用同一条 macOS 钥匙串记录；在任一服务更新账号或密码后，另一个服务会立即使用新凭据。2.4 GHz 和 5 GHz 宿舍 Wi-Fi 使用同一套凭据。
+程序会启动一个仅监听 `127.0.0.1` 的本地后端并自动打开操作页。凭据与本机“加权成绩”服务共用同一份系统安全存储；在任一服务更新账号或密码后，另一个服务会立即使用新凭据。2.4 GHz 和 5 GHz 宿舍 Wi-Fi 使用同一套凭据。
 
 本地页面具有以下安全边界：
 
 - 浏览器不会直接访问学校私网接口，所有认证由本机后端完成。
 - 后端只监听回环地址，不接受局域网连接。
 - 每次启动使用随机请求令牌，并拒绝跨站来源。
-- 后端不把钥匙串中的账号或密码返回给网页。
+- 后端不把安全存储中的账号或密码返回给网页。
 - 关闭启动器的终端窗口即停止本地后端，不会安装常驻服务。
 
 ## 安全设计
 
-- 账号和密码作为一个通用密码项目保存在 macOS 钥匙串中，并与“加权成绩”服务共享。
-- 凭据读写通过 macOS `security` 工具完成，不写入配置、状态或日志文件。
+- macOS 通过 `security` 工具读写钥匙串；Windows 通过当前用户 DPAPI 加密 `%LOCALAPPDATA%\GradeArchive\credentials.json`。
+- 凭据与“加权成绩”服务共享，不写入普通配置、状态或日志文件。
 - 配置、状态文件和日志均不保存账号或密码。
 - 登录请求本身由学校门户规定为 HTTP，工具不会把含凭据的完整 URL 输出到终端或日志。
 - 密码错误时立即停止，不会持续重试；网络瞬时错误最多尝试三次。
 
-钥匙串项目：
+安全存储位置：
 
 ```text
 Service: cn.local.grade-archive
 Account: 教务账号
+Windows: %LOCALAPPDATA%\GradeArchive\credentials.json
 ```
 
 ## 首次设置
@@ -55,6 +56,8 @@ node bin/bjut-network.mjs setup
 ```
 
 如果 macOS 阻止首次双击，可在终端中执行相同的 `.command` 文件。
+
+Windows 请在成绩档案设置页保存账号密码，网络模块会直接读取同一份 DPAPI 凭据。
 
 ## 手动登录
 
@@ -75,7 +78,7 @@ node bin/bjut-network.mjs login
 1. 已经联网时直接退出，不发送认证请求。
 2. 未联网时读取强制门户跳转。
 3. 自动区分校园和宿舍协议。
-4. 从钥匙串读取同一套账号密码。
+4. 从系统安全存储读取同一套账号密码。
 5. 登录成功后保存不含凭据的门户上下文，供显式注销使用。
 
 ## 状态与测试
@@ -85,7 +88,7 @@ node bin/bjut-network.mjs status
 node bin/bjut-network.mjs test
 ```
 
-`test` 只检查联网状态、门户类型和钥匙串是否已配置，不会登录或注销。
+`test` 只检查联网状态、门户类型和系统凭据是否已配置，不会登录或注销。
 
 ## 注销
 
@@ -110,11 +113,15 @@ node bin/bjut-network.mjs install-agent
 - 登录系统时运行一次，此后每 60 秒检查一次
 - 使用 `login --non-interactive`，后台永不弹出凭据输入框
 
+Windows 会把运行副本复制到 `%LOCALAPPDATA%\BJUT Network\runtime`，通过 `HKCU Run` 和隐藏的 `wscript.exe` 启动器运行，不显示终端窗口。
+
 日志位置：
 
 ```text
 ~/Library/Logs/BJUT Network.log
 ~/Library/Logs/BJUT Network.error.log
+%LOCALAPPDATA%\BJUT Network\network.log
+%LOCALAPPDATA%\BJUT Network\network-error.log
 ```
 
 卸载后台登录：
@@ -123,7 +130,7 @@ node bin/bjut-network.mjs install-agent
 node bin/bjut-network.mjs uninstall-agent
 ```
 
-卸载会删除 LaunchAgent 和运行副本，但保留钥匙串凭据。
+卸载会删除后台启动项和运行副本，但保留系统凭据。
 
 ## 全部命令
 
@@ -142,11 +149,11 @@ bjut-network web
 
 ### 未发现认证门户
 
-确认 Mac 已连接北工大 Wi-Fi。若使用 Clash，学校域名和私有网段需要直连；本工具自身的 Node HTTP 请求不会主动使用系统代理。
+确认电脑已连接北工大 Wi-Fi。若使用 Clash，学校域名和私有网段需要直连；本工具自身的 Node HTTP 请求不会主动使用系统代理。
 
-### 钥匙串读取失败
+### 凭据读取失败
 
-重新运行 `setup`。首次访问或运行副本更新后，macOS 可能要求确认钥匙串访问权限。
+macOS 可重新运行 `setup`；Windows 请在成绩档案设置页重新保存账号密码。
 
 ### 后台登录没有执行
 
@@ -159,4 +166,4 @@ launchctl print "gui/$(id -u)/cn.edu.bjut.network.autologin"
 
 ### 修改密码
 
-再次运行 `setup`，新的凭据会覆盖原钥匙串项目。
+macOS 再次运行 `setup`；Windows 在成绩档案设置页输入新密码，新的凭据会覆盖旧值。

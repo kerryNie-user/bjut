@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/ToastProvider";
@@ -22,15 +22,35 @@ describe("NetworkPage", () => {
     expect(screen.queryByText("未识别")).not.toBeInTheDocument();
   });
 
-  it("shows a detected captive portal without redundant login controls", async () => {
+  it("shows a detected captive portal with an explicit login control", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ configured: true, state: "captive", environment: "dorm", ssid: null })));
 
     render(<ToastProvider><NetworkPage /></ToastProvider>);
 
     expect(await screen.findByText("等待认证")).toBeInTheDocument();
     expect(screen.getAllByText("宿舍网")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "登录网络" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "立即联网" })).toBeInTheDocument();
     expect(screen.queryByText("共享凭据")).not.toBeInTheDocument();
+  });
+
+  it("runs network login and refreshes the status", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === "/api/session") return json({ csrfToken: "x".repeat(32) });
+      if (input === "/api/network/login" && init?.method === "POST") {
+        return json({ success: true, state: "online", environment: "campus", message: "校园网认证成功。" });
+      }
+      return json({ configured: true, state: "captive", environment: "campus", ssid: "bjut_wifi" });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ToastProvider><NetworkPage /></ToastProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "立即联网" }));
+
+    expect(await screen.findByText("校园网认证成功。")).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/network/login",
+      expect.objectContaining({ method: "POST" }),
+    ));
   });
 
   it("does not continuously launch expensive system checks while offline", async () => {
