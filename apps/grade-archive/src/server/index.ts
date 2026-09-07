@@ -28,6 +28,10 @@ import { createPlatformServices } from "./platform/services.js";
 import type { GradeSyncAdapter } from "./sync/sync-service.js";
 import { SyncService } from "./sync/sync-service.js";
 import { DailySyncScheduler } from "./sync/scheduler.js";
+import { registerTimetableRoutes } from './api/timetable.js';
+import { TimetableRepository } from './timetable/repository.js';
+import { TimetableService } from './timetable/service.js';
+import { ZhengfangTimetableClient, type TimetableAdapter } from './timetable/client.js';
 
 interface BuildServerOptions {
   readonly database?: DatabaseSync;
@@ -41,6 +45,7 @@ interface BuildServerOptions {
   readonly localDomainController?: LocalDomainController;
   readonly activeLocalDomain?: string | (() => string);
   readonly platform?: NodeJS.Platform;
+  readonly timetableAdapter?: TimetableAdapter;
 }
 
 export function buildServer(options: BuildServerOptions = {}) {
@@ -80,6 +85,8 @@ export function buildServer(options: BuildServerOptions = {}) {
     csrfToken,
   });
   registerNetworkRoutes(app, { network: networkService });
+  const timetable = new TimetableRepository(database);
+  registerTimetableRoutes(app,timetable,new TimetableService(timetable,settings,credentials,options.timetableAdapter??new ZhengfangTimetableClient()));
   registerImportRoute(app, courses);
   const syncService = new SyncService(courses, syncRuns, settings, credentials, gradeSyncAdapter);
   registerSyncRoutes(

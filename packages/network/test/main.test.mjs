@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { main } from "../src/main.mjs";
 
-function harness({ probe, probes, credentials = null, loginResult = { success: true }, ssid = null, ssids, wifiCandidate = null } = {}) {
+function harness({ probe, probes, credentials = null, loginResult = { success: true }, campusOnline = true, ssid = null, ssids, wifiCandidate = null } = {}) {
   const messages = [];
   const logs = [];
   const calls = [];
@@ -24,6 +24,7 @@ function harness({ probe, probes, credentials = null, loginResult = { success: t
     },
     promptCredentialsImpl: async () => ({ username: "student", password: "secret" }),
     campusAdapter: {
+      status: async () => { calls.push({ adapter: "campus-status" }); return { online: campusOnline, transport: "physical_wifi" }; },
       login: async (value) => { calls.push({ adapter: "campus", value }); return loginResult; },
       logout: async () => ({ success: true }),
     },
@@ -155,6 +156,19 @@ test("routes bjut_wifi to the wlgn campus portal when generic probes fail", asyn
   assert.equal(await main(["login", "--non-interactive"], h.options), 0);
   assert.equal(h.calls[0].adapter, "campus");
   assert.equal(h.calls[0].value.portalUrl, "http://wlgn.bjut.edu.cn/");
+});
+
+test("authenticates bjut_wifi when TUN is online but the campus session is not", async () => {
+  const h = harness({
+    probe: { state: "online" },
+    campusOnline: false,
+    credentials: { username: "student", password: "secret" },
+    ssid: "bjut_wifi",
+  });
+
+  assert.equal(await main(["login", "--non-interactive"], h.options), 0);
+  assert.deepEqual(h.calls.map((call) => call.adapter), ["campus-status", "campus"]);
+  assert.match(JSON.stringify(h.logs), /校园网会话验证完成/);
 });
 
 test("connects the strongest visible BJUT Wi-Fi before authenticating", async () => {

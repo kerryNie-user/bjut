@@ -25,6 +25,13 @@ function logProbe(io, phase, network, ssid) {
   });
 }
 
+async function verifyCampusSession(network, ssid, campusAdapter, io) {
+  if (network.state !== "online" || network.environment !== "campus") return network;
+  const result = await campusAdapter.status({ portalUrl: network.portalUrl });
+  io.log("校园网会话验证完成", { ssid, online: result.online, transport: result.transport });
+  return result.online ? network : { ...network, state: "captive" };
+}
+
 export async function main(
   argv,
   {
@@ -93,6 +100,12 @@ export async function main(
     let ssid = await readWifiSsidImpl();
     let network = resolveNetwork(await probeNetworkImpl(), ssid);
     logProbe(io, "initial", network, ssid);
+    try {
+      network = await verifyCampusSession(network, ssid, campusAdapter, io);
+    } catch (error) {
+      io.error("校园网会话验证失败", { reason: errorSummary(error) });
+      return 1;
+    }
     if (network.state === "online") {
       io.log("已经联网，无需重复认证。");
       return 0;
@@ -107,6 +120,12 @@ export async function main(
       ssid = await readWifiSsidImpl();
       network = resolveNetwork(await probeNetworkImpl(), ssid);
       logProbe(io, "after_wifi_connect", network, ssid);
+      try {
+        network = await verifyCampusSession(network, ssid, campusAdapter, io);
+      } catch (error) {
+        io.error("校园网会话验证失败", { reason: errorSummary(error) });
+        return 1;
+      }
       if (network.state === "online") {
         io.log(`已连接 ${candidate.ssid}，无需重复认证。`);
         return 0;
@@ -155,7 +174,11 @@ export async function main(
       ? { environment: "dorm", context: result.context }
       : { environment: "campus", portalUrl: network.portalUrl };
     await stateStore.save(state);
-    io.log(`${environmentName(network.environment)}认证成功。`, { ssid, environment: network.environment });
+    io.log(`${environmentName(network.environment)}认证成功。`, {
+      ssid,
+      environment: network.environment,
+      transport: result.transport,
+    });
     return 0;
   }
 

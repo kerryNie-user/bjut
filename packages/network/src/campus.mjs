@@ -1,4 +1,5 @@
 import { buildUrl, fetchText, parseJsonp } from "./protocol.mjs";
+import { physicalCampusFetch } from "./physical-campus.mjs";
 
 function callback(random) {
   const value = Number(random());
@@ -9,29 +10,44 @@ function base(portalUrl) {
   return new URL(portalUrl || "http://wlgn.bjut.edu.cn").origin;
 }
 
-async function request(path, params, { portalUrl, fetchImpl, random }) {
+async function request(path, params, { portalUrl, fetchImpl, directFetchImpl, random }) {
   const name = callback(random);
   const url = buildUrl(base(portalUrl), path, { callback: name, ...params, v: name.slice(4) });
-  const { body } = await fetchText(url, { fetchImpl });
-  return parseJsonp(body);
+  try {
+    const { body } = await fetchText(url, { fetchImpl: directFetchImpl });
+    return { payload: parseJsonp(body), transport: "physical_wifi" };
+  } catch (physicalError) {
+    try {
+      const { body } = await fetchText(url, { fetchImpl });
+      return { payload: parseJsonp(body), transport: "system" };
+    } catch (systemError) {
+      throw new Error(`physical Wi-Fi: ${physicalError.message}; system: ${systemError.message}`);
+    }
+  }
 }
 
 export async function status({
   portalUrl = "http://wlgn.bjut.edu.cn",
   fetchImpl = fetch,
+  directFetchImpl = physicalCampusFetch,
   random = Math.random,
 } = {}) {
-  const response = await request("/drcom/chkstatus", {}, { portalUrl, fetchImpl, random });
-  return { online: response.result === 1, environment: "campus", response };
+  const { payload: response, transport } = await request(
+    "/drcom/chkstatus",
+    {},
+    { portalUrl, fetchImpl, directFetchImpl, random },
+  );
+  return { online: response.result === 1, environment: "campus", response, transport };
 }
 
 export async function login({
   portalUrl = "http://wlgn.bjut.edu.cn",
   credentials,
   fetchImpl = fetch,
+  directFetchImpl = physicalCampusFetch,
   random = Math.random,
 } = {}) {
-  const response = await request(
+  const { payload: response, transport } = await request(
     "/drcom/login",
     {
       DDDDD: credentials.username,
@@ -47,7 +63,7 @@ export async function login({
       lang: "zh-cn",
       jsVersion: "4.2.1",
     },
-    { portalUrl, fetchImpl, random },
+    { portalUrl, fetchImpl, directFetchImpl, random },
   );
   const success = response.result === 1 || response.result === "ok";
   return {
@@ -55,15 +71,21 @@ export async function login({
     environment: "campus",
     message: response.msg ?? (success ? "登录成功" : "登录失败"),
     credentialRejected: !success && /密码|password|auth/i.test(response.msg ?? ""),
+    transport,
   };
 }
 
 export async function logout({
   portalUrl = "http://wlgn.bjut.edu.cn",
   fetchImpl = fetch,
+  directFetchImpl = physicalCampusFetch,
   random = Math.random,
 } = {}) {
-  const response = await request("/drcom/logout", {}, { portalUrl, fetchImpl, random });
+  const { payload: response, transport } = await request(
+    "/drcom/logout",
+    {},
+    { portalUrl, fetchImpl, directFetchImpl, random },
+  );
   const success = response.result === 1 || response.result === "ok";
-  return { success, environment: "campus", message: response.msg ?? "" };
+  return { success, environment: "campus", message: response.msg ?? "", transport };
 }

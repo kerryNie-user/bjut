@@ -1,4 +1,4 @@
-import { BookOpen, Database, LayoutDashboard, Settings, Wifi } from "lucide-react";
+import { BookOpen, CalendarDays, Database, LayoutDashboard, Settings, Wifi } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
@@ -7,6 +7,7 @@ import "../network-status.css";
 const navigation = [
   { to: "/", label: "总览", icon: LayoutDashboard },
   { to: "/courses", label: "课程历史", icon: BookOpen },
+  { to: "/timetable", label: "课表", icon: CalendarDays },
   { to: "/network", label: "网络", icon: Wifi },
   { to: "/settings", label: "设置", icon: Settings },
 ] as const;
@@ -14,6 +15,7 @@ const navigation = [
 const titles: Readonly<Record<string, string>> = {
   "/": "成绩总览",
   "/courses": "课程历史",
+  "/timetable": "课表",
   "/network": "网络连接",
   "/settings": "设置",
 };

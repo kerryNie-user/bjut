@@ -32,3 +32,24 @@ test("checks and logs out of the legacy portal", async () => {
     await fixture.close();
   }
 });
+
+test("uses the physical Wi-Fi route before a TUN-managed system request", async () => {
+  const calls = [];
+  const result = await campus.login({
+    portalUrl: "http://wlgn.bjut.edu.cn/",
+    credentials: { username: "student", password: "secret" },
+    fetchImpl: async () => {
+      calls.push("tun");
+      throw new DOMException("timed out", "TimeoutError");
+    },
+    directFetchImpl: async () => {
+      calls.push("wifi");
+      return new Response('bjut1({"result":1,"msg":"ok"})');
+    },
+    random: () => 1,
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(result.transport, "physical_wifi");
+  assert.deepEqual(calls, ["wifi"]);
+});

@@ -58,15 +58,36 @@ export function createLaunchAgentPlist(nodePath, projectRoot) {
 </dict></plist>\n`;
 }
 
+function linkedDependencyRoot(directory, candidates) {
+  if (!existsSync(directory)) return undefined;
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.name === ".pnpm") continue;
+    const path = join(directory, entry.name);
+    if (entry.isSymbolicLink()) {
+      const target = resolve(dirname(path), readlinkSync(path));
+      const candidate = candidates.find((modules) => target === modules || target.startsWith(`${modules}${sep}`));
+      if (candidate) return candidate;
+    } else if (entry.isDirectory()) {
+      const candidate = linkedDependencyRoot(path, candidates);
+      if (candidate) return candidate;
+    }
+  }
+  return undefined;
+}
+
 function dependencyRoot(projectRoot) {
   let directory = resolve(projectRoot);
+  const candidates = [];
   while (true) {
     const modules = join(directory, "node_modules");
-    if (existsSync(join(modules, ".pnpm"))) return modules;
+    if (existsSync(join(modules, ".pnpm"))) candidates.push(modules);
     const parent = dirname(directory);
-    if (parent === directory) return join(projectRoot, "node_modules");
+    if (parent === directory) break;
     directory = parent;
   }
+  return linkedDependencyRoot(join(projectRoot, "node_modules"), candidates)
+    ?? candidates[0]
+    ?? join(projectRoot, "node_modules");
 }
 
 function rewriteDependencyLinks(directory, sourceModules, runtimeModules) {

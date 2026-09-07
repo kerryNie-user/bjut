@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { LoginService } from "../src/login-service.mjs";
 
-function harness({ network, networks, credentials = null, loginResult = { success: true }, ssid = null, ssids, wifiCandidate = null } = {}) {
+function harness({ network, networks, credentials = null, loginResult = { success: true }, campusOnline = true, ssid = null, ssids, wifiCandidate = null } = {}) {
   const calls = [];
   let networkIndex = 0;
   let ssidIndex = 0;
@@ -16,6 +16,7 @@ function harness({ network, networks, credentials = null, loginResult = { succes
       set: async (value) => { storedCredentials = value; },
     },
     campusAdapter: {
+      status: async () => { calls.push({ adapter: "campus-status" }); return { online: campusOnline }; },
       login: async (input) => { calls.push({ adapter: "campus", input }); return loginResult; },
     },
     dormAdapter: {
@@ -99,6 +100,20 @@ test("does not authenticate when Internet access already exists", async () => {
     message: "已经联网，无需重复认证。",
   });
   assert.equal(h.calls.length, 0);
+});
+
+test("authenticates when TUN is online but the bjut_wifi session is offline", async () => {
+  const h = harness({
+    network: { state: "online" },
+    campusOnline: false,
+    credentials: { username: "student", password: "secret" },
+    ssid: "bjut_wifi",
+  });
+
+  const result = await h.service.login();
+
+  assert.equal(result.success, true);
+  assert.deepEqual(h.calls.map((call) => call.adapter), ["campus-status", "campus"]);
 });
 
 test("requires setup when credentials are missing", async () => {

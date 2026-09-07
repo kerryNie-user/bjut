@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { timetableViewSchema } from '../domain/timetable.js';
 
 const inclusionSchema = z.enum(["included", "excluded", "pending"]);
 const courseSchema = z.object({
@@ -146,6 +147,16 @@ export const getDashboard = () => request("/api/dashboard", dashboardSchema);
 export const getCourses = () => request("/api/courses", z.array(courseSchema));
 export const getSettings = () => request("/api/settings", settingsSchema);
 export const getSyncRuns = () => request("/api/sync-runs", z.array(syncRunSchema));
+export function getTimetable(term?:string) {
+  const query=new URLSearchParams();if(term)query.set('term',term);
+  return request(`/api/timetable?${query}`,timetableViewSchema);
+}
+const pendingTimetables=new Map<string,Promise<void>>();
+export function syncTimetable(term?:string):Promise<void> {
+  const key=term??'all';const existing=pendingTimetables.get(key);if(existing)return existing;
+  const operation=mutate(`/api/timetable/sync${term?`?term=${encodeURIComponent(term)}`:''}`,{method:'POST'}).finally(()=>pendingTimetables.delete(key));
+  pendingTimetables.set(key,operation);return operation;
+}
 let pendingNetworkStatus: Promise<NetworkStatus> | null = null;
 export function getNetworkStatus(): Promise<NetworkStatus> {
   if (pendingNetworkStatus === null) {

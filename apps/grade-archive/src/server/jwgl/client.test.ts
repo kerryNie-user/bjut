@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { constants, generateKeyPairSync, privateDecrypt } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -79,7 +80,11 @@ describe("Zhengfang session", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     try {
       const address = server.address() as AddressInfo;
-      const client = new ZhengfangClient();
+      let closedTransports = 0;
+      const client = new ZhengfangClient(async () => ({
+        request: (url, init) => fetch(url, init),
+        close: async () => { closedTransports += 1; },
+      }));
       const credentials = {
         baseUrl: `http://127.0.0.1:${address.port}/`,
         username: "student",
@@ -101,6 +106,7 @@ describe("Zhengfang session", () => {
         code: "PARSER_CHANGED",
         message: "逐学期成绩与汇总查询不一致",
       });
+      expect(closedTransports).toBe(2);
     } finally {
       await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve(undefined)));
     }

@@ -63,12 +63,13 @@ test("stages dependencies from a workspace root", { skip: process.platform === "
   const project = join(root, "apps", "grade-archive");
   const runtime = join(root, "runtime");
   const packageDirectory = join(root, "node_modules", ".pnpm", "fastify", "node_modules", "fastify");
-  mkdirSync(join(project, "node_modules"), { recursive: true });
+  mkdirSync(join(project, "node_modules", ".pnpm"), { recursive: true });
   mkdirSync(join(project, "dist"), { recursive: true });
   mkdirSync(join(project, "dist-server"), { recursive: true });
   mkdirSync(join(project, "certificates"), { recursive: true });
   mkdirSync(packageDirectory, { recursive: true });
   writeFileSync(join(project, "package.json"), "{}\n");
+  writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - apps/*\n");
   writeFileSync(join(project, "certificates", "ca.pem"), "certificate\n");
   writeFileSync(join(packageDirectory, "package.json"), "{}\n");
   symlinkSync(packageDirectory, join(project, "node_modules", "fastify"));

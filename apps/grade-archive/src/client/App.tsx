@@ -7,6 +7,7 @@ import { CoursesPage } from "./pages/CoursesPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { NetworkPage } from "./pages/NetworkPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { TimetablePage } from './pages/TimetablePage';
 
 export function App() {
   return (
@@ -17,6 +18,7 @@ export function App() {
           <Route element={<AppShell />}>
             <Route index element={<DashboardPage />} />
             <Route path="courses" element={<CoursesPage />} />
+            <Route path="timetable" element={<TimetablePage />} />
             <Route path="network" element={<NetworkPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/courses" replace />} />

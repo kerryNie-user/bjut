@@ -30,14 +30,24 @@
   text-align: left;
 }
 
-.semester-node:not(:last-child)::after {
+.semester-node::before,
+.semester-node::after {
   content: "";
   position: absolute;
-  left: 11px;
-  top: 34px;
+  left: 11.5px;
   width: 1px;
-  height: 48px;
   background: #cad4d7;
+  pointer-events: none;
+}
+
+.semester-node:not(:first-child)::before {
+  top: 0;
+  bottom: calc(50% + 6px);
+}
+
+.semester-node:not(:last-child)::after {
+  top: calc(50% + 6px);
+  bottom: 0;
 }
 
 .semester-node:hover:not(:disabled) {
@@ -61,6 +71,7 @@
 
 .semester-node > i {
   z-index: 1;
+  justify-self: center;
   width: 8px;
   height: 8px;
   border: 2px solid #a5b1b6;
@@ -114,10 +125,8 @@
     min-height: 52px;
   }
 
-  .semester-node:not(:last-child)::after {
-    left: 90px;
-    top: 26px;
-    width: 47px;
-    height: 1px;
+  .semester-node::before,
+  .semester-node::after {
+    display: none;
   }
 }

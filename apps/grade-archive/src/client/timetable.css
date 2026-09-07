@@ -1,0 +1,291 @@
+.timetable-page {
+  min-width: 0;
+}
+.tt-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.tt-toolbar select,
+.tt-history select {
+  height: 34px;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #fff;
+  padding: 0 8px;
+  color: inherit;
+  font-size: 12px;
+}
+.tt-term {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tt-week-controls,
+.tt-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.tt-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #fff;
+  color: #354149;
+}
+.tt-toolbar button:hover {
+  background: #edf5f2;
+}
+.tt-toolbar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.tt-toolbar .tt-today {
+  width: 48px;
+  font-size: 12px;
+}
+.tt-actions {
+  margin-left: auto;
+}
+.tt-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 12px 0;
+}
+.tt-history {
+  padding: 8px 0 16px;
+  font-size: 12px;
+}
+.tt-history label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tt-archive-label {
+  font-size: 12px;
+  padding: 10px 0;
+  color: #8b5915;
+}
+.tt-desktop {
+  overflow-x: auto;
+}
+.tt-board {
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(100px, 1fr));
+  min-width: 780px;
+  border: 1px solid var(--border);
+  background: white;
+}
+.tt-day {
+  border-left: 1px solid #e6ebed;
+  min-width: 0;
+}
+.tt-day-heading {
+  height: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  background: #f8fafb;
+}
+.tt-day-heading small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.tt-day.is-today .tt-day-heading {
+  background: #e4f2ed;
+  color: #126d53;
+}
+.tt-period {
+  height: 72px;
+  border-bottom: 1px solid #edf0f2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.tt-period small {
+  font-size: 9px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.tt-day-slots {
+  display: grid;
+  grid-template-rows: repeat(var(--periods), 72px);
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 71px,
+    #edf0f2 71px,
+    #edf0f2 72px
+  );
+}
+.tt-lesson {
+  margin: 3px;
+  padding: 8px 7px;
+  min-width: 0;
+  overflow: auto;
+  border-radius: 4px;
+  border-left: 3px solid #288166;
+  background: #eaf5ef;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.tt-lesson strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+.tt-lesson span {
+  font-size: 11px;
+}
+.tt-lesson small {
+  font-size: 10px;
+  opacity: 0.8;
+}
+.tt-lesson.tone-1 {
+  background: #eaf2fa;
+  border-color: #518ab8;
+}
+.tt-lesson.tone-2 {
+  background: #fff4de;
+  border-color: #c3983d;
+}
+.tt-lesson.tone-3 {
+  background: #faebef;
+  border-color: #b27684;
+}
+.tt-empty {
+  padding: 40px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.tt-week-empty {
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tt-unscheduled {
+  margin-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.tt-unscheduled h3 {
+  font-size: 13px;
+  margin: 14px 0;
+}
+.tt-unscheduled h3 small {
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: 6px;
+}
+.tt-unscheduled > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  padding: 12px 0;
+  font-size: 12px;
+}
+.tt-unscheduled > div small {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.tt-mobile {
+  display: none;
+}
+@media (max-width: 680px) {
+  .tt-desktop {
+    display: none;
+  }
+  .tt-mobile {
+    display: block;
+  }
+  .tt-toolbar {
+    gap: 10px;
+  }
+  .tt-term {
+    flex: 1 1 200px;
+  }
+  .tt-term select {
+    width: 100%;
+  }
+  .tt-week-controls {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+  }
+  .tt-actions {
+    margin-left: 0;
+  }
+  .tt-day-tabs {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border-bottom: 1px solid var(--border);
+  }
+  .tt-day-tabs button {
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    min-width: 0;
+    padding: 9px 0;
+    font-size: 11px;
+    display: grid;
+    gap: 5px;
+    color: var(--muted);
+  }
+  .tt-day-tabs button[aria-selected="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .tt-day-tabs small {
+    font-size: 9px;
+  }
+  .tt-agenda {
+    display: grid;
+    gap: 8px;
+    padding: 10px 0;
+  }
+  .tt-agenda .tt-lesson {
+    margin: 0;
+    padding: 13px;
+    gap: 6px;
+  }
+  .tt-agenda .tt-lesson strong {
+    font-size: 14px;
+  }
+  .tt-agenda .tt-lesson span {
+    font-size: 12px;
+  }
+  .tt-history select {
+    min-width: 0;
+    flex: 1;
+  }
+  .tt-meta {
+    font-size: 10px;
+  }
+}

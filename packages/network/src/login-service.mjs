@@ -49,9 +49,16 @@ export class LoginService {
     return { configured: true };
   }
 
+  async verifyCampusSession(network) {
+    if (network.state !== "online" || network.environment !== "campus") return network;
+    const result = await this.campusAdapter.status({ portalUrl: network.portalUrl });
+    return result.online ? network : { ...network, state: "captive" };
+  }
+
   async login() {
     let [probedNetwork, ssid] = await Promise.all([this.probeNetwork(), this.readWifiSsid()]);
     let network = resolveNetwork(probedNetwork, ssid);
+    network = await this.verifyCampusSession(network);
     if (network.state === "online") {
       return {
         success: true,
@@ -67,6 +74,7 @@ export class LoginService {
       ssid = await this.readWifiSsid();
       probedNetwork = await this.probeNetwork();
       network = resolveNetwork(probedNetwork, ssid);
+      network = await this.verifyCampusSession(network);
       if (network.state === "online") {
         return {
           success: true,

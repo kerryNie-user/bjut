@@ -8,6 +8,7 @@ import { AppError, AuthenticationError, ParserChangedError, RemoteRequestError }
 import type { GradeSyncAdapter, SyncCredentials } from "../sync/sync-service.js";
 import type { ExternalGrade } from "./parser.js";
 import { pageContainsLoginForm, parseGradePayload, parseLoginForm } from "./parser.js";
+import { createJwglTransport, type JwglTransport } from "./physical-transport.js";
 
 interface PublicKeyParts {
   readonly modulus: string;
@@ -36,8 +37,10 @@ export function encryptPassword(password: string, parts: PublicKeyParts): string
   ).toString("base64");
 }
 
-class CookieSession {
+export class CookieSession {
   private readonly cookies = new Map<string, string>();
+
+  constructor(private readonly fetchImpl: JwglTransport["request"] = fetch) {}
 
   async request(url: string, init: RequestInit = {}): Promise<Response> {
     const baseHeaders = new Headers(init.headers);
@@ -59,7 +62,8 @@ class CookieSession {
         const requestInit: RequestInit = { ...init, method, headers, redirect: "manual" };
         if (body === undefined) delete requestInit.body;
         else requestInit.body = body;
-        response = await fetch(target, requestInit);
+        requestInit.signal ??= AbortSignal.timeout(20000);
+        response = await this.fetchImpl(target, requestInit);
       } catch (error) {
         throw new RemoteRequestError(`无法访问教务系统：${error instanceof Error ? error.message : String(error)}`, {
           cause: error,
@@ -78,6 +82,7 @@ class CookieSession {
         if (redirects >= 9) throw new RemoteRequestError("教务系统重定向次数过多");
         const next = new URL(location, target);
         if (next.origin !== new URL(target).origin) throw new RemoteRequestError("教务系统返回了跨域重定向");
+        await response.body?.cancel();
         if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === "POST")) {
           method = "GET";
           body = undefined;
@@ -157,69 +162,83 @@ async function queryGrades(
 }
 
 export class ZhengfangClient implements GradeSyncAdapter {
-  async fetchGrades(credentials: SyncCredentials): Promise<readonly Course[]> {
+  constructor(
+    private readonly transportFactory: (baseUrl: string) => Promise<JwglTransport> = createJwglTransport,
+  ) {}
+
+  async withSession<T>(credentials:SyncCredentials, operation:(session:CookieSession,baseUrl:string)=>Promise<T>):Promise<T> {
     const baseUrl = new URL(credentials.baseUrl).href;
-    const session = new CookieSession();
-    const loginPage = await session.request(new URL("/xtgl/login_slogin.html", baseUrl).href);
-    const loginHtml = await loginPage.text();
-    const form = parseLoginForm(loginHtml, baseUrl);
+    const transport = await this.transportFactory(baseUrl);
+    try {
+      const session = new CookieSession(transport.request);
+      const loginPage = await session.request(new URL("/xtgl/login_slogin.html", baseUrl).href);
+      const loginHtml = await loginPage.text();
+      const form = parseLoginForm(loginHtml, baseUrl);
 
-    const keyResponse = await session.request(
-      new URL(`/xtgl/login_getPublicKey.html?time=${Date.now()}`, baseUrl).href,
-      { headers: { accept: "application/json" } },
-    );
-    const keyPayload: unknown = await keyResponse.json();
-    const key = publicKeySchema.safeParse(keyPayload);
-    if (!key.success) throw new ParserChangedError("登录公钥字段发生变化", { cause: key.error });
+      const keyResponse = await session.request(
+        new URL(`/xtgl/login_getPublicKey.html?time=${Date.now()}`, baseUrl).href,
+        { headers: { accept: "application/json" } },
+      );
+      const keyPayload: unknown = await keyResponse.json();
+      const key = publicKeySchema.safeParse(keyPayload);
+      if (!key.success) throw new ParserChangedError("登录公钥字段发生变化", { cause: key.error });
 
-    const body = new URLSearchParams(form.hiddenFields);
-    body.set(form.usernameField, credentials.username);
-    body.set(form.passwordField, encryptPassword(credentials.password, key.data));
-    const login = await session.request(form.action, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body,
-    });
-    const loginResult = await login.text();
-    if (pageContainsLoginForm(loginResult)) {
-      throw new AuthenticationError("教务系统登录失败，请检查账号或密码");
-    }
-
-    const summary = await queryGrades(session, baseUrl);
-    const detailed: ExternalGrade[] = [];
-    for (const term of discoveredTerms(summary)) {
-      try {
-        detailed.push(...await queryGrades(session, baseUrl, term));
-      } catch (error) {
-        if (error instanceof AppError) {
-          throw new AppError(
-            error.code,
-            `查询 ${term.yearCode}-${term.semesterCode} 失败：${error.message}`,
-            { cause: error },
-          );
-        }
-        throw error;
+      const body = new URLSearchParams(form.hiddenFields);
+      body.set(form.usernameField, credentials.username);
+      body.set(form.passwordField, encryptPassword(credentials.password, key.data));
+      const login = await session.request(form.action, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body,
+      });
+      const loginResult = await login.text();
+      if (pageContainsLoginForm(loginResult)) {
+        throw new AuthenticationError("教务系统登录失败，请检查账号或密码");
       }
+      return await operation(session,baseUrl);
+    } finally {
+      await transport.close();
     }
-    assertSameGrades(summary, detailed);
+  }
 
-    return detailed.map((grade) => {
-      const inclusionStatus = inclusionStatusForCategory(grade.category);
-      return {
-        id: `jwgl:${grade.termCode}:${grade.externalId}`,
-        externalId: `${grade.termCode}:${grade.externalId}`,
-        courseCode: grade.courseCode,
-        name: grade.name,
-        termCode: grade.termCode,
-        termName: grade.termName,
-        scoreNumeric: grade.scoreNumeric,
-        scoreText: grade.scoreText,
-        credits: grade.credits,
-        category: grade.category,
-        inclusionStatus,
-        inclusionSource: "rule",
-        source: "jwgl",
-      } satisfies Course;
+  async fetchGrades(credentials: SyncCredentials): Promise<readonly Course[]> {
+    return this.withSession(credentials, async (session,baseUrl) => {
+      const summary = await queryGrades(session, baseUrl);
+      const detailed: ExternalGrade[] = [];
+      for (const term of discoveredTerms(summary)) {
+        try {
+          detailed.push(...await queryGrades(session, baseUrl, term));
+        } catch (error) {
+          if (error instanceof AppError) {
+            throw new AppError(
+              error.code,
+              `查询 ${term.yearCode}-${term.semesterCode} 失败：${error.message}`,
+              { cause: error },
+            );
+          }
+          throw error;
+        }
+      }
+      assertSameGrades(summary, detailed);
+
+      return detailed.map((grade) => {
+        const inclusionStatus = inclusionStatusForCategory(grade.category);
+        return {
+          id: `jwgl:${grade.termCode}:${grade.externalId}`,
+          externalId: `${grade.termCode}:${grade.externalId}`,
+          courseCode: grade.courseCode,
+          name: grade.name,
+          termCode: grade.termCode,
+          termName: grade.termName,
+          scoreNumeric: grade.scoreNumeric,
+          scoreText: grade.scoreText,
+          credits: grade.credits,
+          category: grade.category,
+          inclusionStatus,
+          inclusionSource: "rule",
+          source: "jwgl",
+        } satisfies Course;
+      });
     });
   }
 }

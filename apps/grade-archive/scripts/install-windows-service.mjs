@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const taskName = "GradeArchive";
@@ -13,11 +13,11 @@ function assertSupportedNode() {
 }
 
 function localAppData() {
-  return process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local");
+  return process.env.LOCALAPPDATA ?? win32.join(homedir(), "AppData", "Local");
 }
 
 export function createStartupCommand(nodePath, projectRoot, support) {
-  const certificatePath = join(projectRoot, "certificates", "globalsign-rsa-ov-ssl-ca-2018.pem");
+  const certificatePath = win32.join(projectRoot, "certificates", "globalsign-rsa-ov-ssl-ca-2018.pem");
   return [
     "@echo off",
     "setlocal",
@@ -27,7 +27,7 @@ export function createStartupCommand(nodePath, projectRoot, support) {
     `set NODE_EXTRA_CA_CERTS=${certificatePath}`,
     `cd /d "${projectRoot}"`,
     ":restart",
-    `\"${nodePath}\" \"${join(projectRoot, "dist-server", "server", "index.js")}\" >> \"${join(support, "server.log")}\" 2>> \"${join(support, "server-error.log")}\"`,
+    `\"${nodePath}\" \"${win32.join(projectRoot, "dist-server", "server", "index.js")}\" >> \"${win32.join(support, "server.log")}\" 2>> \"${win32.join(support, "server-error.log")}\"`,
     "timeout /t 5 /nobreak > nul",
     "goto restart",
     "",
@@ -66,13 +66,13 @@ export function stopWindowsService(commandPath) {
 export function installWindowsService(projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)))) {
   if (process.platform !== "win32") throw new Error("Windows 自启动安装仅支持 Windows");
   assertSupportedNode();
-  const support = join(localAppData(), "GradeArchive");
+  const support = win32.join(localAppData(), "GradeArchive");
   for (const path of ["dist", "dist-server", "node_modules", "certificates"]) {
-    if (!existsSync(join(projectRoot, path))) throw new Error(`缺少运行所需目录：${path}；请先执行 pnpm build`);
+    if (!existsSync(win32.join(projectRoot, path))) throw new Error(`缺少运行所需目录：${path}；请先执行 pnpm build`);
   }
   mkdirSync(support, { recursive: true });
-  const commandPath = join(support, "start-grade-archive.cmd");
-  const launcherPath = join(support, "start-grade-archive.vbs");
+  const commandPath = win32.join(support, "start-grade-archive.cmd");
+  const launcherPath = win32.join(support, "start-grade-archive.vbs");
   stopWindowsService(commandPath);
   try {
     execFileSync("schtasks.exe", ["/End", "/TN", taskName], { stdio: "ignore", windowsHide: true });
