@@ -105,7 +105,7 @@ export function installWindowsAgent({ sourceRoot = DEFAULT_SOURCE_ROOT, nodePath
   stopWindowsAgent(commandPath);
   rmSync(runtime, { recursive: true, force: true });
   mkdirSync(runtime, { recursive: true });
-  for (const item of ["bin", "src", "package.json"]) {
+  for (const item of ["bin", "src", "web", "package.json"]) {
     cpSync(join(sourceRoot, item), join(runtime, item), { recursive: true });
   }
   const launcherPath = join(support, "start-bjut-network.vbs");
@@ -166,7 +166,7 @@ export async function installAgent({
   await mkdir(target.support, { recursive: true, mode: 0o700 });
   await rm(target.runtime, { recursive: true, force: true });
   await mkdir(target.runtime, { recursive: true, mode: 0o700 });
-  for (const item of ["bin", "src", "package.json"]) {
+  for (const item of ["bin", "src", "web", "package.json"]) {
     await cp(join(sourceRoot, item), join(target.runtime, item), { recursive: true });
   }
   await mkdir(dirname(target.plistPath), { recursive: true });

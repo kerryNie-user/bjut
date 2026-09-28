@@ -51,6 +51,8 @@ test("installs and uninstalls a copied runtime", async () => {
   const home = await mkdtemp(join(tmpdir(), "bjut-agent-home-"));
   await mkdir(join(root, "bin"), { recursive: true });
   await mkdir(join(root, "src"), { recursive: true });
+  await mkdir(join(root, "web"), { recursive: true });
+  await writeFile(join(root, "web", "index.html"), "<h1>Network</h1>");
   await writeFile(join(root, "bin", "bjut-network.mjs"), "// fixture");
   await writeFile(join(root, "src", "main.mjs"), "// fixture");
   await writeFile(join(root, "package.json"), "{}");
@@ -62,6 +64,7 @@ test("installs and uninstalls a copied runtime", async () => {
 
   const installed = await installAgent({ sourceRoot: root, home, nodePath: "/usr/local/bin/node", uid: 501, platform: "darwin", run });
   const plist = await readFile(installed.plistPath, "utf8");
+  assert.equal(await readFile(join(installed.runtime, "web", "index.html"), "utf8"), "<h1>Network</h1>");
   assert.match(plist, /StartInterval/);
   assert.match(plist, /Application Support\/BJUT Network\/runtime\/bin\/bjut-network.mjs/);
   assert.ok(calls.some(([, args]) => args[0] === "bootstrap"));

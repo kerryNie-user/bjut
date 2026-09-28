@@ -161,10 +161,51 @@ export class CredentialStore {
   }
 }
 
-export async function nativePrompt(message, { hidden = false } = {}) {
+export async function nativePrompt(message, { hidden = false, platform = process.platform, run = runProcess } = {}) {
+  if (platform === "win32") {
+    const script = `
+$ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new()
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
+$options = [Console]::In.ReadToEnd() | ConvertFrom-Json
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'BJUT Network'
+$form.ClientSize = New-Object System.Drawing.Size(380, 140)
+$form.StartPosition = 'CenterScreen'
+$form.FormBorderStyle = 'FixedDialog'
+$form.MaximizeBox = $false
+$form.MinimizeBox = $false
+$label = New-Object System.Windows.Forms.Label
+$label.Text = $options.message
+$label.SetBounds(16, 16, 348, 24)
+$inputBox = New-Object System.Windows.Forms.TextBox
+$inputBox.SetBounds(16, 46, 348, 24)
+$inputBox.UseSystemPasswordChar = [bool]$options.hidden
+$ok = New-Object System.Windows.Forms.Button
+$ok.Text = 'OK'
+$ok.SetBounds(198, 92, 80, 28)
+$ok.DialogResult = 'OK'
+$cancel = New-Object System.Windows.Forms.Button
+$cancel.Text = 'Cancel'
+$cancel.SetBounds(284, 92, 80, 28)
+$cancel.DialogResult = 'Cancel'
+$form.Controls.AddRange(@($label, $inputBox, $ok, $cancel))
+$form.AcceptButton = $ok
+$form.CancelButton = $cancel
+try {
+  if ($form.ShowDialog() -eq 'OK') { [Console]::Write((ConvertTo-Json -InputObject $inputBox.Text -Compress)) }
+  else { [Console]::Write('null') }
+} finally { $form.Dispose() }
+`;
+    const result = await run("powershell.exe", ["-NoLogo", "-NoProfile", "-STA", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], JSON.stringify({ message, hidden }));
+    if (result.code !== 0) throw new Error("无法打开 Windows 凭据对话框");
+    return JSON.parse(result.stdout.replace(/^\uFEFF/, ""));
+  }
   const escaped = message.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
   const script = `text returned of (display dialog "${escaped}" default answer ""${hidden ? " with hidden answer" : ""} buttons {"取消", "确定"} default button "确定" with title "BJUT Network")`;
-  const result = await runProcess("/usr/bin/osascript", ["-e", script]);
+  const result = await run("/usr/bin/osascript", ["-e", script]);
   return result.code === 0 ? result.stdout.replace(/\r?\n$/, "") : null;
 }
 
