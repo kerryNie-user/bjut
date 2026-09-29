@@ -1,7 +1,8 @@
-import { Download, Globe2, KeyRound, RefreshCw, RotateCw, Save, Trash2, Upload } from "lucide-react";
+import { LearningAccountSettings } from '../components/LearningAccountSettings';
+import { Eye, EyeOff, Download, Globe2, KeyRound, RefreshCw, RotateCw, Save, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { clearCredentials, getSettings, getSyncRuns, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, startSync, uploadGrades, type SyncRunDto } from "../api";
+import { getSettings, getSyncRuns, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, startSync, uploadGrades, type SyncRunDto } from "../api";
 import { useToast } from "../components/ToastProvider";
 import { useApiQuery } from "../hooks/useApiQuery";
 import "../settings.css";
@@ -18,12 +19,15 @@ export function SettingsPage() {
   const [localDomain, setLocalDomain] = useState("bjut.com");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const savedCredentials = useRef<{ username: string; password: string } | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const initialized = useRef(false);
   const savedSyncSettings = useRef<{ syncTime: string; baseUrl: string } | null>(null);
   const savedLocalDomain = useRef<string | null>(null);
 
   useEffect(() => {
     if (state.status !== "success") return;
+    if (initialized.current) return;
+    initialized.current = true;
     setUsername(state.data.username);
     setSyncTime(state.data.syncTime);
     setBaseUrl(state.data.baseUrl);
@@ -60,20 +64,16 @@ export function SettingsPage() {
     }, false);
   }
 
-  useEffect(() => {
+  function submitCredentials() {
     const next = { username: username.trim(), password };
-    const saved = savedCredentials.current;
-    if (next.username.length === 0 || next.password.length === 0 || (saved?.username === next.username && saved.password === next.password)) return;
-    const timeout = window.setTimeout(() => {
-      void action("credentials", async () => {
-        await saveCredentials(next.username, next.password);
-        savedCredentials.current = next;
-        setPassword((current) => current === next.password ? "" : current);
-        return "凭据已安全保存，后台正在尝试连接教务系统";
-      });
-    }, 600);
-    return () => window.clearTimeout(timeout);
-  }, [password, username]);
+    if (busy !== null || !next.username || !next.password) return;
+    void action("credentials", async () => {
+      await saveCredentials(next.username, next.password);
+      setPassword((current) => current === next.password ? "" : current);
+      setShowPassword(false);
+      return "凭据已安全保存，后台正在尝试连接教务系统";
+    });
+  }
 
   useEffect(() => {
     const saved = savedSyncSettings.current;
@@ -145,8 +145,9 @@ export function SettingsPage() {
 
   return <div className="settings-stack">
     <section className="panel settings-section"><div className="settings-heading"><KeyRound size={18} /><div><h3>教务凭据</h3><span>{state.data.hasPassword ? "密码已配置" : "尚未配置密码"}</span></div></div>
-      <div className="settings-form"><label><span>教务账号</span><input aria-label="教务账号" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required /></label><label><span>教务密码</span><input aria-label="教务密码" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder={state.data.hasPassword ? "输入新密码以更新" : "输入密码"} required /></label><div className="form-actions"><button className="danger-button" type="button" disabled={busy !== null || !state.data.hasPassword} onClick={() => void action("delete", async () => { await clearCredentials(); return "凭据已清除"; })}><Trash2 size={15} />清除</button></div></div>
+      <form className="settings-form credentials-form" onSubmit={(event) => { event.preventDefault(); submitCredentials(); }}><label><span>教务账号</span><input aria-label="教务账号" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required /></label><label><span>教务密码</span><span className="password-input"><input aria-label="教务密码" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder={state.data.hasPassword ? "输入新密码以更新" : "输入密码"} required /><button className="password-toggle" type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <Eye size={17} /> : <EyeOff size={17} />}</button></span></label><div className="form-actions"><button className="primary-button" type="submit" disabled={busy !== null || !username.trim() || !password}><Save size={15} />{busy === "credentials" ? "正在保存" : "保存凭据"}</button></div></form>
     </section>
+    <LearningAccountSettings />
     <section className="panel settings-section"><div className="settings-heading"><Save size={18} /><div><h3>自动同步</h3><span>后台每日连接教务系统</span></div></div>
       <div className="sync-status-row"><div className={`sync-status ${latestSync?.status ?? "idle"}`} aria-live="polite">{syncStatus}</div><button className="primary-button" type="button" disabled={busy !== null || !state.data.hasPassword} onClick={synchronizeNow}><RefreshCw size={15} className={busy === "connect" ? "spin" : ""} />{busy === "connect" ? "正在联网" : "立即联网同步"}</button></div>
       <div className="settings-form"><label><span>每日同步时间</span><input type="time" value={syncTime} onChange={(event) => setSyncTime(event.target.value)} required /></label><label className="wide-field"><span>教务系统地址</span><input type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required /></label><label className="settings-check"><input type="checkbox" checked={weightedOnly} disabled={busy !== null} onChange={(event) => changeWeightedOnly(event.target.checked)} />只看计入最终加权</label></div>

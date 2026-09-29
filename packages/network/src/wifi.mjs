@@ -89,7 +89,7 @@ export function parseWifiSsid(report) {
     if (!Array.isArray(interfaces)) continue;
     const connected = interfaces.find((item) => item?.spairport_status_information === "spairport_status_connected");
     const ssid = connected?.spairport_current_network_information?._name;
-    if (typeof ssid === "string" && ssid.trim() !== "") return ssid;
+    if (typeof ssid === "string" && ssid.trim() !== "" && !/^<redacted>$/i.test(ssid.trim())) return ssid;
   }
   return null;
 }

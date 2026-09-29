@@ -19,11 +19,11 @@ export function useApiQuery<T>(loader: () => Promise<T>) {
 
   useEffect(() => {
     let active = true;
-    setState({ status: "loading" });
+    setState((current) => current.status === "success" ? current : { status: "loading" });
     loader().then(
       (data) => { if (active) setState({ status: "success", data }); },
       (error: unknown) => {
-        if (active) setState({
+        if (active) setState((current) => current.status === "success" ? current : {
           status: "error",
           error: error instanceof Error ? error : new Error(String(error)),
         });

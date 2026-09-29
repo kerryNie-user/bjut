@@ -63,3 +63,13 @@
   border-color: #e2b7b7;
   color: #8d2d2d;
 }
+
+.password-input{display:flex;align-items:center;position:relative;min-width:0}
+.password-input input{width:100%;padding-right:40px}
+.password-toggle{position:absolute;right:1px;top:1px;bottom:1px;width:36px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;border-radius:4px}
+.password-toggle:focus-visible{outline:2px solid var(--accent)}
+
+.settings-form.credentials-form{grid-template-columns:minmax(140px,1fr) minmax(180px,1.5fr) auto}
+.credentials-form .form-actions{grid-column:auto}
+.credentials-form .primary-button{height:36px;white-space:nowrap}
+@media(max-width:900px){.settings-form.credentials-form{grid-template-columns:minmax(0,1fr) auto}.credentials-form>label:first-child{grid-column:1/-1}}

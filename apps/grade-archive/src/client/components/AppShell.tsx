@@ -1,3 +1,4 @@
+import { LearningProgress } from './LearningProgress';
 import { BookOpen, CalendarDays, Database, LayoutDashboard, Settings, Wifi } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
@@ -8,6 +9,7 @@ const navigation = [
   { to: "/", label: "总览", icon: LayoutDashboard },
   { to: "/courses", label: "课程历史", icon: BookOpen },
   { to: "/timetable", label: "课表", icon: CalendarDays },
+  { to: "/learning", label: "学习通资料", icon: BookOpen },
   { to: "/network", label: "网络", icon: Wifi },
   { to: "/settings", label: "设置", icon: Settings },
 ] as const;
@@ -17,6 +19,7 @@ const titles: Readonly<Record<string, string>> = {
   "/courses": "课程历史",
   "/timetable": "课表",
   "/network": "网络连接",
+  "/learning": "学习通资料",
   "/settings": "设置",
 };
 
@@ -49,10 +52,11 @@ export function AppShell() {
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <h2>{titles[location.pathname] ?? "成绩档案"}</h2>
+          <h2>{titles[location.pathname] ?? "BJUT"}</h2>
           <NetworkStatus />
         </header>
         <div className="page"><Outlet /></div>
+        <LearningProgress />
       </div>
     </div>
   );

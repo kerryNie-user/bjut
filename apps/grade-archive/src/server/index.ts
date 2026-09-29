@@ -1,3 +1,4 @@
+import { registerLearningRoutes } from './learning/routes.js';
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -86,6 +87,10 @@ export function buildServer(options: BuildServerOptions = {}) {
   });
   registerNetworkRoutes(app, { network: networkService });
   const timetable = new TimetableRepository(database);
+  registerLearningRoutes(app,()=>({
+    timetable:timetable.view().terms.flatMap(term=>(timetable.view(term.code).snapshot?.lessons??[]).map(lesson=>({name:lesson.name,termCode:term.code,termName:term.code}))),
+    grades:courses.list().map(course=>({name:course.name,termCode:course.termCode,termName:course.termName})),
+  }));
   registerTimetableRoutes(app,timetable,new TimetableService(timetable,settings,credentials,options.timetableAdapter??new ZhengfangTimetableClient()));
   registerImportRoute(app, courses);
   const syncService = new SyncService(courses, syncRuns, settings, credentials, gradeSyncAdapter);

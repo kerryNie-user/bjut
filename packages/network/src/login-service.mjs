@@ -35,7 +35,7 @@ export class LoginService {
       this.credentialStore.get(),
       this.readWifiSsid(),
     ]);
-    const network = resolveNetwork(probedNetwork, ssid);
+    const network = await this.verifyCampusSession(resolveNetwork(probedNetwork, ssid));
     return {
       configured: Boolean(credentials),
       state: network.state,

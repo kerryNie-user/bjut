@@ -45,11 +45,11 @@ export function NetworkPage() {
 
   const network = state.data;
   const environment = environmentLabel[network.environment];
-  const networkName = network.ssid ?? environment;
+  const networkName = network.ssid && network.ssid !== "<redacted>" ? network.ssid : environment;
   return <section className="panel network-panel">
     <header className="panel-heading"><div><h3>网络连接</h3><span>北工大校园与宿舍网络</span></div><button className="icon-button" type="button" onClick={reload} aria-label="刷新网络状态" title="刷新网络状态"><RefreshCw size={16} /></button></header>
     <div className={`network-overview ${network.state}`}><NetworkIcon state={network.state} /><div><strong>{stateLabel[network.state]}</strong><span>{networkName}</span></div></div>
-    <dl className="network-details"><div><dt>当前 Wi-Fi</dt><dd>{network.ssid ?? "未连接"}</dd></div><div><dt>网络环境</dt><dd>{environment}</dd></div></dl>
+    <dl className="network-details"><div><dt>当前 Wi-Fi</dt><dd>{network.ssid && network.ssid !== "<redacted>" ? network.ssid : "无法读取网络名称"}</dd></div><div><dt>网络环境</dt><dd>{environment}</dd></div></dl>
     <div className="network-actions"><button className="primary-button" type="button" disabled={loggingIn} onClick={() => void login()}><LogIn size={15} />{loggingIn ? "正在联网" : "立即联网"}</button></div>
   </section>;
 }

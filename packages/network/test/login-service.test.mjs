@@ -179,3 +179,8 @@ test("connects the strongest visible BJUT Wi-Fi before web-triggered authenticat
   assert.deepEqual(h.calls.map((call) => call.adapter), ["wifi", "dorm"]);
   assert.equal(h.calls[1].input.portalUrl, "http://10.0.0.1/a79.htm");
 });
+
+test("status verifies campus authentication even when the Internet probe is online", async () => {
+  const h = harness({ network: { state: "online" }, ssid: "bjut_wifi", campusOnline: false });
+  assert.equal((await h.service.status()).state, "captive");
+});

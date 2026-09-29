@@ -105,3 +105,9 @@ test("joins the selected Wi-Fi through macOS networksetup", async () => {
     args: ["-setairportnetwork", "en0", "bjut_wifi"],
   }]);
 });
+
+test("does not expose a privacy placeholder as a network name", () => {
+  const report = structuredClone(connectedReport);
+  report.SPAirPortDataType[0].spairport_airport_interfaces[0].spairport_current_network_information._name = "<redacted>";
+  assert.equal(wifi.parseWifiSsid(report), null);
+});

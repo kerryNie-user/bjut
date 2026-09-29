@@ -29,7 +29,7 @@ describe("SettingsPage", () => {
     expect(screen.queryByDisplayValue("secret")).not.toBeInTheDocument();
   });
 
-  it("automatically saves credentials after values settle", async () => {
+  it("preserves password drafts across refreshes and saves only on explicit submission", async () => {
     vi.useFakeTimers();
     let savedBody: unknown = null;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -57,8 +57,19 @@ describe("SettingsPage", () => {
     fireEvent.change(screen.getByLabelText("教务密码"), { target: { value: "secret" } });
     await act(async () => { await vi.advanceTimersByTimeAsync(600); });
 
+    expect(savedBody).toBeNull();
+    const passwordInput = screen.getByLabelText("教务密码");
+    passwordInput.focus();
+    await act(async () => { window.dispatchEvent(new Event("bjut:refresh")); });
+    expect(screen.getByLabelText("教务密码")).toBe(passwordInput);
+    expect(passwordInput).toHaveFocus();
+    expect(passwordInput).toHaveValue("secret");
+    fireEvent.click(screen.getByRole("button", { name: "显示密码" }));
+    expect(passwordInput).toHaveAttribute("type", "text");
+    fireEvent.click(screen.getByRole("button", { name: "保存凭据" }));
+    await act(async () => {});
     expect(savedBody).toEqual({ username: "student", password: "secret" });
-    expect(screen.queryByRole("button", { name: "保存凭据" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存凭据" })).toBeDisabled();
     expect(screen.getByLabelText("教务密码")).toHaveValue("");
     expect(screen.getByRole("status")).toHaveTextContent("凭据已安全保存，后台正在尝试连接教务系统");
     expect(document.querySelector(".settings-stack > .success-banner")).not.toBeInTheDocument();

@@ -1,3 +1,4 @@
+import { LearningPage } from './pages/LearningPage';
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AppShell } from "./components/AppShell";
@@ -19,6 +20,7 @@ export function App() {
             <Route index element={<DashboardPage />} />
             <Route path="courses" element={<CoursesPage />} />
             <Route path="timetable" element={<TimetablePage />} />
+            <Route path="learning" element={<LearningPage />} />
             <Route path="network" element={<NetworkPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/courses" replace />} />
