@@ -1,3 +1,4 @@
+import { requestWithRecovery } from './transport.js';
 import { createCipheriv } from 'node:crypto';
 import { load } from 'cheerio';
 import { trustedUrl } from './parser.js';
@@ -17,7 +18,7 @@ export class LearningSession {
    const headers=new Headers(options.headers);
    const cookies=this.cookies.filter(c=>c.expires>Date.now() && (c.hostOnly?url.hostname===c.domain:url.hostname===c.domain||url.hostname.endsWith(`.${c.domain}`)) && (url.pathname===c.path||url.pathname.startsWith(c.path.endsWith('/')?c.path:`${c.path}/`)));
    headers.set('cookie',cookies.map(c=>`${c.name}=${c.value}`).join('; '));
-   const response=await this.fetchImpl(url,{...options,headers,redirect:'manual',signal:options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(30000)});
+   const response=await requestWithRecovery(this.fetchImpl,url,{...options,headers,redirect:'manual',signal:options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(30000)});
    for(const raw of response.headers.getSetCookie()) {
     const parts=raw.split(';');const pair=parts.shift()!;const index=pair.indexOf('=');if(index<1)continue;
     const attributes=new Map(parts.map(p=>{const i=p.indexOf('=');return [p.slice(0,i<0?undefined:i).trim().toLowerCase(),i<0?'':p.slice(i+1).trim()];}));

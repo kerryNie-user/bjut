@@ -1,3 +1,4 @@
+import { LearningNetworkError } from './transport.js';
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import type { DownloadItem } from './downloads.js';
@@ -14,13 +15,21 @@ import { DownloadStore } from './downloads.js';
 import type { LearningCourse } from './parser.js';
 export function registerLearningRoutes(app:FastifyInstance, references:()=>{timetable:TermReference[];grades:TermReference[]}=()=>({timetable:[],grades:[]})){
  let session:LearningSession|null=null;let account='';let courses:LearningCourse[]=[];let busy=false;let controller:AbortController|null=null;
+ let recoveryTimer:ReturnType<typeof setTimeout>|undefined;let recoveryAttempt=0;let closed=false;
  const credentialFile=new LearningCredentialFile();let saved=false;let loginError='';
  const connect=async(value:LearningCredentials,persist=false)=>{
   const next=new LearningSession();await next.login(value.phone,value.password);
   if(persist){await credentialFile.save(value);saved=true;}
-  const list=await new LearningScanner(next).courses();session=next;account=value.phone;courses=list;loginError='';
+  const list=await new LearningScanner(next).courses();session=next;account=value.phone;courses=list;loginError='';recoveryAttempt=0;clearTimeout(recoveryTimer);
  };
- const restore=async()=>{if(busy)return;busy=true;try{const value=await credentialFile.read();saved=value!==null;if(value)await connect(value);}catch(error){loginError=error instanceof Error?error.message:'自动登录失败';}finally{busy=false;}};
+ const restore=async()=>{
+  if(busy||closed||job.state==='running')return;
+  clearTimeout(recoveryTimer);busy=true;
+  try{const value=await credentialFile.read();saved=value!==null;if(value)await connect(value);}
+  catch(error){loginError=error instanceof Error?error.message:'自动登录失败';
+   if(error instanceof LearningNetworkError&&error.retryable&&!closed){const ms=Math.min(30000*2**recoveryAttempt++,300000);recoveryTimer=setTimeout(()=>{void restore();},ms);recoveryTimer.unref();}
+  }finally{busy=false;}
+ };
  const configPath=join(userDataDirectory('GradeArchive'),'learning','downloads.json');
  let root=join(homedir(),'Desktop','BJUT');
  app.addHook('onReady',async()=>{try{const config=JSON.parse(await readFile(configPath,'utf8'));if(typeof config.root==='string'&&isAbsolute(config.root))root=config.root;}catch{}void restore();});
@@ -68,5 +77,5 @@ export function registerLearningRoutes(app:FastifyInstance, references:()=>{time
   void run();return reply.code(202).send({ok:true});
  });
  app.post('/api/learning/cancel',async()=>{controller?.abort();return {ok:true};});
- app.addHook('onClose',async()=>{controller?.abort();});
+ app.addHook('onClose',async()=>{closed=true;clearTimeout(recoveryTimer);controller?.abort();});
 }
