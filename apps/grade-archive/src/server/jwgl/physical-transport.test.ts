@@ -9,11 +9,11 @@ import {
 
 describe("physical JWGL route", () => {
   it("uses Windows physical adapter DNS, not the TUN adapter", async () => {
-    const run = async () =>
+    const run = vi.fn(async (_command: string, _args: readonly string[]) =>
       JSON.stringify({
         localAddress: "10.24.1.8",
         dnsServers: ["fe80::1", "10.21.200.28"],
-      });
+      }));
     const resolver = {
       setServers: vi.fn(),
       setLocalAddress: vi.fn(),
@@ -25,6 +25,7 @@ describe("physical JWGL route", () => {
     });
     expect(resolver.setLocalAddress).toHaveBeenCalledWith("10.24.1.8");
     expect(resolver.setServers).toHaveBeenCalledWith(["10.21.200.28"]);
+    expect(run.mock.calls[0]?.[1].at(-1)).toMatch(/Native 802\.11/);
   });
   it("reports missing Windows physical network rather than silently using a proxy", async () => {
     await expect(

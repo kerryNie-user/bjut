@@ -4,7 +4,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { CredentialStore, promptCredentials } from "../src/credentials.mjs";
+import { CredentialStore, nativePrompt, promptCredentials } from "../src/credentials.mjs";
+
+test("Windows native prompt preserves Unicode and password whitespace and supports cancellation", async () => {
+  const answer = " 密码 ' $value `test` ";
+  const calls = [];
+  const run = async (...args) => {
+    calls.push(args);
+    return { code: 0, stdout: JSON.stringify(answer) };
+  };
+  assert.equal(await nativePrompt("密码", { hidden: true, platform: "win32", run }), answer);
+  assert.equal(calls[0][0], "powershell.exe");
+  assert.deepEqual(JSON.parse(calls[0][2]), { message: "密码", hidden: true });
+  assert.ok(!calls[0][1].join(" ").includes(answer));
+  assert.equal(await nativePrompt("账号", { platform: "win32", run: async () => ({ code: 0, stdout: "null" }) }), null);
+  await assert.rejects(nativePrompt("账号", { platform: "win32", run: async () => ({ code: 1, stdout: "" }) }), /Windows/);
+});
 
 function fakeSecurity() {
   let credentials = null;

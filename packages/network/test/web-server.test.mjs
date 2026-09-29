@@ -1,7 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { startWebServer } from "../src/web-server.mjs";
+import { openNetworkBrowser, startWebServer } from "../src/web-server.mjs";
+
+test("opens the Windows browser with the loopback URL passed as data", async () => {
+  const calls = [];
+  await openNetworkBrowser("http://127.0.0.1:17321", {
+    platform: "win32",
+    run: async (...args) => { calls.push(args); return { code: 0 }; },
+  });
+  assert.equal(calls[0][0], "powershell.exe");
+  assert.equal(calls[0][2], "http://127.0.0.1:17321/");
+  await assert.rejects(openNetworkBrowser("https://example.com"), /本地/);
+});
+
+test("closes the listening server when opening the browser fails", async () => {
+  await assert.rejects(startWebServer({
+    port: 0,
+    html: "test",
+    openImpl: async () => { throw new Error("browser unavailable"); },
+  }), /browser unavailable/);
+});
 
 async function harness() {
   const calls = [];

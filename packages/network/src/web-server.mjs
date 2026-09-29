@@ -1,9 +1,20 @@
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 
 import { LoginService } from "./login-service.mjs";
+import { runProcess } from "./credentials.mjs";
+
+export async function openNetworkBrowser(url, { platform = process.platform, run = runProcess } = {}) {
+  const target = new URL(url);
+  if (target.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(target.hostname)) {
+    throw new Error("只能打开本地网络页面");
+  }
+  const result = platform === "win32"
+    ? await run("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Start-Process -FilePath ([Console]::In.ReadToEnd())"], target.href)
+    : await run("/usr/bin/open", [target.href]);
+  if (result.code !== 0) throw new Error("无法打开网络页面");
+}
 
 const MAX_BODY_BYTES = 8 * 1024;
 const SECURITY_HEADERS = {
@@ -56,7 +67,7 @@ export async function startWebServer({
   host = "127.0.0.1",
   port = 17321,
   openBrowser = true,
-  openImpl = (url) => spawn("/usr/bin/open", [url], { stdio: "ignore", detached: true }).unref(),
+  openImpl = openNetworkBrowser,
 } = {}) {
   const template = html ?? await readFile(new URL("../web/index.html", import.meta.url), "utf8");
   let appUrl = "";
@@ -124,7 +135,13 @@ export async function startWebServer({
   });
   const address = server.address();
   appUrl = `http://${host}:${address.port}`;
-  if (openBrowser) openImpl(appUrl);
+  if (openBrowser) {
+    try { await openImpl(appUrl); }
+    catch (error) {
+      await new Promise((resolve) => server.close(resolve));
+      throw error;
+    }
+  }
 
   return {
     url: appUrl,
