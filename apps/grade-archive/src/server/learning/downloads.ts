@@ -19,6 +19,15 @@ async function hashFile(path: string) {
 export class DownloadStore {
   private pending = new Set<string>();
   constructor(private root: string, private account: string, private metadataRoot = join(root, ".receipts")) {}
+  async isDownloaded(item: DownloadItem) {
+    const accountKey=createHash('sha256').update(this.account).digest('hex').slice(0,20);
+    const key=createHash('sha256').update(JSON.stringify([item.courseId,item.id,item.version])).digest('hex');
+    try {
+      const receipt=JSON.parse(await readFile(join(this.metadataRoot,accountKey,`${key}.json`),'utf8')) as Receipt;
+      if(dirname(receipt.path)!==join(this.root,safeName(item.courseName),...(item.folders??[]).map(safeName)))return false;
+      return (await stat(receipt.path)).size===receipt.bytes && await hashFile(receipt.path)===receipt.sha256;
+    } catch {return false;}
+  }
   async download(item: DownloadItem, request: (url: string) => Promise<Response>, signal?: AbortSignal) {
     const accountKey = createHash("sha256").update(this.account).digest("hex").slice(0, 20);
     const key = createHash("sha256").update(JSON.stringify([item.courseId, item.id, item.version])).digest("hex");

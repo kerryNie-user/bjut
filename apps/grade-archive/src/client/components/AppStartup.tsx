@@ -10,13 +10,7 @@ export function AppStartup() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    void runStartupCheck().then(
-      (result) => notify({ kind: "success", message: `联网与成绩检查完成，已读取 ${result.fetchedCount} 门课程` }),
-      (error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        notify({ kind: "error", message });
-      },
-    ).finally(() => window.dispatchEvent(new Event(APP_REFRESH_EVENT)));
+    void runStartupCheck().catch(() => {}).finally(() => window.dispatchEvent(new Event(APP_REFRESH_EVENT)));
   }, [notify]);
 
   return null;

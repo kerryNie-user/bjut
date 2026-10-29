@@ -40,7 +40,7 @@ describe("application shell", () => {
 
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "课程历史" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "成绩明细" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/courses");
   });
 });

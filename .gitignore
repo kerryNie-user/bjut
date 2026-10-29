@@ -3,3 +3,15 @@ dist/
 dist-server/
 playwright-report/
 test-results/
+
+# Local OS metadata and design exploration
+.DS_Store
+/.superpowers/
+
+# Local screenshots, exported personal data, and QA artifacts
+/outputs/
+/work/
+
+# Archived implementation notes and planning sessions
+/docs/superpowers/
+/docs/learning/implementation-status.md

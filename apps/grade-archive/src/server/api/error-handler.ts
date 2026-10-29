@@ -29,14 +29,14 @@ export function registerErrorHandler(app: FastifyInstance): void {
     if (error instanceof AppError) {
       void reply.status(statusByCode[error.code] ?? 500).send({
         code: error.code,
-        message: error.message,
+        message: ({REMOTE_REQUEST_FAILED:"教务暂时无法连接",NETWORK_SERVICE_ERROR:"网络暂时不可用",PARSER_CHANGED:"教务数据暂时无法读取",INTERNAL_ERROR:"操作暂时无法完成"} as Record<string,string>)[error.code] ?? error.message,
       });
       return;
     }
 
     void reply.status(500).send({
       code: "INTERNAL_ERROR",
-      message: error instanceof Error ? error.message : `抛出了非 Error 值：${String(error)}`,
+      message: "操作暂时无法完成，请稍后重试",
     });
   });
 }

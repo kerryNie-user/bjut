@@ -21,7 +21,6 @@ import {
   type Period,
 } from "../../domain/timetable.js";
 import { getTimetable, syncTimetable } from "../api";
-import { useToast } from "../components/ToastProvider";
 import "../timetable.css";
 
 const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
@@ -36,8 +35,8 @@ function timestamp(value: string) {
 }
 function tone(value: string) {
   let n = 0;
-  for (const c of value) n = (n + c.charCodeAt(0)) % 4;
-  return n;
+  for (const c of value) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return n % 360;
 }
 function LessonContent({
   lesson,
@@ -67,7 +66,6 @@ function LessonContent({
   );
 }
 export function TimetablePage() {
-  const { notify } = useToast();
   const [data, setData] = useState<TimetableView | null>(null);
   const [term, setTerm] = useState("");
   const [weekOverride, setWeek] = useState<number | null>(null);
@@ -80,14 +78,9 @@ export function TimetablePage() {
   );
   const requestNumber = useRef(0);
   const busy = useRef(new Set<string>());
-  const report = useCallback(
-    (error: unknown) =>
-      notify({
-        kind: "error",
-        message: error instanceof Error ? error.message : String(error),
-      }),
-    [notify],
-  );
+  const report = useCallback((_error: unknown) => {
+    window.dispatchEvent(new CustomEvent('bjut:academic-status', {detail:'failed'}));
+  }, []);
   useEffect(() => {
     const clock = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(clock);
@@ -182,7 +175,7 @@ export function TimetablePage() {
         setData(result);
         setFailed(false);
       }
-      notify({ kind: "success", message: "课表已更新" });
+      window.dispatchEvent(new CustomEvent('bjut:academic-status', {detail:'succeeded'}));
     } catch (error) {
       report(error);
     } finally {
@@ -346,8 +339,9 @@ export function TimetablePage() {
                       {dayLessons.map((l) => (
                         <article
                           key={l.key}
-                          className={`tt-lesson tone-${tone(l.courseCode || l.name)}`}
+                          className="tt-lesson"
                           style={{
+                            background: `hsl(${tone(l.courseCode || l.name)} 24% 91%)`, borderColor: `hsl(${tone(l.courseCode || l.name)} 20% 70%)`,
                             gridRow: `${l.startPeriod} / ${l.endPeriod! + 1}`,
                             gridColumn: layout.lanes[l.key],
                           }}
@@ -387,7 +381,8 @@ export function TimetablePage() {
                 .map((l) => (
                   <article
                     key={l.key}
-                    className={`tt-lesson tone-${tone(l.courseCode || l.name)}`}
+                    className="tt-lesson"
+                    style={{background: `hsl(${tone(l.courseCode || l.name)} 24% 91%)`, borderColor: `hsl(${tone(l.courseCode || l.name)} 20% 70%)`}}
                   >
                     <LessonContent lesson={l} periods={snapshot.periods} />
                   </article>

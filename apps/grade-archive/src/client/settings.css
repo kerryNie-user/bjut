@@ -73,3 +73,13 @@
 .credentials-form .form-actions{grid-column:auto}
 .credentials-form .primary-button{height:36px;white-space:nowrap}
 @media(max-width:900px){.settings-form.credentials-form{grid-template-columns:minmax(0,1fr) auto}.credentials-form>label:first-child{grid-column:1/-1}}
+
+#learning-account{grid-template-columns:180px minmax(0,1fr);column-gap:18px}
+#learning-account .credentials-form{grid-column:2;grid-row:1}
+#learning-account .learning-directory-form{grid-column:2;grid-template-columns:minmax(0,1fr) 116px;align-items:end}
+#learning-account .credentials-form{grid-template-columns:minmax(140px,1fr) minmax(180px,1.5fr) 116px}
+#learning-account .learning-directory-form .form-actions{grid-column:auto}
+#learning-account .form-actions button{width:100%;white-space:nowrap}
+.sync-status-row{justify-content:flex-end}.sync-status-row span{display:inline-flex}.sync-status-row button:disabled{pointer-events:none}
+@media(max-width:900px){#learning-account{grid-template-columns:1fr}#learning-account .credentials-form{grid-column:1;grid-row:auto;grid-template-columns:minmax(0,1fr) 116px}#learning-account .learning-directory-form{grid-column:1}}
+@media(max-width:480px){#learning-account .learning-directory-form{grid-template-columns:minmax(0,1fr)}#learning-account .learning-directory-form .form-actions{justify-self:end;width:116px}}

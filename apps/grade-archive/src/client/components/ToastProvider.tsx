@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import "../toast.css";
@@ -27,7 +28,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const notify = useCallback((toast: ToastRequest) => {
     const id = nextId.current;
     nextId.current += 1;
-    setToasts((current) => [...current, { ...toast, id }]);
+    setToasts([{ ...toast, id }]);
     timers.current.set(id, setTimeout(() => remove(id), toastDurationMs));
   }, [remove]);
 
@@ -41,14 +42,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={context}>
       {children}
-      <div className="toast-region" aria-label="操作反馈">
+      {document.getElementById("operation-status") && createPortal(<div className="toast-region" aria-label="操作反馈">
         {toasts.map((toast) => (
           <div key={toast.id} className={`toast ${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"}>
             <span className="toast-message">{toast.message}</span>
             {toast.action ? <a className="toast-action" href={toast.action.href}>{toast.action.label}</a> : null}
           </div>
         ))}
-      </div>
+      </div>, document.getElementById("operation-status")!)}
     </ToastContext.Provider>
   );
 }

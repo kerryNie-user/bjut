@@ -104,7 +104,7 @@ it("switches weeks and semesters without losing cached lessons after a sync fail
     </ToastProvider>,
   );
   expect((await screen.findAllByText("操作系统")).length).toBeGreaterThan(0);
-  expect(await screen.findByText("教务暂时不可达")).toBeInTheDocument();
+  expect(screen.queryByText("教务暂时不可达")).not.toBeInTheDocument();
   expect(within(screen.getByLabelText("教学周")).getAllByRole("option").map((o) => o.textContent)).toEqual(["第 1 周", "第 3 周"]);
   expect(screen.queryByRole("button", { name: "历史版本" })).not.toBeInTheDocument();
   holdSync = true;

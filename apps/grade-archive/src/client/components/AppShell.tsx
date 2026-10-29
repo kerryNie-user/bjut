@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
+import { getSyncRuns } from "../api";
 import { LearningProgress } from './LearningProgress';
-import { BookOpen, CalendarDays, Database, LayoutDashboard, Settings, Wifi } from "lucide-react";
+import { BookOpen, TableProperties, CalendarDays, Database, LayoutDashboard, Settings, Wifi } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
@@ -7,7 +9,7 @@ import "../network-status.css";
 
 const navigation = [
   { to: "/", label: "总览", icon: LayoutDashboard },
-  { to: "/courses", label: "课程历史", icon: BookOpen },
+  { to: "/courses", label: "成绩明细", icon: TableProperties },
   { to: "/timetable", label: "课表", icon: CalendarDays },
   { to: "/learning", label: "学习通资料", icon: BookOpen },
   { to: "/network", label: "网络", icon: Wifi },
@@ -16,7 +18,7 @@ const navigation = [
 
 const titles: Readonly<Record<string, string>> = {
   "/": "成绩总览",
-  "/courses": "课程历史",
+  "/courses": "成绩明细",
   "/timetable": "课表",
   "/network": "网络连接",
   "/learning": "学习通资料",
@@ -36,6 +38,14 @@ function NetworkStatus() {
   return <div className={`network-status ${tone}`} role="status" aria-label="网络状态"><i />{label}</div>;
 }
 
+function AcademicStatus() {
+  const [state,setState]=useState('waiting');
+  useEffect(()=>{const update=(event:Event)=>setState((event as CustomEvent<string>).detail);window.addEventListener('bjut:academic-status',update);return()=>window.removeEventListener('bjut:academic-status',update);},[]);
+  useEffect(()=>{let alive=true;let timer:ReturnType<typeof setTimeout>;const poll=async()=>{try{const runs=await getSyncRuns();if(alive)setState(runs[0]?.status??'waiting');}catch{if(alive)setState('failed');}finally{if(alive)timer=setTimeout(poll,5000);}};void poll();return()=>{alive=false;clearTimeout(timer);};},[]);
+  const color=state==='succeeded'?'green':state==='failed'?'red':'yellow';
+  return <div className={`academic-status ${color}`} role="status" aria-label="教务连接状态"><i/>{state==='succeeded'?'教务已连接':state==='failed'?'教务未连接':state==='running'?'教务连接中':'教务待连接'}</div>;
+}
+
 export function AppShell() {
   const location = useLocation();
   return (
@@ -53,10 +63,10 @@ export function AppShell() {
       <div className="workspace">
         <header className="topbar">
           <h2>{titles[location.pathname] ?? "BJUT"}</h2>
-          <NetworkStatus />
+          <div className="top-status"><div id="operation-status" /><LearningProgress /><AcademicStatus /><NetworkStatus /></div>
         </header>
         <div className="page"><Outlet /></div>
-        <LearningProgress />
+
       </div>
     </div>
   );
