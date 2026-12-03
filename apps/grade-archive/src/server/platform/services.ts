@@ -3,7 +3,7 @@ import { KeychainCredentialStore, type CredentialStore } from "../credentials/ke
 import { WindowsCredentialStore } from "../credentials/windows.js";
 import { LocalDomainService, type LocalDomainController } from "../local-domain/service.js";
 import { WindowsLocalDomainService } from "../local-domain/windows-service.js";
-import { CliNetworkService, type NetworkLoginResult, type NetworkService, type NetworkStatus } from "../network/network-service.js";
+import { CliNetworkService, type NetworkLoginResult, type NetworkMonitoringOptions, type NetworkService, type NetworkStatus } from "../network/network-service.js";
 
 export interface PlatformServices {
   readonly credentials: CredentialStore;
@@ -55,19 +55,19 @@ class UnsupportedLocalDomainController implements LocalDomainController {
   }
 }
 
-export function createPlatformServices(platform: NodeJS.Platform = process.platform): PlatformServices {
+export function createPlatformServices(platform: NodeJS.Platform = process.platform, networkOptions: Pick<NetworkMonitoringOptions, "getUsername"> = {}): PlatformServices {
   if (platform === "darwin") {
     return {
       credentials: new KeychainCredentialStore(),
       localDomain: new LocalDomainService(),
-      network: new CliNetworkService(),
+      network: new CliNetworkService(undefined, networkOptions),
     };
   }
   if (platform === "win32") {
     return {
       credentials: new WindowsCredentialStore(),
       localDomain: new WindowsLocalDomainService(),
-      network: new CliNetworkService(),
+      network: new CliNetworkService(undefined, networkOptions),
     };
   }
   return {

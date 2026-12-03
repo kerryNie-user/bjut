@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { CredentialStore } from "../credentials/keychain.js";
 import { buildServer } from "../index.js";
@@ -26,6 +26,25 @@ class MemoryCredentialStore implements CredentialStore {
 }
 
 describe("settings APIs", () => {
+  it("notifies the network service after credentials are saved or removed", async () => {
+    const credentialsChanged = vi.fn();
+    const app = buildServer({
+      databasePath: ":memory:", logger: false, credentialStore: new MemoryCredentialStore(),
+      networkService: {
+        status: async () => ({ configured: false, state: "unknown", environment: "unknown", ssid: null }),
+        login: async () => ({ success: false, state: "unknown", environment: "unknown", message: "fixture" }),
+        credentialsChanged,
+      },
+    });
+    const { csrfToken } = (await app.inject({ method: "GET", url: "/api/session" })).json<{ csrfToken: string }>();
+    const headers = { origin: "http://127.0.0.1:4318", "x-csrf-token": csrfToken };
+    expect((await app.inject({ method: "PUT", url: "/api/settings/credentials", headers, payload: { username: "fixture", password: "fixture-password" } })).statusCode).toBe(204);
+    expect(credentialsChanged).toHaveBeenCalledOnce();
+    expect((await app.inject({ method: "DELETE", url: "/api/settings/credentials", headers })).statusCode).toBe(204);
+    expect(credentialsChanged).toHaveBeenCalledTimes(2);
+    await app.close();
+  });
+
   it("stores a password without returning it", async () => {
     const credentials = new MemoryCredentialStore();
     const app = buildServer({ databasePath: ":memory:", logger: false, credentialStore: credentials });

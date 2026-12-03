@@ -27,3 +27,30 @@ it('直接获取课程列表并递归课程文件夹，不依赖首页动态 ifr
  const text=vi.fn(async(url:string,init?:RequestInit)=>{if(!init)return {url,html:'<input id="filterFid" value="">'};const folder=(init.body as URLSearchParams).get('courseFolderId');return {url,html:folder==='0'?'<div id="folder_7"></div>':'<a title="课程A" href="https://mooc1.chaoxing.com/visit/stucoursemiddle?courseid=1&clazzid=2&cpi=3">课程A</a>'};});
  const courses=await new LearningScanner({text} as unknown as LearningSession).courses();expect(courses.map(c=>c.name)).toEqual(['课程A']);expect(text).toHaveBeenCalledTimes(3);expect(text.mock.calls.slice(1).every(([url])=>url.endsWith('/visit/courselistdata'))).toBe(true);
 });
+
+import { LearningJobControl } from './job-control.js';
+it('pauses the real scanner at the next page request and resumes without rereading earlier pages', async () => {
+ let release!:()=>void;
+ let state='running';
+ const control=new LearningJobControl(next=>{state=next;});
+ const requests:string[]=[];
+ const text=vi.fn(async(url:string)=>{
+  requests.push(url);
+  if(url===course.url)return {url,html:'<iframe src="/coursedata/stu-datalist"></iframe>'};
+  if(new URL(url).searchParams.get('pages')==='2')return {url,html:`<div class="dataBody">${row('2')}</div>`};
+  await new Promise<void>(resolve=>{release=resolve;});
+  return {url,html:`<div class="dataBody">${row('1')}</div><input id="totalPages" value="2">`};
+ });
+ const scanner=new LearningScanner({text} as unknown as LearningSession,control);
+ const run=async()=>{const ids:string[]=[];for await(const page of scanner.materials(course,control.signal))ids.push(...page.items.map(item=>item.id));return ids;};
+ const task=run();
+ await vi.waitFor(()=>expect(requests).toHaveLength(2));
+ control.pause(); expect(state).toBe('pausing');
+ release();
+ await vi.waitFor(()=>expect(state).toBe('paused'));
+ expect(requests).toHaveLength(2);
+ control.resume();
+ expect(await task).toEqual(['1','2']);
+ expect(requests).toHaveLength(3);
+ expect(new URL(requests[2]!).searchParams.get('pages')).toBe('2');
+});

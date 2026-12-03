@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ParserChangedError,
   RequestRejectedError,
+  TimetableNotOpenError,
 } from "../../domain/errors.js";
 import type { TimetableData } from "../../domain/timetable.js";
 import { ZhengfangClient } from "../jwgl/client.js";
@@ -88,14 +89,24 @@ export class ZhengfangTimetableClient implements TimetableAdapter {
       );
       const calendarHtml = await calendarResponse.text();
       const schedules: TimetableData[] = [];
-      for (const term of available.filter(
-        (t) => !termCode || t.code === termCode,
-      )) {
+      let currentTerm: string | undefined;
+      for (const term of available) {
+        // A historical refresh must still preserve the newest available default.
+        if (termCode && currentTerm && term.code !== termCode) continue;
         const raw =
           term.code === current.code
             ? initial
             : await query(term.year, term.semester);
-        const lessons = parseLessons(raw.payload);
+        let lessons;
+        try {
+          lessons = parseLessons(raw.payload);
+        } catch (error) {
+          if (!(error instanceof TimetableNotOpenError) || term.code === termCode) throw error;
+          // Do not turn an unavailable term into an empty, destructive revision.
+          continue;
+        }
+        currentTerm ??= term.code;
+        if (termCode && term.code !== termCode) continue;
         const periods = [];
         for (const campusId of new Set(
           lessons.filter((l) => l.day !== null).map((l) => l.campusId),
@@ -128,7 +139,8 @@ export class ZhengfangTimetableClient implements TimetableAdapter {
           periods,
         });
       }
-      return { currentTerm: current.code, schedules };
+      if (!currentTerm || schedules.length === 0) throw new TimetableNotOpenError("暂无已开放的课表学期，请稍后再试。");
+      return { currentTerm, schedules };
     });
   }
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { beginAutomaticAcademicSync, finishAutomaticAcademicSync, pauseAutomaticAcademicSync, resetAutomaticAcademicSync, resumeAutomaticAcademicSync } from "./academic-sync-policy";
 import { timetableViewSchema } from '../domain/timetable.js';
 
 const inclusionSchema = z.enum(["included", "excluded", "pending"]);
@@ -71,6 +72,15 @@ const networkStatusSchema = z.object({
   state: networkStateSchema,
   environment: networkEnvironmentSchema,
   ssid: z.string().min(1).nullable(),
+  ssidStatus: z.enum(["available", "restricted", "disconnected", "unavailable"]).optional(),
+  wifiConnected: z.boolean().nullable().optional(),
+  portalUrl: z.string().nullable().optional(),
+  verification: z.enum(["portal", "internet", "unknown"]).optional(),
+  checking: z.boolean().optional(),
+  error: z.string().optional(),
+  authenticating: z.boolean().optional(),
+  lastLoginError: z.string().optional(),
+  monitorError: z.string().optional(),
 });
 const networkLoginSchema = z.object({
   success: z.boolean(),
@@ -152,15 +162,22 @@ export function getTimetable(term?:string) {
   return request(`/api/timetable?${query}`,timetableViewSchema);
 }
 const pendingTimetables=new Map<string,Promise<void>>();
-export function syncTimetable(term?:string):Promise<void> {
+export function syncTimetable(term?:string, options: { automatic?: boolean } = {}):Promise<void> {
   const key=term??'all';const existing=pendingTimetables.get(key);if(existing)return existing;
-  const operation=mutate(`/api/timetable/sync${term?`?term=${encodeURIComponent(term)}`:''}`,{method:'POST'}).finally(()=>pendingTimetables.delete(key));
+  if (options.automatic && !beginAutomaticAcademicSync(`timetable:${key}`)) return Promise.resolve();
+  const operation=mutate(`/api/timetable/sync${term?`?term=${encodeURIComponent(term)}`:''}`,{method:'POST'})
+    .then(() => resumeAutomaticAcademicSync(), error => { pauseAutomaticAcademicSync(error); throw error; })
+    .finally(()=>{ pendingTimetables.delete(key); if (options.automatic) finishAutomaticAcademicSync(); });
   pendingTimetables.set(key,operation);return operation;
 }
+export function parseNetworkStatus(payload: unknown): NetworkStatus {
+  return networkStatusSchema.parse(payload);
+}
+
 let pendingNetworkStatus: Promise<NetworkStatus> | null = null;
-export function getNetworkStatus(): Promise<NetworkStatus> {
+export function getNetworkStatus(force = false): Promise<NetworkStatus> {
   if (pendingNetworkStatus === null) {
-    const pending = request("/api/network", networkStatusSchema);
+    const pending = request(force ? "/api/network?refresh=1" : "/api/network", networkStatusSchema);
     pendingNetworkStatus = pending.then(
       (status) => {
         pendingNetworkStatus = null;
@@ -189,6 +206,7 @@ export async function saveCredentials(username: string, password: string): Promi
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username, password }),
   });
+  resetAutomaticAcademicSync();
 }
 
 export async function saveSyncSettings(syncTime: string, baseUrl: string): Promise<void> {
@@ -237,7 +255,17 @@ export async function uploadGrades(file: File): Promise<number> {
   return parsed.data.importedCount;
 }
 
-export async function startSync(): Promise<z.infer<typeof syncRunSchema>> {
+let pendingSync: Promise<z.infer<typeof syncRunSchema>> | null = null;
+export function startSync(): Promise<z.infer<typeof syncRunSchema>> {
+  if (pendingSync) return pendingSync;
+  pendingSync = performSync().then(
+    result => { resumeAutomaticAcademicSync(); return result; },
+    error => { pauseAutomaticAcademicSync(error); throw error; },
+  ).finally(() => { pendingSync = null; });
+  return pendingSync;
+}
+
+async function performSync(): Promise<z.infer<typeof syncRunSchema>> {
   const response = await mutationResponse("/api/sync", { method: "POST" });
   const payload = await responsePayload(response);
   const parsed = syncRunSchema.safeParse(payload);
@@ -251,4 +279,11 @@ export async function loginNetwork(): Promise<z.infer<typeof networkLoginSchema>
   const parsed = networkLoginSchema.safeParse(payload);
   if (!parsed.success) throw new ApiError("INVALID_RESPONSE", parsed.error.message, { cause: parsed.error });
   return parsed.data;
+}
+
+
+export async function requestWifiNameAccess(): Promise<void> {
+  const response = await mutationResponse("/api/network/wifi-authorization", { method: "POST" });
+  const result = z.object({opened:z.literal(true)}).safeParse(await responsePayload(response));
+  if (!result.success) throw new ApiError("INVALID_RESPONSE", "无法打开 Wi-Fi 名称授权窗口");
 }

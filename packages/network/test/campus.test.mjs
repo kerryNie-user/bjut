@@ -23,6 +23,22 @@ test("logs in to the legacy campus portal without a dorm suffix", async () => {
   }
 });
 
+test('direct-only requests preserve physical errors and never fall through to the system route', async () => {
+  for (const outcome of ['permission', 'transport', 'malformed']) {
+    let systemCalls = 0;
+    await assert.rejects(campus.login({
+      credentials: { username: 'student', password: 'secret' },
+      directOnly: true,
+      fetchImpl: async () => { systemCalls++; return new Response('bjut1({"result":1})'); },
+      directFetchImpl: async () => {
+        if (outcome === 'malformed') return new Response('not jsonp');
+        throw Object.assign(new Error('physical failed'), { code: outcome === 'permission' ? 'EPERM' : 'ETIMEDOUT' });
+      },
+    }), error => outcome === 'malformed' ? /JSONP/.test(error.message) : error.code === (outcome === 'permission' ? 'EPERM' : 'ETIMEDOUT'));
+    assert.equal(systemCalls, 0);
+  }
+});
+
 test("checks and logs out of the legacy portal", async () => {
   const fixture = await startPortalFixtures();
   try {

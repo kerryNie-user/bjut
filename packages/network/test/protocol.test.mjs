@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildUrl, parseJsonp } from "../src/protocol.mjs";
+import { buildUrl, fetchText, isTransportError, parseJsonp } from "../src/protocol.mjs";
 
 test("parses JSONP and rejects malformed responses", () => {
   assert.deepEqual(parseJsonp('dr1003({"result":1,"msg":"ok"});'), {
@@ -9,6 +9,20 @@ test("parses JSONP and rejects malformed responses", () => {
     msg: "ok",
   });
   assert.throws(() => parseJsonp("not jsonp"), /JSONP/);
+});
+
+test('keeps safe transport metadata while removing credential-bearing error text', async () => {
+  for (const code of ['ECONNRESET', 'ETIMEDOUT', 'EACCES', 'EPERM']) {
+    await assert.rejects(fetchText('http://example.invalid/?upass=secret', {
+      fetchImpl: async () => { throw Object.assign(new Error('student secret URL'), { code }); },
+    }), error => {
+      assert.equal(error.code, code);
+      assert.equal(isTransportError(error), ['ECONNRESET', 'ETIMEDOUT'].includes(code));
+      assert.doesNotMatch(error.message, /student|secret/);
+      return true;
+    });
+  }
+  assert.equal(isTransportError(new Error('Invalid JSONP response')), false);
 });
 
 test("builds encoded query strings without changing the base", () => {

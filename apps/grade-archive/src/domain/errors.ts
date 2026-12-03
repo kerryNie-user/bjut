@@ -54,6 +54,12 @@ export class ParserChangedError extends AppError {
   }
 }
 
+export class TimetableNotOpenError extends AppError {
+  constructor(message = "该学期课表尚未开放查询，请稍后再试。") {
+    super("TIMETABLE_NOT_OPEN", message);
+  }
+}
+
 export class AuthenticationError extends AppError {
   constructor(message: string, options?: ErrorOptions) {
     super("AUTHENTICATION_FAILED", message, options);

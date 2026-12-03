@@ -1,31 +1,25 @@
 import { AlertTriangle, CheckCircle2, LogIn, RefreshCw, Wifi, WifiOff } from "lucide-react";
 import { useState } from "react";
 
-import { loginNetwork, type NetworkStatus } from "../api";
+import { loginNetwork, requestWifiNameAccess, type NetworkStatus } from "../api";
 import { useToast } from "../components/ToastProvider";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
+import { networkLabel, safePortal, wifiLabel } from '../network-presentation';
 import "../network.css";
-
-const environmentLabel: Readonly<Record<NetworkStatus["environment"], string>> = {
-  campus: "校园网",
-  dorm: "宿舍网",
-  unknown: "未识别",
-};
-const stateLabel: Readonly<Record<NetworkStatus["state"], string>> = {
-  online: "已联网",
-  captive: "等待认证",
-  unknown: "未识别认证门户",
-};
-
-function NetworkIcon({ state }: { state: NetworkStatus["state"] }) {
-  if (state === "online") return <CheckCircle2 size={30} aria-hidden="true" />;
-  return state === "captive" ? <Wifi size={30} aria-hidden="true" /> : <WifiOff size={30} aria-hidden="true" />;
-}
 
 export function NetworkPage() {
   const { state, reload } = useNetworkStatus();
   const { notify } = useToast();
   const [loggingIn, setLoggingIn] = useState(false);
+
+  async function authorizeName() {
+    try {
+      await requestWifiNameAccess();
+      notify({kind:'success',message:'已打开名称读取设置，完成授权后返回此页即可。'});
+    } catch (error) {
+      notify({kind:'error',message:error instanceof Error ? error.message : String(error)});
+    }
+  }
 
   async function login() {
     setLoggingIn(true);
@@ -40,16 +34,29 @@ export function NetworkPage() {
     }
   }
 
-  if (state.status === "loading") return <div className="loading">正在检查网络状态...</div>;
   if (state.status === "error") return <div className="error-state" role="alert"><AlertTriangle /><div><strong>无法检查网络</strong><p>{state.error.message}</p><button type="button" onClick={reload}><RefreshCw size={15} />重试</button></div></div>;
 
-  const network = state.data;
-  const environment = environmentLabel[network.environment];
-  const networkName = network.ssid && network.ssid !== "<redacted>" ? network.ssid : environment;
+  const network: NetworkStatus = state.status === "success" ? state.data : { configured: false, state: "unknown", environment: "unknown", ssid: null, checking: true };
+  const portal = safePortal(network);
+  const portalVerification = network.environment === 'dorm'
+    ? network.state === 'online' ? '已核验宿舍认证会话' : '已识别宿舍认证入口'
+    : '已核验校园认证会话';
+  const source = network.authenticating ? '正在使用已保存的账号认证' : network.error ? '本次检查失败，请重试' : network.verification === 'portal' ? portalVerification : network.verification === 'internet' ? '已通过互联网连通性检查' : '等待完成网络检查';
+  const Icon = network.state === 'online' ? CheckCircle2 : network.state === 'captive' ? Wifi : WifiOff;
+  const wifiConnection = network.wifiConnected === true || network.ssid ? '已连接' : network.wifiConnected === false ? '未连接' : '尚未确认';
   return <section className="panel network-panel">
-    <header className="panel-heading"><div><h3>网络连接</h3><span>北工大校园与宿舍网络</span></div><button className="icon-button" type="button" onClick={reload} aria-label="刷新网络状态" title="刷新网络状态"><RefreshCw size={16} /></button></header>
-    <div className={`network-overview ${network.state}`}><NetworkIcon state={network.state} /><div><strong>{stateLabel[network.state]}</strong><span>{networkName}</span></div></div>
-    <dl className="network-details"><div><dt>当前 Wi-Fi</dt><dd>{network.ssid && network.ssid !== "<redacted>" ? network.ssid : "无法读取网络名称"}</dd></div><div><dt>网络环境</dt><dd>{environment}</dd></div></dl>
-    <div className="network-actions"><button className="primary-button" type="button" disabled={loggingIn} onClick={() => void login()}><LogIn size={15} />{loggingIn ? "正在联网" : "立即联网"}</button></div>
+    <header className="panel-heading"><div><h3>网络连接</h3><span>Wi-Fi 与校园认证</span></div><button className="icon-button" type="button" onClick={reload} aria-label="刷新网络状态" title="刷新网络状态"><RefreshCw size={16} /></button></header>
+    <div className={`network-overview ${network.error ? 'unknown' : network.state}`}><Icon size={30} aria-hidden="true" /><div><strong>{networkLabel(network)}</strong><span>{source}{network.checking && network.state !== 'unknown' ? ' · 正在更新' : ''}</span></div></div>
+    <dl className="network-details">
+      <div><dt>Wi-Fi 名称</dt><dd>{wifiLabel(network)}</dd></div>
+      <div><dt>Wi-Fi 连接</dt><dd>{wifiConnection}</dd></div>
+      <div><dt>认证入口</dt><dd>{portal ? <a href={portal} target="_blank" rel="noreferrer">{new URL(portal).host}</a> : network.checking ? '正在识别…' : '未检测到校园认证入口'}</dd></div>
+      <div><dt>认证状态</dt><dd>{network.authenticating ? '正在认证…' : network.verification === 'portal' && network.state === 'online' ? '已认证' : network.state === 'captive' ? '需要登录' : '尚未核验'}</dd></div>
+    </dl>
+    {network.ssidStatus === 'restricted' ? <div className="network-note"><p>macOS 隐藏了网络名称。显示真实名称需要一次定位授权；本工具仅读取 Wi-Fi 名称，不读取地理位置。</p><button type="button" className="secondary-button" onClick={() => void authorizeName()}>设置名称读取权限</button></div> : null}
+    {network.error ? <p role="alert">{network.error}</p> : null}
+    {network.lastLoginError ? <p role="alert">{network.lastLoginError}</p> : null}
+    {network.monitorError ? <p role="alert">{network.monitorError}</p> : null}
+    <div className="network-actions"><button className="primary-button" type="button" disabled={loggingIn || network.authenticating} onClick={() => void login()}><LogIn size={15} />{loggingIn || network.authenticating ? "正在联网" : "立即联网"}</button></div>
   </section>;
 }

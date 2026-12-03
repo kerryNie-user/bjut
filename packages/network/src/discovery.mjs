@@ -1,3 +1,4 @@
+import { probeCampusPortal } from "./portal-probe.mjs";
 import { fetchText } from "./protocol.mjs";
 
 export const DEFAULT_PROBES = [
@@ -32,11 +33,37 @@ export function classifyPortal(urlValue, body = "") {
   return { environment: "unknown", portalUrl: url?.toString() ?? "" };
 }
 
-export async function probeNetwork({ fetchImpl = fetch, probes = DEFAULT_PROBES } = {}) {
+export async function probeNetwork({ fetchImpl = fetch, probes = DEFAULT_PROBES, probeCampusImpl = probeCampusPortal } = {}) {
+  const controller = new AbortController();
+  const physical = probeCampusImpl().catch(() => null);
+  let genericResult;
+  const generic = probeGeneric({ fetchImpl, probes, signal: controller.signal }).then(result => {
+    genericResult = result;
+    return result;
+  });
+  const identified = result => {
+    if (result?.environment && result.environment !== 'unknown') return result;
+    throw new Error('尚未识别校园门户');
+  };
+  try {
+    // A confirmed physical portal must not wait for unrelated external probes.
+    const result = await Promise.any([physical.then(identified), generic.then(identified)]);
+    // Finish parsing responses already available in this turn. A detected second
+    // gateway takes priority; an unresponsive public probe still cannot delay us.
+    await new Promise(resolve => setImmediate(resolve));
+    return genericResult?.environment && genericResult.environment !== 'unknown' ? genericResult : result;
+  } catch {
+    return await generic;
+  } finally {
+    controller.abort();
+  }
+}
+
+async function probeGeneric({ fetchImpl, probes, signal }) {
   const failures = [];
-  for (const probe of probes) {
+  try { return await Promise.any(probes.map(async probe => {
     try {
-      const { response, body } = await fetchText(probe, { fetchImpl, redirect: "manual" });
+      const { response, body } = await fetchText(probe, { fetchImpl, redirect: "manual", signal });
       if (response.status === 204) return { state: "online", probe };
       if (/captive\.apple\.com/i.test(probe) && /<title>success<\/title>|\bsuccess\b/i.test(body)) {
         return { state: "online", probe };
@@ -52,6 +79,7 @@ export async function probeNetwork({ fetchImpl = fetch, probes = DEFAULT_PROBES 
     } catch (error) {
       failures.push(error.message);
     }
-  }
+    throw new Error("无法识别网络");
+  })); } catch { /* All probes failed or returned unrecognized content. */ }
   return { state: "unknown", environment: "unknown", failures };
 }

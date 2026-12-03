@@ -98,13 +98,14 @@ export function TimetablePage() {
     const refresh = async () => {
       if (
         !active ||
+        busy.current.has(term) ||
         document.visibilityState === "hidden"
       )
         return;
       busy.current.add(term);
       setSyncing(true);
       try {
-        await syncTimetable(term || undefined);
+        await syncTimetable(term || undefined, { automatic: true });
         await read();
       } catch (error) {
         if (active) report(error);

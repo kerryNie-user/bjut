@@ -41,8 +41,9 @@ export function runProcess(executable, args, input = "") {
     let stderr = "";
     child.stdout.on("data", (chunk) => (stdout += chunk));
     child.stderr.on("data", (chunk) => (stderr += chunk));
-    child.once("error", reject);
-    child.once("exit", (code) => resolve({ code, stdout, stderr }));
+    const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("系统命令执行超时")); }, executable === "/usr/bin/osascript" ? 120_000 : 15_000);
+    child.once("error", error => { clearTimeout(timer); reject(error); });
+    child.once("close", (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
     child.stdin.end(input);
   });
 }
@@ -86,24 +87,34 @@ function accountFrom(result) {
 export class CredentialStore {
   constructor({
     platform = process.platform,
+    selectedUsername = process.env.BJUT_NETWORK_USERNAME,
     runSecurity = (args) => runProcess("/usr/bin/security", args),
     credentialPath = windowsCredentialPath,
     runDpapiImpl = runDpapi,
   } = {}) {
     this.platform = platform;
+    this.selectedUsername = selectedUsername;
     this.runSecurity = runSecurity;
     this.credentialPath = credentialPath;
     this.runDpapi = runDpapiImpl;
   }
 
   async username() {
+    // The app selects the account in its settings; never fall back to another
+    // Keychain/DPAPI entry when that selected account is missing.
+    const selected = this.selectedUsername?.trim();
+    if (selected === "") return null;
     if (this.platform === "win32") {
-      const usernames = Object.keys(await readCredentialFile(this.credentialPath));
+      const stored = await readCredentialFile(this.credentialPath);
+      if (selected !== undefined) return Object.hasOwn(stored, selected) ? selected : null;
+      const usernames = Object.keys(stored);
       return usernames.at(-1) ?? null;
     }
-    const result = await this.runSecurity(["find-generic-password", "-s", gradeArchiveService]);
+    const result = await this.runSecurity(["find-generic-password", "-s", gradeArchiveService,
+      ...(selected === undefined ? [] : ["-a", selected])]);
     if (result.code === 44) return null;
     if (result.code !== 0) throw new Error("无法查询成绩系统钥匙串");
+    if (selected !== undefined) return selected;
     const username = accountFrom(result);
     if (username === null || username.trim() === "") throw new Error("成绩系统钥匙串凭据无效");
     return username;

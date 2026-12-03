@@ -2,6 +2,7 @@ import { requestWithRecovery } from './transport.js';
 import { createCipheriv } from 'node:crypto';
 import { load } from 'cheerio';
 import { trustedUrl } from './parser.js';
+import type { LearningJobControl } from './job-control.js';
 interface Cookie { name:string; value:string; domain:string; path:string; hostOnly:boolean; expires:number; }
 export function encryptLogin(value:string) {
  const key=Buffer.from('u2oh6Vu^HWe4_AES');
@@ -38,17 +39,18 @@ export class LearningSession {
   throw new Error('学习通重定向次数过多');
  }
  async text(url:string,init?:RequestInit){const response=await this.request(url,init);if(!response.ok)throw new Error(`学习通请求失败（HTTP ${response.status}）`);return {html:await response.text(),url:response.url||url};}
- async login(phone:string,password:string) {
+ async login(phone:string,password:string,control?:LearningJobControl) {
+  const run=<T>(operation:()=>Promise<T>)=>control?control.run(operation):operation();
+  const signal=control?.signal??null;
   const base='https://passport2.chaoxing.com';
-  const {html}=await this.text(`${base}/login?newversion=true`);
+  const {html}=await run(()=>this.text(`${base}/login?newversion=true`,{signal}));
   const $=load(html);const body=new URLSearchParams();
   for(const key of ['fid','refer','t','forbidotherlogin','doubleFactorLogin','independentId','independentNameId'])body.set(key,$(`#${key}`).attr('value')??'');
   if(body.get('t')!=='true')throw new Error('学习通登录协议发生变化，请更新应用');
   body.set('uname',encryptLogin(phone));body.set('password',encryptLogin(password));body.set('validate','');
-  const response=await this.request(`${base}/fanyalogin`,{method:'POST',body});
-  const result=await response.json() as {status?:boolean;url?:string;containTwoFactorLogin?:boolean};
+  const result=await run(async()=>{const response=await this.request(`${base}/fanyalogin`,{method:'POST',body,signal});return await response.json() as {status?:boolean;url?:string;containTwoFactorLogin?:boolean};});
   if(result.containTwoFactorLogin)throw new Error('学习通要求二次验证，请先在官方页面完成验证');
   if(result.status!==true||!result.url)throw new Error('学习通登录未成功，请检查账号密码或在官方页面完成验证码验证');
-  await this.text(trustedUrl(decodeURIComponent(result.url),base));
+  await run(()=>this.text(trustedUrl(decodeURIComponent(result.url!),base),{signal}));
  }
 }

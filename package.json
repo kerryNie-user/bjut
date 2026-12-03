@@ -12,7 +12,7 @@
     "network:web": "node packages/network/bin/bjut-network.mjs web",
     "network:test": "pnpm --dir packages/network test",
     "network:install-agent": "node packages/network/bin/bjut-network.mjs install-agent",
-    "agents:install": "pnpm run grades:install-agent && pnpm run network:install-agent",
+    "agents:install": "node apps/grade-archive/scripts/install-all-agents.mjs",
     "check": "pnpm run grades:check && pnpm run network:test"
   }
 }

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/ToastProvider";
 import { NetworkPage } from "./NetworkPage";
@@ -9,7 +9,8 @@ function json(value: unknown, status = 200) {
 }
 
 describe("NetworkPage", () => {
-  afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  beforeEach(() => { const target = document.createElement("div"); target.id = "operation-status"; document.body.append(target); });
+  afterEach(() => { cleanup(); document.getElementById("operation-status")?.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it("shows the exact Wi-Fi name and recognized environment while online", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ configured: true, state: "online", environment: "dorm", ssid: "bjut-sushe-5G-pFp4" })));
@@ -17,8 +18,8 @@ describe("NetworkPage", () => {
     render(<ToastProvider><NetworkPage /></ToastProvider>);
 
     expect(await screen.findByText("已联网")).toBeInTheDocument();
-    expect(screen.getAllByText("bjut-sushe-5G-pFp4")).toHaveLength(2);
-    expect(screen.getByText("宿舍网")).toBeInTheDocument();
+    expect(screen.getByText("bjut-sushe-5G-pFp4")).toBeInTheDocument();
+    expect(screen.getByText("尚未核验")).toBeInTheDocument();
     expect(screen.queryByText("未识别")).not.toBeInTheDocument();
   });
 
@@ -28,9 +29,38 @@ describe("NetworkPage", () => {
     render(<ToastProvider><NetworkPage /></ToastProvider>);
 
     expect(await screen.findByText("等待认证")).toBeInTheDocument();
-    expect(screen.getAllByText("宿舍网")).toHaveLength(2);
+    expect(screen.getByText("需要登录")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "立即联网" })).toBeInTheDocument();
     expect(screen.queryByText("共享凭据")).not.toBeInTheDocument();
+  });
+
+  it("shows a verified dorm session and its separate authentication entry", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ configured: true, state: "online", environment: "dorm", ssid: "bjut-sushe-5G-pFp4", portalUrl: "http://10.21.221.98/", verification: "portal" })));
+
+    render(<ToastProvider><NetworkPage /></ToastProvider>);
+
+    expect(await screen.findByText("宿舍认证已通过")).toBeInTheDocument();
+    expect(screen.getByText("已核验宿舍认证会话")).toBeInTheDocument();
+    expect(screen.getByText("已认证", { exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "10.21.221.98" })).toHaveAttribute("href", "http://10.21.221.98/");
+    expect(screen.queryByText("校园认证已通过")).not.toBeInTheDocument();
+  });
+
+  it("does not treat a dorm captive portal or Internet access as a verified session", async () => {
+    let status = { configured: true, state: "captive", environment: "dorm", ssid: "bjut-sushe-5G-pFp4", portalUrl: "http://10.21.221.98/", verification: "portal" };
+    vi.stubGlobal("fetch", vi.fn(async () => json(status)));
+    render(<ToastProvider><NetworkPage /></ToastProvider>);
+
+    expect(await screen.findByText("等待认证")).toBeInTheDocument();
+    expect(screen.getByText("已识别宿舍认证入口")).toBeInTheDocument();
+    expect(screen.queryByText("已核验宿舍认证会话")).not.toBeInTheDocument();
+
+    status = { ...status, state: "online", verification: "internet" };
+    fireEvent.click(screen.getByRole("button", { name: "刷新网络状态" }));
+    expect(await screen.findByText("已联网")).toBeInTheDocument();
+    expect(screen.getByText("已通过互联网连通性检查")).toBeInTheDocument();
+    expect(screen.getByText("尚未核验")).toBeInTheDocument();
+    expect(screen.queryByText("宿舍认证已通过")).not.toBeInTheDocument();
   });
 
   it("runs network login and refreshes the status", async () => {
@@ -53,6 +83,14 @@ describe("NetworkPage", () => {
     ));
   });
 
+  it("shows automatic authentication and disables duplicate login without prompting", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ configured: true, state: "captive", environment: "campus", ssid: "bjut_wifi", authenticating: true })));
+    render(<ToastProvider><NetworkPage /></ToastProvider>);
+    expect(await screen.findByText("正在认证")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "正在联网" })).toBeDisabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("does not continuously launch expensive system checks while offline", async () => {
     vi.useFakeTimers();
     let requests = 0;
@@ -68,4 +106,16 @@ describe("NetworkPage", () => {
     await act(async () => vi.advanceTimersByTimeAsync(15_000));
     expect(requests).toBe(1);
   });
+});
+
+
+it("keeps the true SSID separate from portal identification", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => json({configured:true,state:'online',environment:'campus',ssid:null,ssidStatus:'restricted',wifiConnected:true,portalUrl:'http://wlgn.bjut.edu.cn/',verification:'portal'})));
+  render(<ToastProvider><NetworkPage /></ToastProvider>);
+  expect(await screen.findByText('校园认证已通过')).toBeInTheDocument();
+  expect(screen.getByText('系统隐藏了 Wi-Fi 名称')).toBeInTheDocument();
+  expect(screen.getByRole('link',{name:'wlgn.bjut.edu.cn'})).toHaveAttribute('href','http://wlgn.bjut.edu.cn/');
+  expect(screen.getByText('已连接')).toBeInTheDocument();
+  expect(screen.queryByText('bjut_wifi')).not.toBeInTheDocument();
+  cleanup();vi.unstubAllGlobals();
 });

@@ -34,11 +34,15 @@ pnpm network:login
 pnpm network:web
 ```
 
-安装两个后台任务：
+安装后台服务：
 
 ```bash
 pnpm agents:install
 ```
+
+macOS 由成绩服务统一管理网络状态与自动认证：安装时同步网络模块、构建原生网络事件监听器，并停用旧的每 60 秒运行一次的独立联网任务。连接状态变化会通过 SSE 立即推送到页面；不要再额外运行 `network:install-agent` 添加旧任务。Windows 暂时保留独立网络启动器，`agents:install` 会按平台处理。
+
+安装器保留已安装的 Node 可执行文件路径以及现有 Wi-Fi 名称授权工具，避免重装时改变授权身份。构建 macOS 监听器需要 Xcode Command Line Tools（`xcrun swiftc`）。
 
 首次安装会在需要修改 hosts 时请求管理员授权，用于配置本地域名。之后可在设置页修改域名并重启服务。
 

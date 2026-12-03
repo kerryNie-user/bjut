@@ -8,6 +8,10 @@ export interface LoginForm {
   readonly usernameField: string;
   readonly passwordField: string;
   readonly hiddenFields: Readonly<Record<string, string>>;
+  readonly passwordEncryption: "plain" | "rsa";
+  readonly passwordFieldCount: number;
+  readonly captchaRequired: boolean;
+  readonly lockPolicy?: { readonly threshold: number; readonly minutes: number };
 }
 
 export interface ExternalGrade {
@@ -41,7 +45,8 @@ export function parseLoginForm(html: string, baseUrl: string): LoginForm {
   const $ = load(html);
   const password = $("form input[type='password'][name]").first();
   const form = password.closest("form");
-  const username = form.find("input[name='yhm'], input[type='text'][name]").first();
+  const namedUsername = form.find("input[name='yhm']").first();
+  const username = namedUsername.length ? namedUsername : form.find("input[type='text'][name]").first();
   const action = form.attr("action");
   const usernameField = username.attr("name");
   const passwordField = password.attr("name");
@@ -56,11 +61,36 @@ export function parseLoginForm(html: string, baseUrl: string): LoginForm {
     if (name !== undefined) hiddenFields[name] = input.attr("value") ?? "";
   });
 
+  // Zhengfang's login.js reads these global inputs outside the login form.
+  const setting = (name: string) => $(`#${name}`).attr("value") ?? $(`input[name='${name}']`).attr("value");
+  let lockPolicy: LoginForm["lockPolicy"];
+  if (setting("mmsrddcshkzfs") === "1") {
+    const threshold = Number(setting("yzcskz"));
+    const minutes = Number(setting("dlsbsdsj"));
+    if (!Number.isInteger(threshold) || threshold <= 0 || !Number.isFinite(minutes) || minutes <= 0) {
+      throw new ParserChangedError("教务登录限制配置无法识别");
+    }
+    lockPolicy = { threshold, minutes };
+  }
+  const captchaRequired = form.find("input[required]:not([disabled])").toArray().some(element => {
+    const input = $(element);
+    if (!/yzm|captcha|verifycode/i.test(`${input.attr("name") ?? ""} ${input.attr("id") ?? ""}`)) return false;
+    return !input.add(input.parents()).toArray().some(parent => {
+      const node = $(parent);
+      return node.attr("hidden") !== undefined || node.attr("type") === "hidden"
+        || /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(node.attr("style") ?? "");
+    });
+  });
+
   return {
     action: new URL(action, baseUrl).href,
     usernameField,
     passwordField,
     hiddenFields,
+    passwordEncryption: setting("mmsfjm") === "0" ? "plain" : "rsa",
+    passwordFieldCount: form.find("input[name]:not([disabled])").toArray().filter(element => $(element).attr("name") === passwordField).length,
+    captchaRequired,
+    ...(lockPolicy ? { lockPolicy } : {}),
   };
 }
 
@@ -103,5 +133,21 @@ export function parseGradePayload(payload: unknown): ExternalGrade[] {
 
 export function pageContainsLoginForm(html: string): boolean {
   const $ = load(html);
-  return $("form input[name='yhm']").length > 0 && $("form input[name='mm']").length > 0;
+  return $("form").toArray().some(element => {
+    const form = $(element);
+    return form.find("input[name='yhm']").length > 0 && form.find("input[type='password'][name='mm']").length > 0;
+  });
+}
+
+export const LOGIN_CAPTCHA_MESSAGE = "教务系统要求验证码，请先在教务网站完成验证。";
+export const LOGIN_LOCKED_MESSAGE = "教务账号已被暂时锁定，请稍后再试。";
+
+export function loginFailureMessage(html: string): string | null {
+  const $ = load(html);
+  const hint = $("#tips").text().trim();
+  // Never echo arbitrary remote text: a server message may contain an account.
+  if (/锁定|锁住|冻结|失败次数|尝试次数|次数过多/.test(hint)) return LOGIN_LOCKED_MESSAGE;
+  if (/验证码|验证图片|captcha/i.test(hint)) return LOGIN_CAPTCHA_MESSAGE;
+  if (/(?:用户名|账号|密码).*(?:不正确|错误|不存在|不匹配)/.test(hint)) return "教务系统明确拒绝了账号或密码，请检查教务账号设置。";
+  return pageContainsLoginForm(html) ? "教务系统未建立登录会话，请稍后重试。" : null;
 }

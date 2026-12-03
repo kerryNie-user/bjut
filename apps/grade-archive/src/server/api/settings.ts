@@ -12,6 +12,7 @@ interface SettingsRouteServices {
   readonly credentials: CredentialStore;
   readonly localDomainController: LocalDomainController;
   readonly onCredentialsSaved?: () => void | Promise<void>;
+  readonly onCredentialsChanged?: () => void;
   readonly onSyncSettingsChanged?: () => void;
 }
 
@@ -57,6 +58,7 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
     }
     await services.credentials.save(parsed.data.username, parsed.data.password);
     services.settings.set("username", parsed.data.username);
+    services.onCredentialsChanged?.();
     void services.onCredentialsSaved?.();
     return reply.status(204).send();
   });
@@ -116,6 +118,7 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
     const username = services.settings.get("username");
     if (username !== null && username.length > 0) await services.credentials.delete(username);
     services.settings.set("username", "");
+    services.onCredentialsChanged?.();
     return reply.status(204).send();
   });
 }

@@ -43,6 +43,7 @@ interface BuildServerOptions {
   readonly networkService?: NetworkService;
   readonly serveStatic?: boolean;
   readonly enableScheduler?: boolean;
+  readonly enableNetworkMonitor?: boolean;
   readonly localDomainController?: LocalDomainController;
   readonly activeLocalDomain?: string | (() => string);
   readonly platform?: NodeJS.Platform;
@@ -54,7 +55,7 @@ export function buildServer(options: BuildServerOptions = {}) {
   const courses = new CourseRepository(database);
   const settings = new SettingsRepository(database);
   const syncRuns = new SyncRepository(database);
-  const platformServices = createPlatformServices(options.platform);
+  const platformServices = createPlatformServices(options.platform, { getUsername: () => settings.get("username") ?? "" });
   const credentials = options.credentialStore ?? platformServices.credentials;
   const gradeSyncAdapter = options.gradeSyncAdapter ?? new ZhengfangClient();
   const networkService = options.networkService ?? platformServices.network;
@@ -108,11 +109,16 @@ export function buildServer(options: BuildServerOptions = {}) {
     settings,
     credentials,
     localDomainController,
+    onCredentialsChanged: () => networkService.credentialsChanged?.(),
     ...(scheduler === null ? {} : {
       onCredentialsSaved: () => scheduler.syncNow(),
       onSyncSettingsChanged: () => scheduler.reschedule(),
     }),
   });
+  if (options.enableNetworkMonitor === true) {
+    app.addHook("onReady", async () => { networkService.startMonitoring?.(); });
+    app.addHook("preClose", async () => { networkService.stopMonitoring?.(); });
+  }
   if (scheduler !== null) app.addHook("onReady", () => scheduler.start());
   if (options.serveStatic === true) {
     app.setNotFoundHandler((request, reply) => {
@@ -140,6 +146,18 @@ if (entryPath !== undefined && import.meta.url === pathToFileURL(entryPath).href
     ...(databasePath === undefined ? {} : { databasePath }),
     serveStatic: process.env.GRADE_ARCHIVE_SERVE_STATIC === "1",
     enableScheduler: true,
+    enableNetworkMonitor: true,
   });
   await app.listen({ host: "127.0.0.1", port: parsePort(process.env.GRADE_ARCHIVE_PORT) });
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    void app.close().catch(error => {
+      app.log.error({ err: error }, "server shutdown failed");
+      process.exitCode = 1;
+    });
+  };
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
 }

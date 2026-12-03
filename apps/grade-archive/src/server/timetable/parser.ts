@@ -6,7 +6,7 @@ import {
   type Lesson,
   type Period,
 } from "../../domain/timetable.js";
-import { ParserChangedError } from "../../domain/errors.js";
+import { ParserChangedError, TimetableNotOpenError } from "../../domain/errors.js";
 
 export function parseWeeks(text: string): number[] {
   const normalized = text
@@ -15,7 +15,7 @@ export function parseWeeks(text: string): number[] {
     .replaceAll("）", ")");
   const weeks = new Set<number>();
   for (const part of normalized.split(/[,，、;]/)) {
-    const match = /^(\d+)(?:-(\d+))?(?:\(([单双])\))?$/.exec(part);
+    const match = /^(?:第)?(\d+)(?:-(\d+))?(?:\(([单双])\))?$/.exec(part);
     if (!match) throw new ParserChangedError(`无法解析课表周次：${text}`);
     const start = Number(match[1]),
       end = Number(match[2] ?? match[1]);
@@ -59,8 +59,9 @@ export function parseLessons(payload: unknown): Lesson[] {
       cause: parsed.error,
     });
   const data = parsed.data;
-  if (!data.xkkg || !data.jfckbkg || data.xnxqsfkz === "true")
-    throw new ParserChangedError("该学期课表尚未开放查询");
+  if (!data.jfckbkg) throw new ParserChangedError("教务系统限制课表查询，请检查缴费状态");
+  if (data.xnxqsfkz === "true") throw new ParserChangedError("教务系统限制了该学期的课表查询");
+  if (!data.xkkg) throw new TimetableNotOpenError();
   const result: Lesson[] = [];
   for (const [scheduled, rows] of [
     [true, data.kbList],

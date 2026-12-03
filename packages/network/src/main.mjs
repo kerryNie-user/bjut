@@ -4,11 +4,13 @@ import { HELP, parseArgs } from "./cli.mjs";
 import { CredentialStore, promptCredentials } from "./credentials.mjs";
 import { probeNetwork } from "./discovery.mjs";
 import * as dorm from "./dorm.mjs";
+import { LoginService } from "./login-service.mjs";
 import { createLogger, errorSummary, redactSecrets, sanitizeLogUrl } from "./log.mjs";
+import { networkErrorCode } from "./protocol.mjs";
 import { retryLogin } from "./retry.mjs";
 import { StateStore } from "./state.mjs";
 import { startWebServer } from "./web-server.mjs";
-import { connectWifi, findPreferredWifi, readWifiSsid, resolveNetwork } from "./wifi.mjs";
+import { connectWifi, findPreferredWifi, readWifiSsid } from "./wifi.mjs";
 
 function environmentName(environment) {
   return environment === "dorm" ? "宿舍网" : environment === "campus" ? "校园网" : "未知网络";
@@ -22,14 +24,8 @@ function logProbe(io, phase, network, ssid) {
     environment: network.environment ?? "unknown",
     portalUrl: network.portalUrl ? sanitizeLogUrl(network.portalUrl) : undefined,
     failures: network.failures,
+    ...(network.detection ? { detection: network.detection } : {}),
   });
-}
-
-async function verifyCampusSession(network, ssid, campusAdapter, io) {
-  if (network.state !== "online" || network.environment !== "campus") return network;
-  const result = await campusAdapter.status({ portalUrl: network.portalUrl });
-  io.log("校园网会话验证完成", { ssid, online: result.online, transport: result.transport });
-  return result.online ? network : { ...network, state: "captive" };
 }
 
 export async function main(
@@ -82,10 +78,29 @@ export async function main(
     return 0;
   }
 
+  // Use the same portal selection and session verification as the local API.
+  // A public Internet response cannot prove that a dorm session is authenticated.
+  const loginService = new LoginService({
+    probeNetworkImpl, credentialStore, campusAdapter, dormAdapter, stateStore,
+    retryLoginImpl, readWifiSsidImpl, findPreferredWifiImpl, connectWifiImpl,
+  });
+  const inspectNetwork = async (ssid, phase) => {
+    const network = await loginService.loginNetwork(ssid);
+    logProbe(io, phase, network, ssid);
+    if (network.detection === "physical_portal") {
+      io.log(`${environmentName(network.environment)}会话验证完成`, { ssid, online: network.state === "online" });
+    }
+    return network;
+  };
+  const reportCheckFailure = error => {
+    io.error("网络会话验证失败", { code: networkErrorCode(error) ?? "PORTAL_CHECK_FAILED" });
+  };
+
   if (args.command === "status" || args.command === "test") {
     const ssid = await readWifiSsidImpl();
-    const network = resolveNetwork(await probeNetworkImpl(), ssid);
-    logProbe(io, "status", network, ssid);
+    let network;
+    try { network = await inspectNetwork(ssid, "status"); }
+    catch (error) { reportCheckFailure(error); return 1; }
     if (network.state === "online") io.log("状态：已经联网。");
     else if (network.state === "captive") io.log(`状态：等待认证，环境：${environmentName(network.environment)}。`);
     else io.log("状态：未发现可识别的北工大认证门户。");
@@ -98,32 +113,29 @@ export async function main(
   if (args.command === "login") {
     io.log("自动检查开始", { command: "login", nonInteractive: args.nonInteractive });
     let ssid = await readWifiSsidImpl();
-    let network = resolveNetwork(await probeNetworkImpl(), ssid);
-    logProbe(io, "initial", network, ssid);
+    let network;
     try {
-      network = await verifyCampusSession(network, ssid, campusAdapter, io);
+      network = await inspectNetwork(ssid, "initial");
     } catch (error) {
-      io.error("校园网会话验证失败", { reason: errorSummary(error) });
+      reportCheckFailure(error);
       return 1;
     }
     if (network.state === "online") {
       io.log("已经联网，无需重复认证。");
       return 0;
     }
-    const candidate = await findPreferredWifiImpl();
-    io.log("Wi-Fi 候选扫描完成", candidate
+    const candidate = network.environment === "unknown" ? await findPreferredWifiImpl() : null;
+    if (network.environment === "unknown") io.log("Wi-Fi 候选扫描完成", candidate
       ? { ssid: candidate.ssid, environment: candidate.environment, signalDbm: candidate.signalDbm }
       : { candidate: "none" });
     if (candidate && candidate.ssid !== ssid) {
       io.log("开始切换 Wi-Fi", { from: ssid, to: candidate.ssid, signalDbm: candidate.signalDbm });
       await connectWifiImpl(candidate);
       ssid = await readWifiSsidImpl();
-      network = resolveNetwork(await probeNetworkImpl(), ssid);
-      logProbe(io, "after_wifi_connect", network, ssid);
       try {
-        network = await verifyCampusSession(network, ssid, campusAdapter, io);
+        network = await inspectNetwork(ssid, "after_wifi_connect");
       } catch (error) {
-        io.error("校园网会话验证失败", { reason: errorSummary(error) });
+        reportCheckFailure(error);
         return 1;
       }
       if (network.state === "online") {
@@ -153,9 +165,10 @@ export async function main(
       portalUrl: network.portalUrl ? sanitizeLogUrl(network.portalUrl) : undefined,
     });
     let result;
+    const options = loginService.portalOptions(network);
     try {
       result = await retryLoginImpl(() =>
-        adapter.login({ portalUrl: network.portalUrl, credentials }),
+        adapter.login({ ...options, credentials }),
       );
     } catch (error) {
       io.error(`${environmentName(network.environment)}认证请求失败`, {
@@ -170,11 +183,12 @@ export async function main(
       });
       return 1;
     }
-    const state = network.environment === "dorm"
-      ? { environment: "dorm", context: result.context }
-      : { environment: "campus", portalUrl: network.portalUrl };
-    await stateStore.save(state);
-    io.log(`${environmentName(network.environment)}认证成功。`, {
+    const verified = await loginService.completeLogin({ result, network, environment: network.environment, options });
+    if (!verified.success) {
+      io.error(verified.message, { environment: verified.environment, code: verified.code });
+      return 1;
+    }
+    io.log(verified.message, {
       ssid,
       environment: network.environment,
       transport: result.transport,

@@ -46,10 +46,12 @@ async function checkedValue(run, args, label) {
 
 export async function resolveMacCampusRoute({
   run = runProcess,
-  resolver = new Resolver(),
+  resolver = new Resolver({ timeout: 1500, tries: 1 }),
 } = {}) {
-  const route = await run("/sbin/route", ["-n", "get", "default"]);
-  const device = route.code === 0 ? parseDefaultInterface(route.stdout) : null;
+  const hardware = await run("/usr/sbin/networksetup", ["-listallhardwareports"]);
+  const wifiDevice = hardware.code === 0 ? hardware.stdout.match(/Hardware Port: (?:Wi-Fi|AirPort)\nDevice: (\S+)/)?.[1] : null;
+  const route = wifiDevice ? null : await run("/sbin/route", ["-n", "get", "default"]);
+  const device = wifiDevice ?? (route?.code === 0 ? parseDefaultInterface(route.stdout) : null);
   if (!device) throw new Error("无法识别物理 Wi-Fi 接口");
 
   const [localAddress, dnsServer] = await Promise.all([
@@ -65,7 +67,7 @@ export async function resolveMacCampusRoute({
 
 export async function resolveWindowsCampusRoute({
   run = runProcess,
-  resolver = new Resolver(),
+  resolver = new Resolver({ timeout: 1500, tries: 1 }),
 } = {}) {
   const result = await run("powershell.exe", [
     "-NoLogo",

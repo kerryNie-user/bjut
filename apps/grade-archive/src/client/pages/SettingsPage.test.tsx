@@ -238,7 +238,7 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("link", { name: "故障恢复" })).toHaveAttribute("href", "http://127.0.0.1:4319/settings");
   });
 
-  it("connects and synchronizes immediately from the automatic sync section", async () => {
+  it("permits explicit synchronization after the previous authentication attempt failed", async () => {
     const completedRun = {
       id: 15,
       startedAt: "2026-08-31 15:32:24",
@@ -261,7 +261,7 @@ describe("SettingsPage", () => {
         weightedOnly: false,
         localDomain: "bjut.com",
       }), { status: 200, headers: { "content-type": "application/json" } });
-      if (path === "/api/sync-runs") return new Response(JSON.stringify(syncRequests > 0 ? [completedRun] : []), { status: 200, headers: { "content-type": "application/json" } });
+      if (path === "/api/sync-runs") return new Response(JSON.stringify(syncRequests > 0 ? [completedRun] : [{ ...completedRun, status: "failed", errorCode: "AUTHENTICATION_FAILED" }]), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/api/session") return new Response(JSON.stringify({ csrfToken: "a".repeat(64) }), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/api/sync" && init?.method === "POST") {
         syncRequests += 1;
@@ -273,10 +273,10 @@ describe("SettingsPage", () => {
     renderPage();
 
     const button = await screen.findByRole("button", { name: "立即联网同步" });
+    expect(button).toBeEnabled();
     fireEvent.click(button);
 
     await waitFor(() => expect(syncRequests).toBe(1));
-    expect(await screen.findByText("最近连接成功：52 门课程")).toBeInTheDocument();
-    expect(await screen.findByRole("status")).toHaveTextContent("联网成功，已同步 52 门课程");
+    await waitFor(() => expect(button).toBeEnabled());
   });
 });

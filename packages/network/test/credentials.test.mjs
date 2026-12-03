@@ -76,6 +76,34 @@ test("rejects incomplete and malformed credentials", async () => {
   await assert.rejects(broken.get(), /凭据/);
 });
 
+test("uses the selected account even when an older Keychain entry is returned by an unscoped lookup", async () => {
+  const calls = [];
+  const entries = { old: "old-password", current: "current-password" };
+  const store = new CredentialStore({
+    platform: "darwin", selectedUsername: "current",
+    runSecurity: async args => {
+      calls.push(args);
+      const account = args.includes("-a") ? args[args.indexOf("-a") + 1] : "old";
+      return { code: 0, stderr: "", stdout: args.includes("-w") ? `${entries[account]}\n` : `"acct"<blob>="${account}"` };
+    },
+  });
+  assert.deepEqual(await store.get(), { username: "current", password: "current-password" });
+  assert.ok(calls.every(args => args.includes("-a") && args[args.indexOf("-a") + 1] === "current"));
+});
+
+test("an unset or missing selected account never falls back to another saved credential", async () => {
+  let calls = 0;
+  const runSecurity = async args => {
+    calls++;
+    assert.ok(args.includes("-a"));
+    return { code: 44, stdout: "", stderr: "not found" };
+  };
+  assert.equal(await new CredentialStore({ platform: "darwin", selectedUsername: "", runSecurity }).get(), null);
+  assert.equal(calls, 0);
+  assert.equal(await new CredentialStore({ platform: "darwin", selectedUsername: "missing", runSecurity }).get(), null);
+  assert.equal(calls, 1);
+});
+
 test("shares the Windows DPAPI credential file with Grade Archive", async () => {
   const root = await mkdtemp(join(tmpdir(), "bjut-windows-credentials-"));
   const path = join(root, "credentials.json");
@@ -85,6 +113,13 @@ test("shares the Windows DPAPI credential file with Grade Archive", async () => 
   const store = new CredentialStore({ platform: "win32", credentialPath: path, runDpapiImpl });
 
   await store.set({ username: "student", password: "secret" });
+
+  await store.set({ username: "other", password: "other-secret" });
+  const selected = new CredentialStore({ platform: "win32", selectedUsername: "student", credentialPath: path, runDpapiImpl });
+  assert.deepEqual(await selected.get(), { username: "student", password: "secret" });
+  const missing = new CredentialStore({ platform: "win32", selectedUsername: "missing", credentialPath: path, runDpapiImpl });
+  assert.equal(await missing.get(), null);
+  await new CredentialStore({ platform: "win32", selectedUsername: "other", credentialPath: path, runDpapiImpl }).delete();
 
   assert.deepEqual(await store.get(), { username: "student", password: "secret" });
   assert.deepEqual(JSON.parse(await readFile(path, "utf8")), {

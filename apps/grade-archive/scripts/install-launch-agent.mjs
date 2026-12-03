@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { installLocalDomain } from "./install-local-domain.mjs";
 import { installWindowsService } from "./install-windows-service.mjs";
+import { buildNetworkWatch } from "../../../packages/network/scripts/build-network-watch.mjs";
 
 const label = "cn.local.grade-archive";
 
@@ -29,6 +30,25 @@ export function resolveStableNodePath(nodePath = process.execPath, exists = exis
     ? [posix.join(prefix, "bin", "node"), posix.join(prefix, "opt", formula, "bin", "node")]
     : [posix.join(prefix, "opt", formula, "bin", "node"), posix.join(prefix, "bin", "node")];
   return candidates.find(exists) ?? nodePath;
+}
+
+// Keep the installed executable identity: a stable symlink can still change its
+// target and ad-hoc signing identity after a package-manager upgrade.
+export function resolveLaunchNodePath(plistPath, {
+  environment = process.env,
+  exists = existsSync,
+  readInstalled = path => execFileSync('/usr/bin/plutil', ['-extract', 'ProgramArguments.0', 'raw', path], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(),
+  fallback = resolveStableNodePath,
+} = {}) {
+  if (environment.BJUT_NODE_PATH) {
+    if (!exists(environment.BJUT_NODE_PATH)) throw new Error('指定的 BJUT_NODE_PATH 不存在');
+    return environment.BJUT_NODE_PATH;
+  }
+  try {
+    const installed = readInstalled(plistPath);
+    if (installed && exists(installed)) return installed;
+  } catch { /* First install, or the previous runtime no longer exists. */ }
+  return fallback();
 }
 
 function xml(value) {
@@ -167,6 +187,50 @@ export function stageRuntime(projectRoot, runtimeRoot) {
   renameSync(temporaryRoot, runtimeRoot);
 }
 
+const legacyNetworkLabel = "cn.edu.bjut.network.autologin";
+
+export function stageNetworkRuntime(sourceRoot, support, { buildWatch = buildNetworkWatch } = {}) {
+  const runtime = join(support, "runtime");
+  const temporary = `${runtime}.next`;
+  const backup = `${runtime}.previous`;
+  mkdirSync(support, { recursive: true, mode: 0o700 });
+  rmSync(temporary, { recursive: true, force: true });
+  mkdirSync(temporary, { recursive: true, mode: 0o700 });
+  try {
+    for (const name of ["bin", "src", "web", "package.json"]) {
+      cpSync(join(sourceRoot, name), join(temporary, name), { recursive: true });
+    }
+    // Compilation must succeed before replacing a working network runtime.
+    const watcher = buildWatch(join(support, "network-watch"));
+    rmSync(backup, { recursive: true, force: true });
+    const hadRuntime = existsSync(runtime);
+    if (hadRuntime) renameSync(runtime, backup);
+    try { renameSync(temporary, runtime); }
+    catch (error) {
+      if (hadRuntime) renameSync(backup, runtime);
+      throw error;
+    }
+    rmSync(backup, { recursive: true, force: true });
+    return { runtime, watcher };
+  } finally { rmSync(temporary, { recursive: true, force: true }); }
+}
+
+export function disableLegacyNetworkAgent({ home = homedir(), uid = process.getuid(), run = execFileSync } = {}) {
+  const service = `gui/${uid}/${legacyNetworkLabel}`;
+  const plistPath = join(home, "Library", "LaunchAgents", `${legacyNetworkLabel}.plist`);
+  let loaded = false;
+  try {
+    run("/bin/launchctl", ["print", service], { stdio: "ignore" });
+    loaded = true;
+  } catch (error) {
+    if (![3, 113].includes(Number(error?.status))) throw error;
+  }
+  if (loaded) run("/bin/launchctl", ["bootout", service], { stdio: "inherit" });
+  // Do not remove its registration if stopping the loaded job failed.
+  rmSync(plistPath, { force: true });
+  return plistPath;
+}
+
 export function installLaunchAgent(projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")) {
   if (process.platform !== "darwin") throw new Error("launchd 安装仅支持 macOS");
   const support = join(homedir(), "Library", "Application Support", "GradeArchive");
@@ -174,8 +238,15 @@ export function installLaunchAgent(projectRoot = resolve(dirname(fileURLToPath(i
   const plistPath = join(homedir(), "Library", "LaunchAgents", `${label}.plist`);
   mkdirSync(support, { recursive: true });
   mkdirSync(dirname(plistPath), { recursive: true });
+  const nodePath = resolveLaunchNodePath(plistPath);
+  const networkSupport = join(homedir(), "Library", "Application Support", "BJUT Network");
+  const networkSource = resolve(projectRoot, "..", "..", "packages", "network");
+  stageNetworkRuntime(networkSource, networkSupport);
   stageRuntime(projectRoot, runtimeRoot);
-  writeFileSync(plistPath, createLaunchAgentPlist(resolveStableNodePath(), runtimeRoot), "utf8");
+  // The grade service now owns OS-event monitoring and authentication. Stop the
+  // old minute-based job before starting the new owner to prevent double login.
+  disableLegacyNetworkAgent();
+  writeFileSync(plistPath, createLaunchAgentPlist(nodePath, runtimeRoot), "utf8");
   const domain = `gui/${process.getuid()}`;
   try {
     execFileSync("/bin/launchctl", ["print", `${domain}/${label}`], { stdio: "ignore" });

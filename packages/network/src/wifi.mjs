@@ -1,4 +1,6 @@
+import { readWifiHelperStatus } from "./wifi-helper.mjs";
 import { runProcess } from "./credentials.mjs";
+import { DORM_PORTAL_URL } from "./portals.mjs";
 
 const campusPortal = "http://wlgn.bjut.edu.cn/";
 
@@ -10,16 +12,19 @@ function environmentForSsid(ssid) {
 
 export function resolveNetwork(network, ssid) {
   const resolved = { ...network, state: network?.state ?? "unknown" };
-  if (["campus", "dorm"].includes(resolved.environment)) return resolved;
   const environment = environmentForSsid(ssid);
-  if (environment === "campus") {
+  if (environment !== "unknown") {
+    const samePortal = resolved.environment === environment;
     return {
       ...resolved,
-      state: resolved.state === "unknown" ? "captive" : resolved.state,
-      environment: "campus",
-      portalUrl: resolved.portalUrl || campusPortal,
+      // A public probe or the other gateway cannot verify this Wi-Fi's session.
+      state: samePortal ? resolved.state : "captive",
+      detection: samePortal ? resolved.detection : undefined,
+      environment,
+      portalUrl: environment === "campus" ? campusPortal : DORM_PORTAL_URL,
     };
   }
+  if (["campus", "dorm"].includes(resolved.environment)) return resolved;
   return {
     ...resolved,
     environment,
@@ -81,17 +86,39 @@ export function selectBjutWifi(report) {
   return [...candidates.values()].sort((left, right) => right.signalDbm - left.signalDbm)[0] ?? null;
 }
 
-export function parseWifiSsid(report) {
+function wifiInfo(ssid, connected) {
+  if (connected === false) return { ssid: null, ssidStatus: "disconnected", connected: false };
+  if (typeof ssid === "string" && /^<redacted>$/i.test(ssid.trim())) {
+    return { ssid: null, ssidStatus: "restricted", connected };
+  }
+  if (typeof ssid === "string" && ssid.trim() !== "") {
+    return { ssid, ssidStatus: "available", connected: true };
+  }
+  return { ssid: null, ssidStatus: "unavailable", connected };
+}
+
+export function parseWifiInfo(report) {
   const sections = report?.SPAirPortDataType;
   if (!Array.isArray(sections)) throw new Error("Wi-Fi 系统报告结构无效");
-  for (const section of sections) {
-    const interfaces = section?.spairport_airport_interfaces;
-    if (!Array.isArray(interfaces)) continue;
-    const connected = interfaces.find((item) => item?.spairport_status_information === "spairport_status_connected");
-    const ssid = connected?.spairport_current_network_information?._name;
-    if (typeof ssid === "string" && ssid.trim() !== "" && !/^<redacted>$/i.test(ssid.trim())) return ssid;
-  }
-  return null;
+  const interfaces = sections.flatMap(section => Array.isArray(section?.spairport_airport_interfaces) ? section.spairport_airport_interfaces : []);
+  const connected = interfaces.find(item => item?.spairport_status_information === "spairport_status_connected");
+  if (connected) return wifiInfo(connected.spairport_current_network_information?._name, true);
+  const disconnected = interfaces.some(item => ["spairport_status_not_connected", "spairport_status_off"].includes(item?.spairport_status_information));
+  return wifiInfo(null, disconnected ? false : null);
+}
+
+export function parseWifiSsid(report) {
+  return parseWifiInfo(report).ssid;
+}
+
+// Unlike networksetup's misleading "not associated" response when macOS hides
+// names, this snapshot exposes link state and marks the SSID as redacted.
+export function parseMacWifiSummary(output) {
+  const value = String(output);
+  if (!/^\s*InterfaceType\s*:\s*WiFi\s*$/m.test(value)) return null;
+  const active = value.match(/^\s*LinkStatusActive\s*:\s*(TRUE|FALSE)\s*$/m)?.[1];
+  const ssid = value.match(/^[\t ]*SSID[\t ]*:[\t ]*(.*?)[\t ]*$/m)?.[1];
+  return wifiInfo(ssid, active === "TRUE" ? true : active === "FALSE" ? false : null);
 }
 
 async function readWifiReport(run, detailLevel) {
@@ -109,13 +136,32 @@ async function readWifiReport(run, detailLevel) {
   }
 }
 
-export async function readWifiSsid({ run = runProcess, platform = process.platform } = {}) {
+export async function readWifiInfo({ run = runProcess, platform = process.platform, helperReader = readWifiHelperStatus } = {}) {
   if (platform === "win32") {
     const result = await run("netsh.exe", ["wlan", "show", "interfaces"]);
     if (result.code !== 0) throw new Error(`无法读取当前 Wi-Fi 信息：${result.stderr.trim() || `退出码 ${result.code}`}`);
-    return parseWindowsWifiSsid(result.stdout);
+    const ssid = parseWindowsWifiSsid(result.stdout);
+    const disconnected = /^\s*(?:State|状态)\s*:\s*(?:disconnected|已断开连接|已断开|未连接)\s*$/mi.test(result.stdout);
+    return wifiInfo(ssid, disconnected ? false : null);
   }
-  return parseWifiSsid(await readWifiReport(run, "basic"));
+  if (platform !== "darwin") return wifiInfo(null, null);
+  const helper = await helperReader({ run, platform });
+  if (helper?.authorization === "authorized" && helper.locationServicesEnabled && helper.ssid) return wifiInfo(helper.ssid, true);
+  const ports = await run("/usr/sbin/networksetup", ["-listallhardwareports"]);
+  const device = ports.stdout?.match(/Hardware Port: (?:Wi-Fi|AirPort)\nDevice: (\S+)/)?.[1];
+  if (device) {
+    const current = await run("/usr/sbin/networksetup", ["-getairportnetwork", device]);
+    const ssid = current.code === 0 ? current.stdout?.match(/Current Wi-Fi Network: (.+)/)?.[1]?.trim() : null;
+    if (ssid && !/^<redacted>$/i.test(ssid)) return wifiInfo(ssid, true);
+    const summary = await run("/usr/sbin/ipconfig", ["getsummary", device]);
+    const info = summary.code === 0 ? parseMacWifiSummary(summary.stdout) : null;
+    if (info && (info.ssidStatus !== "unavailable" || info.connected !== null)) return info;
+  }
+  return parseWifiInfo(await readWifiReport(run, "basic"));
+}
+
+export async function readWifiSsid(options = {}) {
+  return (await readWifiInfo(options)).ssid;
 }
 
 export async function findPreferredWifi({ run = runProcess, platform = process.platform } = {}) {

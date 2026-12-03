@@ -7,7 +7,7 @@ import { inclusionStatusForCategory } from "../../domain/course-inclusion.js";
 import { AppError, AuthenticationError, ParserChangedError, RemoteRequestError } from "../../domain/errors.js";
 import type { GradeSyncAdapter, SyncCredentials } from "../sync/sync-service.js";
 import type { ExternalGrade } from "./parser.js";
-import { pageContainsLoginForm, parseGradePayload, parseLoginForm } from "./parser.js";
+import { LOGIN_CAPTCHA_MESSAGE, LOGIN_LOCKED_MESSAGE, loginFailureMessage, pageContainsLoginForm, parseGradePayload, parseLoginForm, type LoginForm } from "./parser.js";
 import { createJwglTransport, type JwglTransport } from "./physical-transport.js";
 
 interface PublicKeyParts {
@@ -113,6 +113,30 @@ function gradeIdentity(grade: ExternalGrade): string {
   return `${grade.yearCode}:${grade.semesterCode}:${grade.externalId}`;
 }
 
+async function checkLoginRestriction(session: CookieSession, baseUrl: string, username: string, policy: LoginForm["lockPolicy"]): Promise<void> {
+  if (!policy) return;
+  const response = await session.request(new URL("/xtgl/login_cxDlxgxx.html", baseUrl).href, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams({ yhm: username }),
+  });
+  let payload: unknown;
+  try { payload = await response.json(); }
+  catch (error) { throw new ParserChangedError("教务登录限制响应无法识别", { cause: error }); }
+  if (payload === "0") throw new AuthenticationError("教务系统未找到该账号，请检查教务账号设置。");
+  const [countValue, lastFailureValue] = typeof payload === "string" ? payload.split("_") : [];
+  if (!countValue || !/^\d+$/.test(countValue)) throw new ParserChangedError("教务登录限制响应无法识别");
+  const count = Number(countValue);
+  if (!Number.isSafeInteger(count)) throw new ParserChangedError("教务登录限制响应无法识别");
+  // The official client only needs a failure timestamp after the threshold.
+  if (count < policy.threshold) return;
+  const lastFailure = Number(lastFailureValue);
+  if (!/^\d+$/.test(lastFailureValue ?? "") || !Number.isSafeInteger(lastFailure)) throw new ParserChangedError("教务登录限制响应无法识别");
+  if (lastFailure + policy.minutes * 60_000 > Date.now()) {
+    throw new AuthenticationError(LOGIN_LOCKED_MESSAGE);
+  }
+}
+
 function assertSameGrades(summary: readonly ExternalGrade[], detailed: readonly ExternalGrade[]): void {
   const expected = new Set(summary.map(gradeIdentity));
   const actual = new Set(detailed.map(gradeIdentity));
@@ -171,30 +195,43 @@ export class ZhengfangClient implements GradeSyncAdapter {
     const transport = await this.transportFactory(baseUrl);
     try {
       const session = new CookieSession(transport.request);
-      const loginPage = await session.request(new URL("/xtgl/login_slogin.html", baseUrl).href);
+      const loginPageUrl = new URL("/xtgl/login_slogin.html", baseUrl).href;
+      const loginPage = await session.request(loginPageUrl);
       const loginHtml = await loginPage.text();
-      const form = parseLoginForm(loginHtml, baseUrl);
+      const form = parseLoginForm(loginHtml, loginPage.url || loginPageUrl);
+      const action = new URL(form.action);
+      const origin = new URL(baseUrl);
+      if (action.origin !== origin.origin) throw new ParserChangedError("教务登录表单返回了不同站点的提交地址");
+      if (form.passwordEncryption === "plain" && (action.protocol !== "https:" || action.hostname !== "jwglxt.bjut.edu.cn")) {
+        throw new ParserChangedError("教务密码原值提交仅允许 HTTPS 官方登录入口");
+      }
+      if (form.captchaRequired) throw new AuthenticationError(LOGIN_CAPTCHA_MESSAGE);
+      await checkLoginRestriction(session, baseUrl, credentials.username, form.lockPolicy);
 
-      const keyResponse = await session.request(
-        new URL(`/xtgl/login_getPublicKey.html?time=${Date.now()}`, baseUrl).href,
-        { headers: { accept: "application/json" } },
-      );
-      const keyPayload: unknown = await keyResponse.json();
-      const key = publicKeySchema.safeParse(keyPayload);
-      if (!key.success) throw new ParserChangedError("登录公钥字段发生变化", { cause: key.error });
+      let password = credentials.password;
+      if (form.passwordEncryption === "rsa") {
+        const keyResponse = await session.request(
+          new URL(`/xtgl/login_getPublicKey.html?time=${Date.now()}`, baseUrl).href,
+          { headers: { accept: "application/json" } },
+        );
+        const keyPayload: unknown = await keyResponse.json();
+        const key = publicKeySchema.safeParse(keyPayload);
+        if (!key.success) throw new ParserChangedError("登录公钥字段发生变化", { cause: key.error });
+        password = encryptPassword(credentials.password, key.data);
+      }
 
       const body = new URLSearchParams(form.hiddenFields);
       body.set(form.usernameField, credentials.username);
-      body.set(form.passwordField, encryptPassword(credentials.password, key.data));
+      body.delete(form.passwordField);
+      for (let index = 0; index < form.passwordFieldCount; index++) body.append(form.passwordField, password);
       const login = await session.request(form.action, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body,
       });
       const loginResult = await login.text();
-      if (pageContainsLoginForm(loginResult)) {
-        throw new AuthenticationError("教务系统登录失败，请检查账号或密码");
-      }
+      const failure = loginFailureMessage(loginResult);
+      if (failure) throw new AuthenticationError(failure);
       return await operation(session,baseUrl);
     } finally {
       await transport.close();

@@ -17,6 +17,7 @@ export interface GradeSyncAdapter {
 }
 
 export class SyncService {
+  private pending: Promise<SyncRun> | null = null;
   constructor(
     private readonly courses: CourseRepository,
     private readonly syncRuns: SyncRepository,
@@ -25,7 +26,13 @@ export class SyncService {
     private readonly adapter: GradeSyncAdapter,
   ) {}
 
-  async run(): Promise<SyncRun> {
+  run(): Promise<SyncRun> {
+    if (this.pending) return this.pending;
+    this.pending = this.perform().finally(() => { this.pending = null; });
+    return this.pending;
+  }
+
+  private async perform(): Promise<SyncRun> {
     const runId = this.syncRuns.start();
     try {
       const username = this.settings.get("username");

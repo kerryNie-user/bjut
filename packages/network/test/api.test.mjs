@@ -14,6 +14,14 @@ test("returns network status without exposing credentials", async () => {
   assert.doesNotMatch(JSON.stringify(result), /student|secret/);
 });
 
+test('automatic login only authorizes the current network while manual login allows preparation', async () => {
+  const calls = [];
+  const service = { login: async options => { calls.push(options); return { success: true }; } };
+  await runNetworkApi('login-auto', { service });
+  await runNetworkApi('login', { service });
+  assert.deepEqual(calls, [{ automatic: true }, { prepare: true }]);
+});
+
 test("returns a failed login result without throwing", async () => {
   const result = await runNetworkApi("login", {
     service: {

@@ -11,7 +11,8 @@ export async function retryLogin(
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       lastResult = await operation(attempt + 1);
-      if (lastResult.success || lastResult.credentialRejected) return lastResult;
+      if (lastResult.success || lastResult.credentialRejected
+        || ['account_suffix_mismatch', 'unsupported_login_method', 'login_failed'].includes(lastResult.code)) return lastResult;
       lastError = null;
     } catch (error) {
       lastError = error;

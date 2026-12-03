@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
@@ -12,7 +12,7 @@ describe("application shell", () => {
 
   it("shows the BJUT brand and current online status", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/network") {
+      if (String(input).startsWith("/api/network")) {
         return new Response(JSON.stringify({
           configured: true,
           state: "online",
@@ -26,7 +26,7 @@ describe("application shell", () => {
     render(<App />);
 
     expect(screen.getByRole("heading", { name: "BJUT" })).toBeInTheDocument();
-    expect(await screen.findByRole("status", { name: "网络状态" })).toHaveTextContent("已联网");
+    await waitFor(() => expect(screen.getByRole("status", { name: "网络状态" })).toHaveTextContent("已联网"));
     expect(screen.getByRole("status", { name: "网络状态" })).toHaveClass("online");
     expect(screen.queryByRole("link", { name: "同步记录" })).not.toBeInTheDocument();
   });

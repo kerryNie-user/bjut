@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Course } from "../../domain/course.js";
-import { ParserChangedError } from "../../domain/errors.js";
+import { AuthenticationError, ParserChangedError } from "../../domain/errors.js";
 import type { CredentialStore } from "../credentials/keychain.js";
 import { CourseRepository } from "../db/course-repository.js";
 import { createDatabase } from "../db/database.js";
@@ -37,6 +37,29 @@ function course(overrides: Partial<Course> = {}): Course {
 }
 
 describe("SyncService", () => {
+  it("shares one authentication attempt and run record across concurrent callers, then permits an explicit retry", async () => {
+    const database = createDatabase(":memory:");
+    const settings = new SettingsRepository(database);
+    settings.set("username", "student");
+    const syncRuns = new SyncRepository(database);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const fetchGrades = vi.fn(async () => { await gate; throw new AuthenticationError("账号暂时锁定"); });
+    const service = new SyncService(new CourseRepository(database), syncRuns, settings, new MemoryCredentials(), { fetchGrades });
+    const first = service.run();
+    expect(service.run()).toBe(first);
+    const failures = Promise.allSettled([first, service.run()]);
+    release();
+    await failures;
+    expect(fetchGrades).toHaveBeenCalledOnce();
+    expect(syncRuns.list()).toHaveLength(1);
+    expect(syncRuns.latest()?.status).toBe("failed");
+    await expect(service.run()).rejects.toMatchObject({ code: "AUTHENTICATION_FAILED" });
+    expect(fetchGrades).toHaveBeenCalledTimes(2);
+    expect(syncRuns.list()).toHaveLength(2);
+    database.close();
+  });
+
   it("records parser failure and preserves existing courses", async () => {
     const database = createDatabase(":memory:");
     const courses = new CourseRepository(database);

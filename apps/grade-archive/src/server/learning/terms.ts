@@ -10,23 +10,27 @@ function titleDetails(name:string){
 export function assignCourseTerms<T extends {name:string}>(courses:T[],timetable:TermReference[],grades:TermReference[]=[]){
  return courses.map(course=>{
   const key=courseNameKey(course.name);const details=titleDetails(course.name);
-  let source='课表名称';let matches=timetable.filter(row=>courseNameKey(row.name)===key);
-  if(!matches.length){matches=grades.filter(row=>courseNameKey(row.name)===key);source='成绩名称';}
+  // Apply an explicit title term before source precedence so an unrelated
+  // timetable term cannot prevent a reliable match in grade history.
+  const eligibleTimetable=details.term?timetable.filter(row=>row.termCode===details.term):timetable;
+  const eligibleGrades=details.term?grades.filter(row=>row.termCode===details.term):grades;
+  let source='课表名称';let matches=eligibleTimetable.filter(row=>courseNameKey(row.name)===key);
+  if(!matches.length){matches=eligibleGrades.filter(row=>courseNameKey(row.name)===key);source='成绩名称';}
   if(!matches.length){
    // Only remove explicit scheduling notes; preserve subject qualifiers and level numbers.
-   matches=timetable.filter(row=>titleDetails(row.name).key===details.key);source='课表备注规范化';
-   if(!matches.length){matches=grades.filter(row=>titleDetails(row.name).key===details.key);source='成绩备注规范化';}
+   matches=eligibleTimetable.filter(row=>titleDetails(row.name).key===details.key);source='课表备注规范化';
+   if(!matches.length){matches=eligibleGrades.filter(row=>titleDetails(row.name).key===details.key);source='成绩备注规范化';}
   }
   if(!matches.length){
-   // A missing level suffix can match only one distinct course, across all terms.
+   // A missing level suffix can match only one distinct course among eligible
+   // terms (all terms when the title does not specify one).
    // Never equate two explicitly different levels, or use substring/edit-distance matching.
-   const candidates=timetable.filter(row=>{
+   const candidates=eligibleTimetable.filter(row=>{
     const other=titleDetails(row.name).key;
     return !/[ivx]+$/.test(details.key)&&other.replace(/[ivx]+$/,'')===details.key&&other!==details.key;
    });
    if(new Set(candidates.map(row=>titleDetails(row.name).key)).size===1){matches=candidates;source='课表唯一级别补全';}
   }
-  if(details.term)matches=matches.filter(row=>row.termCode===details.term);
   const terms=new Map(matches.map(row=>[row.termCode,row]));
   const match=terms.size===1?[...terms.values()][0]:undefined;
   if(!match)return {...course,termCode:null,termName:terms.size>1?'学期待确认':'未匹配学期',matchedCourse:null,matchMethod:null};

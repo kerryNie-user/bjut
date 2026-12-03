@@ -5,7 +5,7 @@ BJUT Network 是一个面向 macOS 和 Windows 的北工大校园网与宿舍网
 支持的环境：
 
 - 校园旧 Dr.COM：`wlgn.bjut.edu.cn/drcom/`
-- 宿舍 Dr.COM ePortal：动态发现 `a79.htm`、网关、客户端 IP、端口、账号后缀和登录方式
+- 宿舍 Dr.COM ePortal：`bjut-sushe-*` 使用 `http://10.21.221.98/a79.htm`，从门户动态读取客户端 IP、端口、账号后缀和登录方式
 
 ## 网页一键登录
 
@@ -75,11 +75,12 @@ node bin/bjut-network.mjs login
 
 行为：
 
-1. 已经联网时直接退出，不发送认证请求。
-2. 未联网时读取强制门户跳转。
-3. 自动区分校园和宿舍协议。
-4. 从系统安全存储读取同一套账号密码。
-5. 登录成功后保存不含凭据的门户上下文，供显式注销使用。
+1. 已知 BJUT Wi-Fi 直接检查对应门户会话；会话已在线时退出，不读取密码或重复认证。
+2. 其他连接通过强制门户跳转识别环境，不把普通外网连通当作宿舍认证成功。
+3. 从系统安全存储读取同一套账号密码；宿舍后缀按门户配置补齐（当前为 `@campus`），已有匹配后缀不会重复添加。
+4. 提交认证后再次核验门户会话，通过后才报告成功并保存不含凭据的上下文。
+
+宿舍查询按页面下发的方式调用 `:801/eportal/portal/online_list`，空账号/密码、MAC 大写、IP 转为无符号整数；登录提交的 IP 仍使用点分形式。宿舍请求绑定当前物理 Wi-Fi，不使用系统代理或 DNS 覆写；若切网造成 IP 变化，会停止使用旧上下文。网页后台在传输失败时可通过 Clash 本地接口临时暂停并恢复，账号错误和后缀冲突不会触发该操作。
 
 ## 状态与测试
 
@@ -100,37 +101,34 @@ node bin/bjut-network.mjs logout
 
 ## 后台自动登录
 
-先完成凭据设置，并分别在校园和宿舍使用手动登录验证。确认稳定后安装：
+macOS 在仓库根目录安装统一后台服务：
 
 ```bash
-node bin/bjut-network.mjs install-agent
+pnpm agents:install
 ```
 
-安装过程会：
+成绩服务负责监听系统网络变化、识别 BJUT 网络和触发认证，并将变化通过 SSE 推送到页面。安装器同步 `~/Library/Application Support/BJUT Network/runtime/`，构建 `network-watch`，停用旧的 `cn.edu.bjut.network.autologin` 每分钟任务；不改动现有 Wi-Fi 名称授权工具，也不重建它的授权身份。构建监听器需要 Xcode Command Line Tools。
 
-- 将运行副本复制到 `~/Library/Application Support/BJUT Network/runtime/`
-- 创建 `~/Library/LaunchAgents/cn.edu.bjut.network.autologin.plist`
-- 登录系统时运行一次，此后每 60 秒检查一次
-- 使用 `login --non-interactive`，后台永不弹出凭据输入框
+不要在新版 macOS 统一服务之外再执行 `node bin/bjut-network.mjs install-agent`，该命令仍是旧的独立定时模式，会造成两个认证来源。
 
-Windows 会把运行副本复制到 `%LOCALAPPDATA%\BJUT Network\runtime`，通过 `HKCU Run` 和隐藏的 `wscript.exe` 启动器运行，不显示终端窗口。
+Windows 仍使用独立网络启动器；仓库根目录的 `pnpm agents:install` 会自动安装它。运行副本位于 `%LOCALAPPDATA%\BJUT Network\runtime`，通过 `HKCU Run` 和隐藏的 `wscript.exe` 启动，不显示终端窗口。
 
-日志位置：
+当前 macOS 网络事件和认证日志随统一服务保存：
 
 ```text
-~/Library/Logs/BJUT Network.log
-~/Library/Logs/BJUT Network.error.log
-%LOCALAPPDATA%\BJUT Network\network.log
-%LOCALAPPDATA%\BJUT Network\network-error.log
+~/Library/Application Support/GradeArchive/server.log
+~/Library/Application Support/GradeArchive/server-error.log
 ```
 
-卸载后台登录：
+旧版网络日志保留在 `~/Library/Logs/BJUT Network.log` 和 `BJUT Network.error.log`，升级后的新事件应查看统一服务日志。Windows 日志位于 `%LOCALAPPDATA%\BJUT Network\network.log` 和 `network-error.log`。
+
+卸载 macOS 统一后台服务：
 
 ```bash
-node bin/bjut-network.mjs uninstall-agent
+pnpm --dir apps/grade-archive uninstall-agent
 ```
 
-卸载会删除后台启动项和运行副本，但保留系统凭据。
+`node bin/bjut-network.mjs uninstall-agent` 仅适用于旧版独立模式或 Windows；它会删除独立运行副本，不应在新版 macOS 统一服务运行期间调用。卸载不删除安全存储中的凭据。
 
 ## 全部命令
 
@@ -160,8 +158,8 @@ macOS 可重新运行 `setup`；Windows 请在成绩档案设置页重新保存�
 检查错误日志和 LaunchAgent：
 
 ```bash
-tail -n 50 "$HOME/Library/Logs/BJUT Network.error.log"
-launchctl print "gui/$(id -u)/cn.edu.bjut.network.autologin"
+tail -n 50 "$HOME/Library/Application Support/GradeArchive/server-error.log"
+launchctl print "gui/$(id -u)/cn.local.grade-archive"
 ```
 
 ### 修改密码

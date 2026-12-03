@@ -1,16 +1,16 @@
-import { useEffect, useRef } from "react";
+import { lazy, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { LearningPage } from './pages/LearningPage';
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AppShell } from "./components/AppShell";
 import { AppStartup } from "./components/AppStartup";
 import { ToastProvider } from "./components/ToastProvider";
-import { CoursesPage } from "./pages/CoursesPage";
-import { DashboardPage } from "./pages/DashboardPage";
-import { NetworkPage } from "./pages/NetworkPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { TimetablePage } from './pages/TimetablePage';
+const LearningPage = lazy(() => import("./pages/LearningPage").then(module => ({ default: module.LearningPage })));
+const CoursesPage = lazy(() => import("./pages/CoursesPage").then(module => ({ default: module.CoursesPage })));
+const DashboardPage = lazy(() => import("./pages/DashboardPage").then(module => ({ default: module.DashboardPage })));
+const NetworkPage = lazy(() => import("./pages/NetworkPage").then(module => ({ default: module.NetworkPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then(module => ({ default: module.SettingsPage })));
+const TimetablePage = lazy(() => import("./pages/TimetablePage").then(module => ({ default: module.TimetablePage })));
 
 const rememberedPages = new Set(['/', '/courses', '/timetable', '/learning', '/network', '/settings']);
 function PageMemory() {

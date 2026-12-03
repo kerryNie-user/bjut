@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { ParserChangedError, TimetableNotOpenError } from "../../domain/errors.js";
 import {
   parseCalendar,
   parseLessons,
@@ -13,6 +14,9 @@ it("expands odd/even and discrete teaching weeks without filling excluded weeks"
   ]);
   expect(() => parseWeeks("待定")).toThrow();
   expect(() => parseWeeks("9-2周")).toThrow();
+  expect(parseWeeks("第7周")).toEqual([7]);
+  expect(parseWeeks("第1周,第7周")).toEqual([1, 7]);
+  expect(() => parseWeeks("1第7周")).toThrow();
 });
 it("keeps scheduled and unscheduled lessons and rejects malformed or closed payloads", () => {
   const payload = {
@@ -51,7 +55,9 @@ it("keeps scheduled and unscheduled lessons and rejects malformed or closed payl
     weeks: [8, 9, 10, 11, 12, 13],
   });
   expect(() => parseLessons({})).toThrow();
-  expect(() => parseLessons({ ...payload, xkkg: false })).toThrow();
+  expect(() => parseLessons({ ...payload, xkkg: false })).toThrow(TimetableNotOpenError);
+  expect(() => parseLessons({ ...payload, xkkg: false, jfckbkg: false })).toThrow(ParserChangedError);
+  expect(() => parseLessons({ ...payload, xkkg: false, xnxqsfkz: "true" })).toThrow(ParserChangedError);
   expect(() =>
     parseLessons({ ...payload, kbList: [{ ...payload.kbList[0], xqj: "9" }] }),
   ).toThrow();

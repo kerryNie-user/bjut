@@ -1,0 +1,80 @@
+.dashboard { display: grid; gap: 18px; }
+.dashboard .notice { margin: 0; flex-wrap: wrap; }
+.dashboard .notice a { display: inline-flex; align-items: center; gap: 4px; color: inherit; margin-left: auto; white-space: nowrap; }
+.dashboard-overview { display: grid; grid-template-columns: 280px minmax(0, 1fr); overflow: hidden; }
+.dashboard-summary { padding: 26px 24px; background: #f0f7f4; border-right: 1px solid #dfeae5; display: flex; flex-direction: column; justify-content: center; }
+.dashboard-eyebrow { color: #365d51; font-size: 13px; font-weight: 600; }
+.dashboard-score { display: flex; align-items: baseline; gap: 7px; margin-top: 10px; color: #174e3d; }
+.dashboard-score strong { font-size: 44px; line-height: 1.1; letter-spacing: -1.7px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.dashboard-score > span { font-size: 13px; }
+.dashboard-scope { margin: 9px 0 22px; color: #5c756b; font-size: 12px; }
+.dashboard-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 0; padding-top: 18px; border-top: 1px solid #d5e4dd; }
+.dashboard-stats dt { color: #587167; font-size: 11px; }
+.dashboard-stats dd { margin: 7px 0 0; font-size: 23px; font-weight: 600; color: #244f40; font-variant-numeric: tabular-nums; }
+.dashboard-stats dd small { font-size: 11px; font-weight: 400; color: #5c756b; white-space: nowrap; }
+.dashboard-trend { padding: 22px 24px 16px; min-width: 0; }
+.dashboard .panel-heading { gap: 12px; margin-bottom: 18px; }
+.dashboard .panel-heading h3 { font-size: 14px; font-weight: 650; }
+.dashboard .panel-heading p { color: var(--muted); font-size: 11px; margin: 5px 0 0; line-height: 1.5; }
+.dashboard .panel-heading > span { font-size: 11px; white-space: nowrap; }
+.dashboard-legend { display: inline-flex; align-items: center; gap: 6px; }
+.dashboard-legend i { height: 3px; width: 14px; border-radius: 2px; background: #26765e; }
+.dashboard .chart-area { height: 192px; }
+.dashboard .chart-loading { min-height: 192px; }
+.dashboard-details { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(290px, 1fr); gap: 18px; align-items: start; }
+.dashboard-courses, .dashboard-semesters { min-width: 0; padding: 20px; }
+.dashboard .dashboard-link { display: inline-flex; align-items: center; gap: 6px; color: #2c6854; font-size: 12px; white-space: nowrap; }
+.dashboard .dashboard-link:hover { text-decoration: underline; }
+.dashboard-courses table { table-layout: fixed; font-size: 12px; }
+.dashboard-courses th { padding: 9px 0; background: #f6f8f7; font-size: 11px; font-weight: 500; }
+.dashboard-courses td { padding: 12px 0; }
+.dashboard-courses th:first-child, .dashboard-courses td:first-child { padding-left: 12px; width: 68%; padding-right: 16px; }
+.dashboard-courses th:nth-child(n+2), .dashboard-courses td:nth-child(n+2) { text-align: right; }
+.dashboard-courses th:last-child, .dashboard-courses td:last-child { padding-right: 12px; }
+.dashboard-courses td strong { display: block; font-size: 12px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+.dashboard-courses td small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+.dashboard-course-score { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dashboard-count { border-radius: 5px; padding: 4px 7px; background: #f1f4f2; color: #5d7168; }
+.dashboard-semester-list { max-height: 370px; overflow-y: auto; scrollbar-width: thin; }
+.dashboard-semester-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; border-bottom: 1px solid #edf0ee; }
+.dashboard-semester-row:first-child { padding-top: 4px; }
+.dashboard-semester-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+.dashboard-semester-row strong { display: block; font-size: 12px; font-weight: 500; line-height: 1.5; }
+.dashboard-semester-row small { display: block; margin-top: 5px; font-size: 11px; color: var(--muted); }
+.dashboard-semester-row b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dashboard-no-data { color: var(--muted); font-size: 13px; padding: 24px 0; text-align: center; }
+.dashboard-empty { padding: 60px 24px; display: flex; flex-direction: column; align-items: center; text-align: center; color: var(--muted); }
+.dashboard-empty > svg { color: #26765e; }
+.dashboard-empty h3 { color: #263a31; font-size: 19px; margin-bottom: 0; }
+.dashboard-empty p { font-size: 13px; line-height: 1.8; max-width: 360px; margin-bottom: 22px; }
+@media (max-width: 1100px) {
+  .dashboard-overview { grid-template-columns: 240px minmax(0, 1fr); }
+  .dashboard-summary { padding: 22px 18px; }
+  .dashboard-trend { padding: 20px 16px 14px; }
+  .dashboard-details { grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr); }
+  .dashboard-courses, .dashboard-semesters { padding: 16px; }
+}
+@media (max-width: 850px) {
+  .dashboard-overview { grid-template-columns: 1fr; }
+  .dashboard-summary { display: grid; grid-template-columns: 1fr 1.4fr; column-gap: 24px; border-right: 0; border-bottom: 1px solid #dfeae5; padding: 20px; }
+  .dashboard-score { margin-top: 6px; grid-row: 2; }
+  .dashboard-score strong { font-size: 36px; }
+  .dashboard-scope { grid-column: 1; margin: 6px 0 0; font-size: 10px; }
+  .dashboard-stats { grid-column: 2; grid-row: 1 / 4; border-top: 0; border-left: 1px solid #d5e4dd; padding: 0 0 0 22px; align-content: center; }
+  .dashboard-details { grid-template-columns: 1fr; }
+  .dashboard-semester-list { max-height: 310px; }
+}
+@media (max-width: 480px) {
+  .dashboard { gap: 12px; }
+  .dashboard-summary { padding: 18px 16px; column-gap: 12px; grid-template-columns: 1fr 1.15fr; }
+  .dashboard-score strong { font-size: 32px; }
+  .dashboard-stats { gap: 12px; padding-left: 14px; grid-template-columns: 1fr; }
+  .dashboard-stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .dashboard-stats dt { font-size: 10px; }
+  .dashboard-stats dd { font-size: 18px; margin: 0; }
+  .dashboard-stats dd small { display: block; font-size: 9px; }
+  .dashboard .panel-heading { margin-bottom: 14px; }
+  .dashboard-trend { padding: 18px 12px 12px; }
+  .dashboard .chart-area { height: 180px; }
+  .dashboard-courses th:first-child, .dashboard-courses td:first-child { width: 64%; }
+}

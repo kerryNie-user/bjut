@@ -145,7 +145,7 @@ export function SettingsPage() {
     </section>
     <LearningAccountSettings />
     <section className="panel settings-section"><div className="settings-heading"><Save size={18} /><div><h3>自动同步</h3><span>后台每日连接教务系统</span></div></div>
-      <div className="sync-status-row"><span title={latestSync?.status !== "succeeded" ? "教务未连接" : undefined}><button className="primary-button" type="button" disabled={busy !== null || !state.data.hasPassword || latestSync?.status !== "succeeded"} onClick={synchronizeNow}><RefreshCw size={15} className={busy === "connect" ? "spin" : ""} />{busy === "connect" ? "正在联网" : "立即联网同步"}</button></span></div>
+      <div className="sync-status-row"><span title={latestSync?.status !== "succeeded" ? "教务未连接" : undefined}><button className="primary-button" type="button" disabled={busy !== null || !state.data.hasPassword} onClick={synchronizeNow}><RefreshCw size={15} className={busy === "connect" ? "spin" : ""} />{busy === "connect" ? "正在联网" : "立即联网同步"}</button></span></div>
       <div className="settings-form"><label><span>每日同步时间</span><input type="time" value={syncTime} onChange={(event) => setSyncTime(event.target.value)} required /></label><label className="wide-field"><span>教务系统地址</span><input type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required /></label><label className="settings-check"><input type="checkbox" checked={weightedOnly} disabled={busy !== null} onChange={(event) => changeWeightedOnly(event.target.checked)} />只看计入最终加权</label></div>
     </section>
     <section className="panel settings-section"><div className="settings-heading"><Globe2 size={18} /><div><h3>本地访问</h3><span>重启后访问 http://{localDomain.trim().toLowerCase()}</span></div></div>

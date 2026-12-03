@@ -2,25 +2,31 @@ import { load } from 'cheerio';
 import { parseCourses, parseMaterials, trustedUrl, type LearningCourse } from './parser.js';
 import { LearningSession } from './session.js';
 import type { DownloadItem } from './downloads.js';
+import type { LearningJobControl } from './job-control.js';
 const origin='https://mooc2-ans.chaoxing.com';
 export class LearningScanner {
- constructor(private session:LearningSession){}
+ constructor(private session:LearningSession, private control?:LearningJobControl){}
+ private text(url:string,init?:RequestInit) {
+  const signal=this.control ? init?.signal ? AbortSignal.any([this.control.signal,init.signal]) : this.control.signal : init?.signal;
+  const read=()=>this.session.text(url,signal?{...init,signal}:init);
+  return this.control ? this.control.run(read) : read();
+ }
  async courses() {
-  const landing=await this.session.text(`${origin}/visit/interaction`);
+  const landing=await this.text(`${origin}/visit/interaction`);
   const form=load(landing.html);const initial=parseCourses(landing.html,landing.url);
   const found=new Map<string,LearningCourse>(initial.courses.map(c=>[c.id,c]));
   const queue=['0',...initial.folders];const visited=new Set<string>();
   while(queue.length){const folder=queue.shift()!;if(visited.has(folder))continue;visited.add(folder);
    if(visited.size>1000)throw new Error('课程目录过多，扫描已停止');
    const body=new URLSearchParams({courseType:'1',courseFolderId:folder,query:'',pageHeader:form('#stuPageHeader').attr('value')||'0',single:form('#single').attr('value')||'',superstarClass:form('#superstarClass').attr('value')||'',isFirefly:form('#isFirefly').attr('value')||'0',fid:form('#filterFid').attr('value')||'',from:form('#from').attr('value')||''});
-   const result=await this.session.text(`${origin}/mooc2-ans/visit/courselistdata`,{method:'POST',body});
+   const result=await this.text(`${origin}/mooc2-ans/visit/courselistdata`,{method:'POST',body});
    if (/passport2\.chaoxing\.com\/login/.test(result.url) || /id=["'](?:phone|pwd)["']/.test(result.html)) throw new Error('学习通会话已失效，请重新登录');
    const parsed=parseCourses(result.html,result.url);parsed.courses.forEach(c=>found.set(c.id,c));queue.push(...parsed.folders);
   }
   return [...found.values()];
  }
  async *materials(course:LearningCourse,signal:AbortSignal):AsyncGenerator<{items:DownloadItem[];unavailable:string[]}> {
-  const page=await this.session.text(course.url,{signal});const $=load(page.html);
+  const page=await this.text(course.url,{signal});const $=load(page.html);
   const direct=$('[src],[href],[data-url]').map((_,e)=>$(e).attr('src')||$(e).attr('href')||$(e).attr('data-url')||'').get().find(s=>s.includes('/coursedata/stu-datalist'));
   let base:URL;
   if(direct)base=new URL(trustedUrl(direct,page.url));
@@ -32,7 +38,7 @@ export class LearningScanner {
   const queue=[{url:base.href,path:[] as string[]}];const visited=new Set<string>();
   while(queue.length){signal.throwIfAborted();const entry=queue.shift()!;if(visited.has(entry.url))continue;visited.add(entry.url);
    if(visited.size>10000)throw new Error('资料目录过多，扫描已停止');
-   const result=await this.session.text(entry.url,{signal});const dom=load(result.html);
+   const result=await this.text(entry.url,{signal});const dom=load(result.html);
    if(!dom('.dataBody,#courseDataContent,.NoResult').length)throw new Error('资料页面未正常返回，可能登录已过期；未将其视为空课程');
    const parsed=parseMaterials(result.html,result.url,course);
    yield {items:parsed.items.map(i=>({...i,folders:entry.path})),unavailable:parsed.unavailable};

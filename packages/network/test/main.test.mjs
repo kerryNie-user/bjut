@@ -3,10 +3,11 @@ import { test } from "node:test";
 
 import { main } from "../src/main.mjs";
 
-function harness({ probe, probes, credentials = null, loginResult = { success: true }, campusOnline = true, ssid = null, ssids, wifiCandidate = null } = {}) {
+function harness({ probe, probes, credentials = null, loginResult = { success: true }, campusOnline = false, campusVerified = true, dormOnline = false, dormVerified = true, ssid = null, ssids, wifiCandidate = null } = {}) {
   const messages = [];
   const logs = [];
   const calls = [];
+  const counts = { probes: 0, scans: 0 };
   let probeIndex = 0;
   let ssidIndex = 0;
   let savedCredentials = credentials;
@@ -16,7 +17,7 @@ function harness({ probe, probes, credentials = null, loginResult = { success: t
       log: (message, fields) => { messages.push(message); logs.push({ level: "info", message, fields }); },
       error: (message, fields) => { messages.push(message); logs.push({ level: "error", message, fields }); },
     },
-    probeNetworkImpl: async () => probes?.[probeIndex++] ?? probe ?? { state: "online", probe: "fixture" },
+    probeNetworkImpl: async () => { counts.probes++; return probes?.[probeIndex++] ?? probe ?? { state: "online", probe: "fixture" }; },
     credentialStore: {
       get: async () => savedCredentials,
       set: async (value) => { savedCredentials = value; },
@@ -24,11 +25,12 @@ function harness({ probe, probes, credentials = null, loginResult = { success: t
     },
     promptCredentialsImpl: async () => ({ username: "student", password: "secret" }),
     campusAdapter: {
-      status: async () => { calls.push({ adapter: "campus-status" }); return { online: campusOnline, transport: "physical_wifi" }; },
+      status: async (value) => { calls.push({ adapter: "campus-status", value }); return { online: calls.some(call => call.adapter === "campus") ? campusVerified : campusOnline, transport: "physical_wifi" }; },
       login: async (value) => { calls.push({ adapter: "campus", value }); return loginResult; },
       logout: async () => ({ success: true }),
     },
     dormAdapter: {
+      status: async (value) => { calls.push({ adapter: "dorm-status", value }); return { online: calls.some(call => call.adapter === "dorm") ? dormVerified : dormOnline }; },
       login: async (value) => { calls.push({ adapter: "dorm", value }); return { ...loginResult, context: { clientIp: "10.0.0.2" } }; },
       logout: async () => ({ success: true }),
     },
@@ -46,10 +48,10 @@ function harness({ probe, probes, credentials = null, loginResult = { success: t
       return { url: "http://127.0.0.1:17321" };
     },
     readWifiSsidImpl: async () => ssids?.[ssidIndex++] ?? ssid,
-    findPreferredWifiImpl: async () => wifiCandidate,
+    findPreferredWifiImpl: async () => { counts.scans++; return wifiCandidate; },
     connectWifiImpl: async (candidate) => { calls.push({ adapter: "wifi", value: candidate }); },
   };
-  return { options, messages, logs, calls, credentials: () => savedCredentials, state: () => savedState };
+  return { options, messages, logs, calls, counts, credentials: () => savedCredentials, state: () => savedState };
 }
 
 test("does nothing when Internet access already exists", async () => {
@@ -79,8 +81,8 @@ test("interactive first login stores credentials and routes to dorm adapter", as
   });
   assert.equal(await main(["login"], h.options), 0);
   assert.deepEqual(h.credentials(), { username: "student", password: "secret" });
-  assert.equal(h.calls[0].adapter, "dorm");
-  assert.equal(h.calls[0].value.credentials.password, "secret");
+  assert.deepEqual(h.calls.map(call => call.adapter), ["dorm-status", "dorm", "dorm-status"]);
+  assert.equal(h.calls[1].value.credentials.password, "secret");
   assert.equal(h.state().environment, "dorm");
   assert.doesNotMatch(JSON.stringify(h.state()), /secret|student/);
 });
@@ -154,8 +156,9 @@ test("routes bjut_wifi to the wlgn campus portal when generic probes fail", asyn
   });
 
   assert.equal(await main(["login", "--non-interactive"], h.options), 0);
-  assert.equal(h.calls[0].adapter, "campus");
-  assert.equal(h.calls[0].value.portalUrl, "http://wlgn.bjut.edu.cn/");
+  assert.deepEqual(h.calls.map(call => call.adapter), ["campus-status", "campus", "campus-status"]);
+  assert.equal(h.calls[1].value.portalUrl, "http://wlgn.bjut.edu.cn/");
+  assert.deepEqual(h.counts, { probes: 0, scans: 0 });
 });
 
 test("authenticates bjut_wifi when TUN is online but the campus session is not", async () => {
@@ -167,7 +170,7 @@ test("authenticates bjut_wifi when TUN is online but the campus session is not",
   });
 
   assert.equal(await main(["login", "--non-interactive"], h.options), 0);
-  assert.deepEqual(h.calls.map((call) => call.adapter), ["campus-status", "campus"]);
+  assert.deepEqual(h.calls.map((call) => call.adapter), ["campus-status", "campus", "campus-status"]);
   assert.match(JSON.stringify(h.logs), /校园网会话验证完成/);
 });
 
@@ -191,5 +194,63 @@ test("connects the strongest visible BJUT Wi-Fi before authenticating", async ()
   assert.equal(await main(["login", "--non-interactive"], h.options), 0);
   assert.equal(h.calls[0].adapter, "wifi");
   assert.equal(h.calls[0].value.ssid, candidate.ssid);
-  assert.equal(h.calls[1].adapter, "dorm");
+  assert.deepEqual(h.calls.map(call => call.adapter), ["wifi", "dorm-status", "dorm", "dorm-status"]);
+  assert.equal(h.counts.scans, 1);
+});
+
+test("checks a known dorm session without public probes or Wi-Fi scans, then verifies authentication", async () => {
+  const h = harness({
+    probe: { state: "online", environment: "campus", portalUrl: "http://wlgn.bjut.edu.cn/" },
+    credentials: { username: "student", password: "secret" },
+    ssid: "bjut-sushe-5G-test",
+  });
+  assert.equal(await main(["login", "--non-interactive"], h.options), 0);
+  assert.deepEqual(h.calls.map(call => call.adapter), ["dorm-status", "dorm", "dorm-status"]);
+  assert.equal(new URL(h.calls[1].value.portalUrl).hostname, "10.21.221.98");
+  assert.deepEqual(h.calls[2].value.context, { clientIp: "10.0.0.2" });
+  assert.deepEqual(h.counts, { probes: 0, scans: 0 });
+  assert.doesNotMatch(JSON.stringify(h.logs), /student|secret/);
+});
+
+test("does not report dorm success or save state when the portal session remains offline", async () => {
+  const h = harness({ credentials: { username: "student", password: "secret" }, ssid: "bjut-sushe-5G-test", dormVerified: false });
+  assert.equal(await main(["login", "--non-interactive"], h.options), 1);
+  assert.equal(h.state(), null);
+  assert.match(h.messages.join(" "), /联网复核未通过/);
+  assert.doesNotMatch(h.messages.join(" "), /宿舍网认证成功/);
+  assert.deepEqual(h.counts, { probes: 0, scans: 0 });
+});
+
+test("status and diagnostic commands require a dorm portal check even when public Internet is online", async () => {
+  for (const command of ["status", "test"]) {
+    const h = harness({ ssid: "bjut-sushe-5G-test" });
+    assert.equal(await main([command], h.options), 0);
+    assert.match(h.messages.join(" "), /等待认证，环境：宿舍网/);
+    assert.doesNotMatch(h.messages.join(" "), /已经联网/);
+    assert.deepEqual(h.calls.map(call => call.adapter), ["dorm-status"]);
+    assert.deepEqual(h.counts, { probes: 0, scans: 0 });
+  }
+});
+
+test("accepts an already verified dorm session without starting login", async () => {
+  const h = harness({ ssid: "bjut-sushe-5G-test", dormOnline: true });
+  assert.equal(await main(["login", "--non-interactive"], h.options), 0);
+  assert.deepEqual(h.calls.map(call => call.adapter), ["dorm-status"]);
+  assert.equal(h.credentials(), null);
+  assert.match(h.messages.join(" "), /无需重复认证/);
+});
+
+test("does not treat an unverified discovered dorm network as online", async () => {
+  const h = harness({ probe: { state: "online", environment: "dorm", portalUrl: "http://10.21.221.98/a79.htm" } });
+  assert.equal(await main(["login", "--non-interactive"], h.options), 2);
+  assert.deepEqual(h.calls.map(call => call.adapter), ["dorm-status"]);
+  assert.doesNotMatch(h.messages.join(" "), /已经联网/);
+});
+
+test("reports safe failure metadata when session verification rejects a sensitive URL", async () => {
+  const h = harness({ ssid: "bjut-sushe-5G-test" });
+  h.options.dormAdapter.status = async () => { throw Object.assign(new Error("http://10.21.221.98/?user_account=student&user_password=secret"), { code: "EPERM" }); };
+  assert.equal(await main(["status"], h.options), 1);
+  assert.match(JSON.stringify(h.logs), /EPERM/);
+  assert.doesNotMatch(JSON.stringify(h.logs), /student|secret|user_password/);
 });
