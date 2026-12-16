@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { getSyncRuns } from "../api";
 import { LearningProgress } from './LearningProgress';
-import { BookOpen, TableProperties, CalendarDays, ClipboardList, LayoutDashboard, Settings, Wifi } from "lucide-react";
+import { BookOpen, TableProperties, CalendarDays, ClipboardList, LayoutDashboard, Mail, Settings, Wifi } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
@@ -23,6 +23,7 @@ const navigationGroups = [
   {
     label: "工具",
     items: [
+      { to: "/mail", label: "邮箱", icon: Mail },
       { to: "/network", label: "网络", icon: Wifi },
       { to: "/settings", label: "设置", icon: Settings },
     ],
@@ -34,6 +35,7 @@ const titles: Readonly<Record<string, string>> = {
   "/courses": "成绩明细",
   "/timetable": "课表",
   "/exams": "考试安排",
+  "/mail": "MY 邮箱",
   "/network": "网络连接",
   "/learning": "学习通资料",
   "/settings": "设置",

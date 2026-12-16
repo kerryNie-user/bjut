@@ -3,11 +3,19 @@ import { useState } from "react";
 
 import { loginNetwork, requestWifiNameAccess, type NetworkStatus } from "../api";
 import { useToast } from "../components/ToastProvider";
+import { NetworkBilling } from "../components/NetworkBilling";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
 import { networkLabel, safePortal, wifiLabel } from '../network-presentation';
 import "../network.css";
 
 export function NetworkPage() {
+  return <div className="network-page">
+    <NetworkBilling />
+    <ConnectionPanel />
+  </div>;
+}
+
+function ConnectionPanel() {
   const { state, reload } = useNetworkStatus();
   const { notify } = useToast();
   const [loggingIn, setLoggingIn] = useState(false);

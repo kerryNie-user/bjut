@@ -1,3 +1,4 @@
+import { mailMessageSchema, mailOverviewSchema, networkBillingSchema } from "../domain/campus.js";
 import { z } from "zod";
 import { beginAutomaticAcademicSync, finishAutomaticAcademicSync, pauseAutomaticAcademicSync, resetAutomaticAcademicSync, resumeAutomaticAcademicSync } from "./academic-sync-policy";
 import { timetableViewSchema } from '../domain/timetable.js';
@@ -314,4 +315,25 @@ export async function requestWifiNameAccess(): Promise<void> {
   const response = await mutationResponse("/api/network/wifi-authorization", { method: "POST" });
   const result = z.object({opened:z.literal(true)}).safeParse(await responsePayload(response));
   if (!result.success) throw new ApiError("INVALID_RESPONSE", "无法打开 Wi-Fi 名称授权窗口");
+}
+
+async function campusRequest<T>(path: string, body: object, schema: z.ZodType<T>): Promise<T> {
+  const response = await mutationResponse(path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const parsed = schema.safeParse(await response.json().catch(() => null));
+  if (!parsed.success) throw new ApiError("INVALID_RESPONSE", "校园服务返回了无法识别的数据，请稍后刷新");
+  return parsed.data;
+}
+
+export const getMailOverview = (refresh = false) => campusRequest("/api/mail", { refresh }, mailOverviewSchema);
+export const getMailMessage = (mailboxId: string, messageId: string) =>
+  campusRequest("/api/mail/message", { mailboxId, messageId }, mailMessageSchema);
+export const getNetworkBilling = (refresh = false) => campusRequest("/api/network/billing", { refresh }, networkBillingSchema);
+
+export async function openMailbox(id: string) {
+  const result = await campusRequest("/api/mail/open", { id }, z.object({
+    path: z.string().regex(/^\/api\/mail\/launch\/[a-zA-Z0-9_-]{32}$/),
+  }));
+  return result.path;
 }

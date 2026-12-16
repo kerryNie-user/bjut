@@ -1,3 +1,4 @@
+.network-page { display: grid; gap: var(--section-gap); grid-template-columns: minmax(0, 1fr); }
 .network-panel { padding: var(--panel-padding); container-type: inline-size; }
 .network-overview {
   display: flex;

@@ -9,6 +9,10 @@ import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 
 import { registerErrorHandler } from "./api/error-handler.js";
+import { registerCampusRoutes } from "./api/campus.js";
+import { CampusService, type BillingClient } from "./campus/service.js";
+import type { PortalLogin } from "./campus/portal.js";
+import { JfselfClient } from "./jfself/client.js";
 import { registerExamRoutes } from "./api/exams.js";
 import { registerGradeRoutes } from "./api/grades.js";
 import { registerImportRoute } from "./api/import.js";
@@ -53,6 +57,8 @@ interface BuildServerOptions {
   readonly platform?: NodeJS.Platform;
   readonly timetableAdapter?: TimetableAdapter;
   readonly examAdapter?: ExamAdapter;
+  readonly portalLogin?: PortalLogin;
+  readonly billingClient?: BillingClient;
 }
 
 export function buildServer(options: BuildServerOptions = {}) {
@@ -92,6 +98,8 @@ export function buildServer(options: BuildServerOptions = {}) {
     csrfToken,
   });
   registerNetworkRoutes(app, { network: networkService });
+  const campus = new CampusService(settings, credentials, options.billingClient ?? new JfselfClient(), options.portalLogin);
+  registerCampusRoutes(app, campus);
   const timetable = new TimetableRepository(database);
   registerLearningRoutes(app,()=>({
     timetable:timetable.view().terms.flatMap(term=>(timetable.view(term.code).snapshot?.lessons??[]).map(lesson=>({name:lesson.name,termCode:term.code,termName:term.code}))),
@@ -117,7 +125,10 @@ export function buildServer(options: BuildServerOptions = {}) {
     settings,
     credentials,
     localDomainController,
-    onCredentialsChanged: () => networkService.credentialsChanged?.(),
+    onCredentialsChanged: () => {
+      campus.clear();
+      networkService.credentialsChanged?.();
+    },
     ...(scheduler === null ? {} : {
       onCredentialsSaved: () => scheduler.syncNow(),
       onSyncSettingsChanged: () => scheduler.reschedule(),

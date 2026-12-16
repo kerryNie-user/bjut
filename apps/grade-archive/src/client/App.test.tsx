@@ -66,4 +66,16 @@ describe("application shell", () => {
     expect(await screen.findByRole("region", { name: "考试安排" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/exams");
   });
+
+  it("restores the MY mailbox and highlights its navigation link", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => "/mail", setItem: vi.fn() });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "MY 邮箱" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "邮箱" })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByRole("region", { name: "我的邮箱" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/mail");
+  });
 });

@@ -4,6 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../components/ToastProvider";
 import { NetworkPage } from "./NetworkPage";
 
+vi.mock("../api", async importOriginal => ({
+  ...await importOriginal<typeof import("../api")>(),
+  getNetworkBilling: vi.fn(async () => ({
+    checkedAt: "2026-12-16T01:00:00Z", balance: 19.5, source: "my", subscriptions: null,
+  })),
+}));
+
 function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 }
@@ -21,6 +28,13 @@ describe("NetworkPage", () => {
     expect(screen.getByText("bjut-sushe-5G-pFp4")).toBeInTheDocument();
     expect(screen.getByText("尚未核验")).toBeInTheDocument();
     expect(screen.queryByText("未识别")).not.toBeInTheDocument();
+  });
+
+  it("checks the balance even if Wi-Fi detection fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ code: "NETWORK_SERVICE_ERROR", message: "无法读取 Wi-Fi" }, 502)));
+    render(<ToastProvider><NetworkPage /></ToastProvider>);
+    expect(await screen.findByText("无法检查网络")).toBeVisible();
+    expect(await screen.findByText("19.50")).toBeVisible();
   });
 
   it("shows a detected captive portal with an explicit login control", async () => {

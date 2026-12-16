@@ -142,7 +142,11 @@ export function SettingsPage() {
   if (state.status === "error") return <div className="error-banner" role="alert">{state.error.message}</div>;
 
   return <div className="settings-stack">
-    <section className="panel settings-section"><div className="settings-heading"><KeyRound size={18} /><div><h3>教务凭据</h3><span>{state.data.hasPassword ? "密码已配置" : "尚未配置密码"}</span></div></div>
+    <section className="panel settings-section"><div className="settings-heading"><KeyRound size={18} /><div>
+      <h3>教务凭据</h3>
+      <span>{state.data.hasPassword ? "密码已配置" : "尚未配置密码"}</span>
+      <span>MY 邮箱和校园网共用此账号密码</span>
+    </div></div>
       <form noValidate className="settings-form credentials-form" onSubmit={(event) => { event.preventDefault(); submitCredentials(); }}><label><span>教务账号</span><input aria-label="教务账号" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required /></label><label><span>教务密码</span><span className="password-input"><input aria-label="教务密码" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder={state.data.hasPassword ? "输入新密码以更新" : "输入密码"} required /><button className="password-toggle" type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <Eye size={17} /> : <EyeOff size={17} />}</button></span></label><div className="form-actions"><UpdateButton variant="primary" type="submit" busy={busy === "credentials"} success={savedAction === "credentials" ? saveVersion : 0} disabled={busy !== null || !username.trim() || !password}>保存凭据</UpdateButton></div></form>
     </section>
     <LearningAccountSettings />

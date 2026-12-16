@@ -1,0 +1,175 @@
+import { ChevronDown, ExternalLink, Mail, MailOpen } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+
+import type { Inbox, MailMessage, MailOverview } from "../../domain/campus";
+import { getMailMessage, getMailOverview, openMailbox } from "../api";
+import { CampusPanel, campusError } from "../components/CampusPanel";
+import { Button } from "../components/ui/Button";
+import "../mail.css";
+
+const receivedTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+});
+
+// 部分纯文本邮件夹有链接标签。只提取网址和文字，不渲染原始 HTML。
+function MessageText({ text }: Pick<MailMessage, "text">) {
+  const links = /<a\s+href\s*=\s*(["'])(https?:\/\/[^\s<>"']+)\1\s*>([^<>]*)<\/a\s*>|https?:\/\/[^\s<>"'“”‘’，。；！？、【】（）]+/gi;
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(links)) {
+    const [part, , target, label] = match;
+    const href = target ? target.replace(/&amp;/gi, "&") : part.replace(/[.,;:!?]+$/, "").replace(/[)\]]$/, last => {
+      const open = last === ")" ? "(" : "[";
+      return part.includes(open) ? last : "";
+    });
+    try {
+      const url = new URL(href);
+      if (url.username || url.password) continue;
+    } catch { continue; }
+    parts.push(text.slice(cursor, match.index),
+      <a key={match.index} href={href} target="_blank" rel="noopener noreferrer">{label?.trim() || href}</a>);
+    cursor = match.index + (target ? part.length : href.length);
+  }
+  return <div className="message-text" dir="auto">{parts}{text.slice(cursor)}</div>;
+}
+
+type Content = { status: "loading" } | { status: "ready"; body: MailMessage } | { status: "failed"; error: string };
+
+function Message({ mailboxId, message }: { mailboxId: string; message: Inbox["messages"][number] }) {
+  const bodyId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [content, setContent] = useState<Content | null>(null);
+  const { subject, from, receivedAt, unread, summary } = message;
+  const sent = Date.parse(receivedAt);
+
+  async function read() {
+    setContent({ status: "loading" });
+    try {
+      const body = await getMailMessage(mailboxId, message.id);
+      setContent({ status: "ready", body });
+    } catch (cause) {
+      setContent({ status: "failed", error: campusError(cause, "暂时无法读取邮件正文。") });
+    }
+  }
+
+  function toggle() {
+    setExpanded(!expanded);
+    if (!expanded && (!content || content.status === "failed")) void read();
+  }
+
+  return <li className={unread ? "is-unread" : undefined}>
+    <button className="message-row" type="button" aria-expanded={expanded}
+      aria-controls={expanded ? bodyId : undefined} onClick={toggle}>
+      <span className="message-state" role="img" aria-label={unread ? "未读" : "已读"} />
+      <span className="message-from">{from || "发件人未知"}</span>
+      <span className="message-subject">{subject || "无主题"}</span>
+      <time dateTime={receivedAt}>{Number.isFinite(sent) ? receivedTime.format(sent) : "时间未知"}</time>
+      <ChevronDown size={15} aria-hidden="true" />
+    </button>
+    {expanded && <article id={bodyId} className="message-body" aria-label="邮件正文">
+      {content?.status === "loading" && <div className="message-hint" role="status">正在读取全文…</div>}
+      {content?.status === "failed" && <>
+        <div role="alert" className="message-failure">
+          <span>{content.error}</span>
+          <Button onClick={() => void read()}>重试</Button>
+        </div>
+        {summary && <div className="message-preview"><strong>邮件摘要</strong>{summary}</div>}
+      </>}
+      {content?.status === "ready" && (content.body.text.trim()
+        ? <MessageText text={content.body.text} />
+        : <div className="message-hint" role="status">此邮件没有可显示的文字正文，可进入邮箱查看原件。</div>)}
+    </article>}
+  </li>;
+}
+
+function InboxList({ box, multiple }: { box: MailOverview["mailboxes"][number]; multiple: boolean }) {
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const { inbox, notice, address } = box;
+  const messages = inbox?.messages ?? [];
+  const visible = messages.some(message => !unreadOnly || message.unread);
+  return <section className="inbox" aria-label={`${address} 收件箱`}>
+    <div className="inbox-heading">
+      <div>
+        <h4>{multiple ? address : "收件箱"}</h4>
+        {inbox && <span>最近 {messages.length} 封 · 共 {inbox.total} 封</span>}
+      </div>
+      {messages.length > 0 && <div className="inbox-filter" role="group" aria-label="筛选最近来信">
+        <button type="button" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>全部</button>
+        <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>未读</button>
+      </div>}
+    </div>
+    {notice && <p className="notice">{notice}</p>}
+    {visible ? (
+      <ul>{messages.map(message => (!unreadOnly || message.unread) &&
+        <Message key={message.id} mailboxId={box.id} message={message} />)}</ul>
+    ) : inbox?.total === 0 ? <p role="status">收件箱暂无邮件</p>
+      : unreadOnly ? <p role="status">最近 {messages.length} 封中没有未读邮件</p>
+      : !notice && <p role="status">暂时无法读取最近来信，请进入邮箱查看。</p>}
+  </section>;
+}
+
+function Mailboxes({ data }: { data: MailOverview }) {
+  const [opening, setOpening] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const Icon = data.unread ? Mail : MailOpen;
+
+  async function enter(id: string) {
+    const tab = window.open("", "_blank");
+    if (!tab) {
+      setError("浏览器已拦截新窗口，请允许此网站打开弹窗后重试。");
+      return;
+    }
+    tab.opener = null;
+    setError("");
+    setOpening(id);
+    try {
+      const target = new URL(await openMailbox(id), window.location.origin);
+      if (target.origin !== window.location.origin || target.username || target.password) throw new Error();
+      if (!tab.closed) tab.location.replace(target.href);
+    } catch (cause) {
+      tab.close();
+      setError(campusError(cause, "无法打开邮箱，请刷新后重试。"));
+    } finally {
+      setOpening(null);
+    }
+  }
+
+  return <>
+    <div className="campus-summary">
+      <div className="campus-metric">
+        <Icon size={26} aria-hidden="true" />
+        <div>
+          <span>未读邮件</span>
+          <strong>{data.unread}<small>封</small></strong>
+        </div>
+      </div>
+      <div className="campus-items">
+        <h4>已绑定邮箱</h4>
+        {data.mailboxes.length === 0 && <p>暂无绑定邮箱，请前往 MY 门户绑定。</p>}
+        {data.mailboxes.map(box => (
+          <div className="campus-item mailbox" key={box.id}>
+            <div>
+              <strong>{box.address}</strong>
+              {data.mailboxes.length > 1 && <p>未读 {box.unread} 封</p>}
+            </div>
+            <Button variant="primary" onClick={() => void enter(box.id)} disabled={opening !== null}
+              aria-label={data.mailboxes.length > 1 ? `进入邮箱 ${box.address}` : "进入邮箱"}>
+              <ExternalLink size={15} aria-hidden="true" />{opening === box.id ? "正在打开" : "进入邮箱"}
+            </Button>
+          </div>
+        ))}
+      </div>
+    </div>
+    {error && <p className="error-banner mailbox-error" role="alert">{error}</p>}
+    {data.mailboxes.map(box => <InboxList box={box} multiple={data.mailboxes.length > 1} key={box.id} />)}
+  </>;
+}
+
+export function MailPage() {
+  return (
+    <CampusPanel title="我的邮箱" refreshLabel="刷新邮箱" load={getMailOverview}
+      portal={{ href: "https://my.bjut.edu.cn/", label: "MY 门户" }}>
+      {data => <Mailboxes key={data.checkedAt} data={data} />}
+    </CampusPanel>
+  );
+}
