@@ -1,8 +1,8 @@
+export type { LearningFile, LearningMaterials, LearningFileAction } from '../domain/learning-materials';
+
 export interface LearningCourse {
   id: string;
   name: string;
-  termCode?: string | null;
-  termName?: string;
 }
 
 export interface LearningCheck {
@@ -11,6 +11,7 @@ export interface LearningCheck {
   unavailable: number;
   failed: boolean;
   checking?: boolean;
+  revision?: string;
 }
 
 export interface LearningJob {
@@ -37,16 +38,12 @@ export interface LearningStatus {
   busy: boolean;
   loginError?: string;
   courses: LearningCourse[];
+  selectedCourseIds: string[];
+  libraryId: string;
   job: LearningJob;
 }
 
 export const LEARNING_REFRESH_EVENT = 'bjut:learning-refresh';
-export const ALL_TERMS = '__all__';
-export const UNMATCHED_TERM = '__unmatched__';
-
-export function courseTermKey(course: LearningCourse): string {
-  return course.termCode || UNMATCHED_TERM;
-}
 
 export function isLearningJobActive(job: LearningJob | undefined | null): boolean {
   return !!job && ['running', 'pausing', 'paused', 'cancelling'].includes(job.state);

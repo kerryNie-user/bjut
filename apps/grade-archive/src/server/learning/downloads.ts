@@ -1,54 +1,145 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join, dirname, parse } from "node:path";
+import { constants, createReadStream, createWriteStream } from "node:fs";
+import { copyFile, link, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import type { PendingReason } from "../../domain/learning-materials.js";
 
 export interface DownloadItem { id: string; courseId: string; courseName: string; name: string; version: string; url: string; folders?: string[]; }
+type Material = Omit<DownloadItem, "url">;
 interface Receipt { path: string; sha256: string; bytes: number; }
+type ManualRecord = { state: "marked" } | ({ state: "linked" } & Receipt);
+export interface DownloadInspection {
+  state: "pending" | "downloaded" | "marked" | "linked";
+  localName?: string;
+  path?: string;
+  pendingReason?: PendingReason;
+}
+
 export function safeName(value: string) {
   const cleaned = value.normalize("NFC").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/g, "").slice(0, 120);
   return !cleaned || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(cleaned) ? `_${cleaned || "file"}` : cleaned;
 }
+
+const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+
 async function hashFile(path: string) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
   return hash.digest("hex");
 }
-export class DownloadStore {
-  private pending = new Set<string>();
-  constructor(private root: string, private account: string, private metadataRoot = join(root, ".receipts")) {}
-  async isDownloaded(item: DownloadItem) {
-    const accountKey=createHash('sha256').update(this.account).digest('hex').slice(0,20);
-    const key=createHash('sha256').update(JSON.stringify([item.courseId,item.id,item.version])).digest('hex');
-    try {
-      const receipt=JSON.parse(await readFile(join(this.metadataRoot,accountKey,`${key}.json`),'utf8')) as Receipt;
-      if(dirname(receipt.path)!==join(this.root,safeName(item.courseName),...(item.folders??[]).map(safeName)))return false;
-      return (await stat(receipt.path)).size===receipt.bytes && await hashFile(receipt.path)===receipt.sha256;
-    } catch {return false;}
+
+async function readRecord<T>(path: string): Promise<T | null> {
+  try { return JSON.parse(await readFile(path, "utf8")) as T; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return null;
+    throw error;
   }
-  async download(item: DownloadItem, request: (url: string) => Promise<Response>, signal?: AbortSignal) {
-    const accountKey = createHash("sha256").update(this.account).digest("hex").slice(0, 20);
-    const key = createHash("sha256").update(JSON.stringify([item.courseId, item.id, item.version])).digest("hex");
-    if (this.pending.has(key)) throw new Error("该文件正在下载");
-    this.pending.add(key);
-    const folder = join(this.root, safeName(item.courseName), ...(item.folders ?? []).map(safeName));
-    const receipts = join(this.metadataRoot, accountKey);
-    const receiptPath = join(receipts, `${key}.json`);
-    let destination = join(folder, safeName(item.name));
-    let owned = false;
-    try { const receipt = JSON.parse(await readFile(receiptPath, "utf8")) as Receipt; if (dirname(receipt.path) === folder) { destination = receipt.path; owned = true; } } catch {}
-    if (!owned) { const original = parse(destination); let suffix = 2; while (await stat(destination).then(() => true, () => false)) destination = join(folder, `${original.name} (${suffix++})${original.ext}`); }
-    const temporary = `${destination}.${randomUUID()}.part`;
+}
+
+async function writeRecord(path: string, record: Receipt | ManualRecord) {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const tmp = `${path}.${randomUUID()}.part`;
+  try {
+    await writeFile(tmp, JSON.stringify(record), { flag: "wx", mode: 0o600 });
+    await rename(tmp, path);
+  } finally { await rm(tmp, { force: true }); }
+}
+
+// Publish without replacing anything, even if a linked file changed during the download.
+async function saveFile(temporary: string, target: string) {
+  const { dir, name, ext } = parse(target);
+  for (let i = 1; ; i++) {
+    const path = i === 1 ? target : join(dir, `${name} (${i})${ext}`);
     try {
+      try { await link(temporary, path); }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOTSUP" && code !== "EPERM" && code !== "ENOSYS") throw error;
+        await copyFile(temporary, path, constants.COPYFILE_EXCL);
+      }
+      return path;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+}
+
+export class DownloadStore {
+  private readonly pending = new Set<string>();
+  private readonly accountDir: string;
+  private readonly rootDir: string;
+
+  constructor(private readonly root: string, account: string, metadataRoot = join(root, ".receipts")) {
+    this.accountDir = join(metadataRoot, digest(account).slice(0, 20));
+    this.rootDir = join(this.accountDir, digest(resolve(root)));
+  }
+
+  private paths(item: Material) {
+    const key = digest(JSON.stringify([item.courseId, item.id, item.version])) + ".json";
+    return {
+      folder: join(this.root, safeName(item.courseName), ...(item.folders ?? []).map(safeName)),
+      legacy: join(this.accountDir, key),
+      receipt: join(this.rootDir, key),
+      manual: join(this.rootDir, "manual", key),
+    };
+  }
+
+  async inspect(item: Material): Promise<DownloadInspection> {
+    const paths = this.paths(item);
+    const manual = await readRecord<ManualRecord>(paths.manual);
+    if (manual?.state === "marked") return { state: "marked" };
+    const linked = manual?.state === "linked";
+    const receipt = linked ? manual : await readRecord<Receipt>(paths.receipt) ?? await readRecord<Receipt>(paths.legacy);
+    if (!receipt || typeof receipt.path !== "string" || !isAbsolute(receipt.path)
+      || (!linked && dirname(receipt.path) !== paths.folder)) return { state: "pending" };
+    try {
+      const info = await stat(receipt.path);
+      if (!info.isFile()) return { state: "pending", pendingReason: "missing" };
+      if (info.size === receipt.bytes && await hashFile(receipt.path) === receipt.sha256) {
+        return { state: linked ? "linked" : "downloaded", path: receipt.path, localName: basename(receipt.path) };
+      }
+      return { state: "pending", pendingReason: "modified" };
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      return { state: "pending", pendingReason: code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unreadable" };
+    }
+  }
+
+  async isDownloaded(item: Material) {
+    return (await this.inspect(item)).state !== "pending";
+  }
+
+  async mark(item: Material) {
+    await writeRecord(this.paths(item).manual, { state: "marked" });
+  }
+
+  async link(item: Material, absolutePath: string) {
+    if (!isAbsolute(absolutePath)) throw new Error("请选择本机文件");
+    let record: ManualRecord;
+    try {
+      const file = await stat(absolutePath);
+      if (!file.isFile() || file.size === 0) throw new Error();
+      record = { state: "linked", path: absolutePath, bytes: file.size, sha256: await hashFile(absolutePath) };
+    } catch { throw new Error("请选择可读取且非空的文件"); }
+    await writeRecord(this.paths(item).manual, record);
+  }
+
+  async reset(item: Material) {
+    await rm(this.paths(item).manual, { force: true });
+  }
+
+  async download(item: DownloadItem, request: (url: string) => Promise<Response>, signal?: AbortSignal) {
+    const { folder, receipt } = this.paths(item);
+    if (this.pending.has(receipt)) throw new Error("该文件正在下载");
+    this.pending.add(receipt);
+    let temporary: string | undefined;
+    try {
+      signal?.throwIfAborted();
+      const existing = await this.inspect(item);
+      if (existing.state !== "pending") return { status: "skipped" as const, path: existing.path };
       await mkdir(folder, { recursive: true });
-      await mkdir(receipts, { recursive: true });
-      try {
-        const receipt = JSON.parse(await readFile(receiptPath, "utf8")) as Receipt;
-        const info = await stat(destination);
-        if (receipt.path === destination && receipt.bytes === info.size && receipt.sha256 === await hashFile(destination)) return { status: "skipped" as const, path: destination };
-      } catch { /* Missing or damaged files must be downloaded again. */ }
       signal?.throwIfAborted();
       const response = await request(item.url);
       if (!response.ok || !response.body) throw new Error(`下载失败（HTTP ${response.status}）`);
@@ -60,15 +151,17 @@ export class DownloadStore {
       let bytes = 0;
       const hash = createHash("sha256");
       const meter = new Transform({ transform(chunk, _encoding, callback) { bytes += chunk.length; hash.update(chunk); callback(null, chunk); } });
+      temporary = join(folder, `.${randomUUID()}.part`);
       await pipeline(Readable.fromWeb(response.body as never), meter, createWriteStream(temporary, { flags: "wx", mode: 0o600 }), { signal });
       const expected = response.headers.get("content-length");
       if (bytes === 0 || (expected && !response.headers.get("content-encoding") && bytes !== Number(expected))) throw new Error("文件不完整，请重新下载");
-      await rename(temporary, destination);
-      const receipt: Receipt = { path: destination, bytes, sha256: hash.digest("hex") };
-      const receiptTemp = `${receiptPath}.${randomUUID()}.part`;
-      await writeFile(receiptTemp, JSON.stringify(receipt), { mode: 0o600 });
-      await rename(receiptTemp, receiptPath);
-      return { status: "downloaded" as const, path: destination };
-    } finally { this.pending.delete(key); await rm(temporary, { force: true }); }
+      const path = await saveFile(temporary, join(folder, safeName(item.name)));
+      await writeRecord(receipt, { path, bytes, sha256: hash.digest("hex") });
+      await this.reset(item);
+      return { status: "downloaded" as const, path };
+    } finally {
+      this.pending.delete(receipt);
+      if (temporary) await rm(temporary, { force: true });
+    }
   }
 }

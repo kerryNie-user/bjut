@@ -4,7 +4,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "../components/ToastProvider";
@@ -105,7 +104,10 @@ it("switches weeks and semesters without losing cached lessons after a sync fail
   );
   expect((await screen.findAllByText("操作系统")).length).toBeGreaterThan(0);
   expect(screen.queryByText("教务暂时不可达")).not.toBeInTheDocument();
-  expect(within(screen.getByLabelText("教学周")).getAllByRole("option").map((o) => o.textContent)).toEqual(["第 1 周", "第 3 周"]);
+  const week = screen.getByRole("combobox", { name: "教学周" });
+  fireEvent.click(week);
+  expect(screen.getAllByRole("option").map(o => o.textContent)).toEqual(["第 1 周", "第 3 周"]);
+  fireEvent.keyDown(week, { key: "Escape" });
   expect(screen.queryByRole("button", { name: "历史版本" })).not.toBeInTheDocument();
   holdSync = true;
   fireEvent.click(screen.getByRole("button", { name: "同步课表" }));
@@ -118,9 +120,8 @@ it("switches weeks and semesters without losing cached lessons after a sync fail
   );
   fireEvent.click(screen.getByRole("button", { name: "上一周" }));
   expect(screen.getAllByText("操作系统").length).toBeGreaterThan(0);
-  fireEvent.change(screen.getByLabelText("学期"), {
-    target: { value: oldTerm.code },
-  });
+  fireEvent.click(screen.getByRole("combobox", { name: "学期" }));
+  fireEvent.click(screen.getByRole("option", { name: "2025-2026 · 第 2 学期" }));
   expect((await screen.findAllByText("历史课程")).length).toBeGreaterThan(0);
   holdSync = false;
   releaseSync?.();

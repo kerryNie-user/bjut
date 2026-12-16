@@ -29,6 +29,28 @@ function loginFixture({ mode, locked = false, restriction = "0_null", result = "
 }
 
 describe("official login configuration", () => {
+  const timeout = new TypeError("fetch failed", { cause: { code: "UND_ERR_HEADERS_TIMEOUT" } });
+
+  it("retries an initial login page timeout once before submitting credentials", async () => {
+    const h = loginFixture({ mode: "0" });
+    h.request.mockRejectedValueOnce(timeout);
+    await expect(h.run()).resolves.toBe("done");
+    expect(h.request.mock.calls.map(([, init]) => init?.method)).toEqual(["GET", "GET", "POST"]);
+    const offline = loginFixture({ mode: "0" });
+    offline.request.mockRejectedValue(timeout);
+    await expect(offline.run()).rejects.toMatchObject({ code: "REMOTE_REQUEST_FAILED" });
+    expect(offline.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("never repeats a timed out password submission", async () => {
+    const h = loginFixture({ mode: "0" });
+    h.request.mockResolvedValueOnce(new Response(
+      '<input id="mmsfjm" value="0"><form action="login_slogin.html"><input name="yhm"><input type="password" name="mm"></form>',
+    )).mockRejectedValueOnce(timeout);
+    await expect(h.run()).rejects.toMatchObject({ code: "REMOTE_REQUEST_FAILED" });
+    expect(h.request.mock.calls.map(([, init]) => init?.method)).toEqual(["GET", "POST"]);
+  });
+
   it.each(["0", "1", undefined])("follows mmsfjm=%s and submits both password fields", async mode => {
     const h = loginFixture({ mode });
     await expect(h.run()).resolves.toBe("done");

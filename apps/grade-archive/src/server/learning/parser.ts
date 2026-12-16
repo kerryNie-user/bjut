@@ -28,11 +28,17 @@ export function parseMaterials(html: string, base: string, course: LearningCours
   const row=$(el); const id=row.attr('id')!; const name=row.attr('dataname') || row.find('.rename_title').text().trim();
   if (!/^\d+$/.test(id) || !name) return;
   if(row.attr('type')==='afolder'){folders.push({id,name});return;}
-  const href=row.find('.operate_down a[href]').attr('href');
-  if (!href || row.attr('isdown')==='0') {unavailable.push(name);return;}
+  const href=row.find('.operate_down a[href]').attr('href')?.trim();
+  if (!href || /^(?:#|javascript:)/i.test(href) || row.attr('isdown')==='0') {unavailable.push(name);return;}
   items.push({id,courseId:course.id,courseName:course.name,name,version:row.attr('objectid') || id,url:trustedUrl(href,base)});
  });
  const params:Record<string,string>={};
- $('input[id]').each((_,el)=>{const key=$(el).attr('id')!;if(['courseid','classId','cpi','enc','t','ut','dataId','dataName','microTopicId','pageCount','totalPage','totalPages'].includes(key))params[key]=$(el).attr('value')??'';});
+ $('input[id],input[name]').each((_,el)=>{
+  const input = $(el);
+  const key = input.attr('id') || input.attr('name')!;
+  if (['courseid','classId','cpi','enc','t','ut','dataId','dataName','microTopicId','pageCount','totalPage','totalPages'].includes(key)) {
+   params[key] = input.attr('value') ?? '';
+  }
+ });
  return {items,folders,unavailable,params};
 }

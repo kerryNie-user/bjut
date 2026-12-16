@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { beginAutomaticAcademicSync, finishAutomaticAcademicSync, pauseAutomaticAcademicSync, resetAutomaticAcademicSync, resumeAutomaticAcademicSync } from "./academic-sync-policy";
 import { timetableViewSchema } from '../domain/timetable.js';
+import { examViewSchema } from "../domain/exams.js";
 
 const inclusionSchema = z.enum(["included", "excluded", "pending"]);
 const courseSchema = z.object({
@@ -161,14 +162,41 @@ export function getTimetable(term?:string) {
   const query=new URLSearchParams();if(term)query.set('term',term);
   return request(`/api/timetable?${query}`,timetableViewSchema);
 }
-const pendingTimetables=new Map<string,Promise<void>>();
-export function syncTimetable(term?:string, options: { automatic?: boolean } = {}):Promise<void> {
-  const key=term??'all';const existing=pendingTimetables.get(key);if(existing)return existing;
-  if (options.automatic && !beginAutomaticAcademicSync(`timetable:${key}`)) return Promise.resolve();
-  const operation=mutate(`/api/timetable/sync${term?`?term=${encodeURIComponent(term)}`:''}`,{method:'POST'})
-    .then(() => resumeAutomaticAcademicSync(), error => { pauseAutomaticAcademicSync(error); throw error; })
-    .finally(()=>{ pendingTimetables.delete(key); if (options.automatic) finishAutomaticAcademicSync(); });
-  pendingTimetables.set(key,operation);return operation;
+export function getExams(term?: string) {
+  return request(`/api/exams${term ? `?term=${encodeURIComponent(term)}` : ""}`, examViewSchema);
+}
+
+const pendingSchedules = new Map<string, Promise<void>>();
+function syncSchedule(scope: "timetable" | "exams", term: string | undefined, automatic: boolean) {
+  const key = `${scope}:${term ?? "all"}`;
+  const existing = pendingSchedules.get(key);
+  if (existing) return existing;
+  const run = async () => {
+    // 切换学期或从课表进入时，先等正在进行的教务请求结束。
+    if (automatic && scope === "exams" && (pendingSync || pendingSchedules.size)) {
+      await Promise.allSettled([pendingSync, ...pendingSchedules.values()]);
+    }
+    if (automatic && !beginAutomaticAcademicSync(key)) return;
+    try {
+      const query = term ? `?term=${encodeURIComponent(term)}` : "";
+      await mutate(`/api/${scope}/sync${query}`, { method: "POST" });
+      resumeAutomaticAcademicSync();
+    } catch (error) {
+      pauseAutomaticAcademicSync(error);
+      throw error;
+    } finally {
+      if (automatic) finishAutomaticAcademicSync();
+    }
+  };
+  const operation = run().finally(() => pendingSchedules.delete(key));
+  pendingSchedules.set(key, operation);
+  return operation;
+}
+export function syncTimetable(term?: string, options: { automatic?: boolean } = {}) {
+  return syncSchedule("timetable", term, options.automatic ?? false);
+}
+export function syncExams(term?: string, options: { automatic?: boolean } = {}) {
+  return syncSchedule("exams", term, options.automatic ?? false);
 }
 export function parseNetworkStatus(payload: unknown): NetworkStatus {
   return networkStatusSchema.parse(payload);

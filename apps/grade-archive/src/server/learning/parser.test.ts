@@ -12,3 +12,10 @@ it('uses only provided permitted download links',()=>{
  expect(()=>trustedUrl('https://chaoxing.com.evil.test/file',base)).toThrow();
  expect(()=>trustedUrl('file:///etc/passwd',base)).toThrow();
 });
+it('keeps rows without a usable download action as unavailable', () => {
+ const course = { id: '1-2', name: '课程', url: base, courseId: '1', classId: '2', cpi: '3' };
+ const html = ['#', 'javascript:void(0)', ' '].map((href, i) =>
+  `<ul class="dataBody_td" id="${i}" type="pdf"><li class="rename_title">${i}.pdf</li>
+   <li class="operate_down"><a href="${href}">下载</a></li></ul>`).join('');
+ expect(parseMaterials(html, base, course)).toMatchObject({ items: [], unavailable: ['0.pdf', '1.pdf', '2.pdf'] });
+});

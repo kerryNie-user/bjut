@@ -1,19 +1,23 @@
-.network-status {
+.network-status, .academic-status {
   display: flex;
   align-items: center;
-  gap: 7px;
-  color: #56636b;
-  font-size: 12px;
+  gap: 9px;
+  padding-left: 13px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
 }
-
-.network-status i {
+.network-status i, .academic-status i {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #87949b;
+  background: #98a7bf;
+  box-shadow: inset 1px 1px 2px #ffffff77, 1px 1px 3px #8da0baaa, -1px -1px 3px white;
 }
-
-.network-status.online i { background: #2a8b6c; }
-.network-status.captive i { background: #c78b24; }
-.network-status.unknown i,
-.network-status.error i { background: var(--danger); }
+.network-status.online i, .academic-status.green i { background: #21a789; }
+.network-status.captive i, .academic-status.yellow i { background: #dd962e; }
+.network-status.unknown i, .network-status.error i, .academic-status.red i { background: #d25163; }
+@media (max-width: 820px) {
+  .network-status, .academic-status { padding-left: 0; gap: 6px; font-size: 10px; }
+}

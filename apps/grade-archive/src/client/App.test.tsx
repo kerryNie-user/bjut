@@ -43,4 +43,27 @@ describe("application shell", () => {
     expect(await screen.findByRole("heading", { name: "成绩明细" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/courses");
   });
+
+  it("restores the exam schedule and highlights its navigation link", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => "/exams", setItem: vi.fn() });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/session") return Response.json({ csrfToken: "x".repeat(32) });
+      if (path.startsWith("/api/exams")) return Response.json({
+        currentTerm: "2026-2027-1",
+        terms: ["2026-2027-1"],
+        termCode: "2026-2027-1",
+        checkedAt: "2026-12-02T05:00:00Z",
+        exams: [],
+      });
+      return Response.json([]);
+    }));
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "考试安排" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "考试安排" })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByRole("region", { name: "考试安排" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/exams");
+  });
 });

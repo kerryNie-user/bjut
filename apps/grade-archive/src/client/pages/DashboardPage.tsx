@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, BookOpen, RotateCw } from "lucide-react";
+import { AlertTriangle, ArrowRight, BookOpen, CalendarRange, ChartSpline, NotebookText, RotateCw } from "lucide-react";
 import { lazy, Suspense } from "react";
 
 import { describeSemester } from "../../domain/semester";
@@ -42,24 +42,39 @@ export function DashboardPage() {
   return (
     <div className="dashboard">
       {dashboard.weightedOnly && dashboard.pendingCount > 0 ? <div className="notice"><AlertTriangle size={17} /><span>有 {dashboard.pendingCount} 门课程的计入状态待确认，未纳入已确认加权。</span><a href="/courses">查看课程<ArrowRight size={13} aria-hidden="true" /></a></div> : null}
-      <section className="panel dashboard-overview" aria-label="成绩概况">
-        <div className="dashboard-summary" aria-label="成绩摘要">
-          <span className="dashboard-eyebrow">{dashboard.weightedOnly ? "累计加权" : "全部课程加权"}</span>
-          <div className="dashboard-score"><strong>{score(dashboard.weightedAverage)}</strong><span>分</span></div>
-          <p className="dashboard-scope">{calculationDetail}</p>
+      <section className="dashboard-overview" aria-label="成绩概况">
+        <div className="panel dashboard-summary" aria-label="成绩摘要">
+          <div className="score-dial">
+            <svg viewBox="0 0 160 160" aria-hidden="true">
+              <defs>
+                <linearGradient id="score-ink" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stopColor="#8199fb" />
+                  <stop offset="1" stopColor="var(--accent)" />
+                </linearGradient>
+              </defs>
+              <circle cx="80" cy="80" r="72" stroke="url(#score-ink)" fill="none" strokeWidth="8"
+                strokeLinecap="round" pathLength="100" strokeDasharray={`${Math.max(0, Math.min(dashboard.weightedAverage ?? 0, 100))} 100`}
+                transform="rotate(-90 80 80)" visibility={dashboard.weightedAverage ? "visible" : "hidden"} />
+            </svg>
+            <div className="score-face">
+              <span>{dashboard.weightedOnly ? "累计加权" : "全部课程加权"}</span>
+              <strong>{score(dashboard.weightedAverage)}</strong>
+              <small>{calculationDetail}</small>
+            </div>
+          </div>
           <dl className="dashboard-stats">
             <div><dt>{creditLabel}</dt><dd>{dashboard.includedCredits.toFixed(1)}</dd></div>
             <div><dt>{courseLabel}</dt><dd>{dashboard.completedCourseCount}<small> / {dashboard.totalCourseCount} 门</small></dd></div>
           </dl>
         </div>
-        <div className="dashboard-trend">
-          <div className="panel-heading"><h3>学期成绩趋势</h3><span className="dashboard-legend"><i />加权平均分</span></div>
+        <div className="panel dashboard-trend">
+          <div className="panel-heading"><h3><ChartSpline size={18} aria-hidden="true" />学期成绩趋势</h3><span className="dashboard-legend"><i />加权平均分</span></div>
           <Suspense fallback={<div className="chart-loading">正在绘制趋势...</div>}><GradeTrend semesters={dashboard.semesters} /></Suspense>
         </div>
       </section>
       <div className="dashboard-details">
         <section className="panel dashboard-courses">
-          <div className="panel-heading"><div><h3>最近课程</h3><p>{sharedRecentTerm ?? "按学期排列"} · {dashboard.recentCourses.length} 门课程</p></div><a className="dashboard-link" href="/courses">全部课程<ArrowRight size={14} aria-hidden="true" /></a></div>
+          <div className="panel-heading"><div><h3><NotebookText size={18} aria-hidden="true" />最近课程</h3><p>{sharedRecentTerm ?? "按学期排列"} · {dashboard.recentCourses.length} 门课程</p></div><a className="dashboard-link" href="/courses">全部课程<ArrowRight size={14} aria-hidden="true" /></a></div>
           {dashboard.recentCourses.length > 0 ? <div className="table-wrap"><table aria-label="最近课程成绩"><thead><tr><th scope="col">{sharedRecentTerm ? "课程" : "课程 / 学期"}</th><th scope="col">成绩</th><th scope="col">学分</th></tr></thead><tbody>
             {dashboard.recentCourses.map((course) => <tr key={course.id}>
               <td><strong>{course.name}</strong>{!sharedRecentTerm && <small>{termLabel(course.termCode, course.termName)}</small>}</td>
@@ -68,7 +83,7 @@ export function DashboardPage() {
           </tbody></table></div> : <p className="dashboard-no-data">暂无课程记录</p>}
         </section>
         <section className="panel dashboard-semesters">
-          <div className="panel-heading"><div><h3>学期摘要</h3><p>学分与课程数沿用当前计算口径</p></div><span className="dashboard-count">{dashboard.semesters.length} 学期</span></div>
+          <div className="panel-heading"><div><h3><CalendarRange size={18} aria-hidden="true" />学期摘要</h3><p>学分与课程数沿用当前计算口径</p></div><span className="dashboard-count">{dashboard.semesters.length} 学期</span></div>
           {dashboard.semesters.length > 0 ? <div className="dashboard-semester-list">
             {dashboard.semesters.toReversed().map((semester) => <div className="dashboard-semester-row" key={semester.termCode}>
               <div><strong>{termLabel(semester.termCode, semester.termName)}</strong><small>{semester.completedCourseCount} 门课程 · {semester.includedCredits.toFixed(1)} 学分</small></div>

@@ -1,0 +1,102 @@
+.material-browser {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  container: materials / inline-size;
+}
+.material-browser svg { flex-shrink: 0; }
+.material-browser small { font-size: 12px; color: var(--muted); }
+.material-header, .material-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.material-header { justify-content: space-between; padding-bottom: 12px; }
+.material-header .material-switch button { font-size: 12px; padding: 5px 10px; }
+.material-list {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr) auto minmax(264px, max-content);
+  column-gap: 11px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.material-list > li { grid-column: 1 / -1; min-width: 0; }
+.material-list > li + li { border-top: 1px solid var(--border); }
+.material-folder {
+  display: grid;
+  grid-template-columns: 14px 17px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 0;
+  width: 100%;
+  font-weight: 550;
+  text-align: left;
+  border-radius: 7px;
+}
+.material-folder small { font-weight: 400; }
+.material-folder:hover, .material-folder[aria-expanded=true] { color: var(--accent-dark); }
+.material-folder-row > .material-list:is([data-depth="1"], [data-depth="2"], [data-depth="3"], [data-depth="4"]) {
+  margin: 0 0 6px 7px;
+  padding-left: 15px;
+  border-left: 1px solid #c1cfe4;
+}
+.material-file {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: 9px 0;
+  min-height: 45px;
+}
+.material-file:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
+.material-file > svg { color: var(--muted); }
+.material-info { min-width: 0; }
+.material-info > span, .material-info > small { display: block; }
+.material-info > small { font-size: 11px; }
+.material-location, .material-actions button:not(.secondary-button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  color: var(--accent);
+  text-align: left;
+  font-size: 12px;
+}
+.material-location { padding: 2px 0; color: var(--muted); }
+.material-location:hover, .material-actions button:not(.secondary-button):enabled:hover {
+  color: var(--accent-dark);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.material-file.is-pending > svg { color: #949eb1; }
+.material-file.is-pending .material-info > span { color: #788497; }
+.material-file.is-pending .material-state { color: #6d798e; }
+.material-actions { justify-content: flex-end; gap: 4px 14px; }
+.material-actions .secondary-button { min-height: 30px; padding: 5px 10px; border-radius: 9px; font-size: 12px; }
+.material-actions .secondary-button:enabled { color: var(--accent); }
+.material-empty { color: var(--muted); text-align: center; margin: 10px 0 16px; }
+.material-folder-row > .material-empty { margin: 0 0 12px 24px; text-align: left; font-size: 12px; }
+
+@container materials (max-width: 700px) {
+  .material-list { grid-template-columns: 17px minmax(0, 1fr) auto; column-gap: 8px; }
+  .material-folder { gap: 6px; }
+  .material-actions { grid-column: 1 / -1; gap: 4px 11px; margin-top: 5px; }
+  .material-actions button { min-height: 33px; }
+  .material-actions .secondary-button { min-height: 33px; padding-inline: 8px; }
+}
+@container materials (max-width: 430px) {
+  .material-header { gap: 10px; }
+  .material-header small, .material-folder small, .material-file .material-state { font-size: 11px; }
+  .material-folder-row > .material-list[data-depth] { margin-left: 3px; padding-left: 8px; }
+  .material-folder-row > .material-list:not([data-depth="1"], [data-depth="2"]) { margin-left: 0; padding-left: 0; border: none; }
+  .material-file { font-size: 12px; }
+  .material-actions { gap: 4px 8px; }
+  .material-actions button:not(.secondary-button), .material-actions .secondary-button { font-size: 11px; gap: 3px; }
+}
+@container materials (max-width: 310px) {
+  .material-actions svg { display: none; }
+  .material-folder { grid-template-columns: 14px 17px minmax(0,1fr); row-gap: 3px; }
+  .material-folder small { grid-column: 3; }
+}

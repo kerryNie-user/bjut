@@ -1,0 +1,77 @@
+button.choice-select {
+  appearance: none;
+  display: inline-flex;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--control-height);
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 0;
+  border-radius: var(--control-radius);
+  padding: 0 13px;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--raised-sm);
+  transition: box-shadow .16s ease, color .16s ease;
+}
+.choice-select > span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.choice-select > svg { flex-shrink: 0; color: var(--muted); transition: transform .16s ease; }
+.choice-select[aria-expanded="true"] > svg { color: var(--accent); transform: rotate(180deg); }
+.choice-select:enabled:hover,
+.choice-select[aria-expanded="true"] { color: var(--accent); }
+.choice-select:enabled:active,
+.choice-select[aria-expanded="true"] { box-shadow: var(--inset-sm); }
+.choice-select:disabled { opacity: .6; cursor: not-allowed; box-shadow: var(--inset-sm); }
+.choice-select.status-select { min-height: 32px; padding: 0 10px; font-size: 12px; gap: 6px; }
+
+.choice-list {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: calc(var(--control-radius) + 5px);
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--raised), 0 10px 30px rgb(41 56 92 / 14%);
+  scrollbar-width: thin;
+  scrollbar-color: #a3b0c6 transparent;
+}
+.choice-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 37px;
+  padding: 8px 11px;
+  border-radius: var(--control-radius);
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.choice-option > svg { flex-shrink: 0; }
+.choice-option[aria-selected="true"] { color: var(--accent); font-weight: 650; }
+.choice-option[data-active="true"] {
+  box-shadow: var(--inset-sm);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+@media (hover: hover) {
+  .choice-option:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+}
+@media (pointer: coarse) {
+  .choice-option { min-height: 42px; }
+}

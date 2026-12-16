@@ -45,7 +45,7 @@ export function NetworkPage() {
   const Icon = network.state === 'online' ? CheckCircle2 : network.state === 'captive' ? Wifi : WifiOff;
   const wifiConnection = network.wifiConnected === true || network.ssid ? '已连接' : network.wifiConnected === false ? '未连接' : '尚未确认';
   return <section className="panel network-panel">
-    <header className="panel-heading"><div><h3>网络连接</h3><span>Wi-Fi 与校园认证</span></div><button className="icon-button" type="button" onClick={reload} aria-label="刷新网络状态" title="刷新网络状态"><RefreshCw size={16} /></button></header>
+    <header className="panel-heading"><div><h3>Wi-Fi 与校园认证</h3></div><button className="icon-button" type="button" onClick={reload} aria-label="刷新网络状态" data-tip="刷新网络状态"><RefreshCw size={16} /></button></header>
     <div className={`network-overview ${network.error ? 'unknown' : network.state}`}><Icon size={30} aria-hidden="true" /><div><strong>{networkLabel(network)}</strong><span>{source}{network.checking && network.state !== 'unknown' ? ' · 正在更新' : ''}</span></div></div>
     <dl className="network-details">
       <div><dt>Wi-Fi 名称</dt><dd>{wifiLabel(network)}</dd></div>

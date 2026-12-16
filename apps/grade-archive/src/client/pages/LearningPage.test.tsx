@@ -1,24 +1,36 @@
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { afterEach, it, expect, vi } from 'vitest';
 import { LearningPage } from './LearningPage';
-import { ALL_TERMS, UNMATCHED_TERM, LEARNING_REFRESH_EVENT, type LearningStatus } from '../learning-status';
+import { LEARNING_REFRESH_EVENT, type LearningStatus, type LearningMaterials } from '../learning-status';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function setup(overrides: Partial<LearningStatus> = {}) {
   const status: LearningStatus = {
     loggedIn: true, busy: false,
+    selectedCourseIds: ['new'], libraryId: 'saved-library',
     courses: [
-      { id: 'old', name: '上一学期课程', termCode: '2025-2026-2', termName: '2025–2026 春季' },
-      { id: 'new', name: '当前学期课程', termCode: '2026-2027-1', termName: '2026–2027 秋季' },
-      { id: 'unknown', name: '未知学期课程', termCode: null, termName: '不可靠名称' },
+      { id: 'old', name: '往期课程' },
+      { id: 'new', name: '当前学期课程' },
+      { id: 'unknown', name: '选修课程' },
     ],
     job: { state: 'idle', phase: 'idle', mode: 'check', concurrency: 3, activeCourses: [], scannedCourses: 0, totalCourses: 0, total: 0, processed: 0, downloaded: 0, skipped: 0, unavailable: 0, course: '', file: '', errors: [] },
     ...overrides,
   };
+  const materials: LearningMaterials = {
+    checkedAt: '2026-12-15T08:32:23Z', folders: [['子目录']],
+    files: [{ key: 'k1', name: '讲义.pdf', state: 'pending', folders: ['子目录'] }],
+  };
   const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
     if (input === '/api/session') return Response.json({ csrfToken: 'x'.repeat(64) });
+    if (input.startsWith('/api/learning/materials?')) return Response.json(materials);
     if (init?.method === 'POST') {
+      const body = JSON.parse(String(init.body));
+      if (input.endsWith('/selection')) status.selectedCourseIds = body.courseIds;
+      if (input.endsWith('/materials')) {
+        materials.files[0]!.state = body.action === 'mark' ? 'marked' : body.action === 'link' ? 'linked' : 'pending';
+        status.checks!.new!.revision += '-next';
+      }
       if (input.endsWith('/pause')) status.job.state = 'paused';
       if (input.endsWith('/resume')) status.job.state = 'running';
       if (input.endsWith('/cancel')) status.job.state = 'cancelled';
@@ -34,72 +46,110 @@ function submitted(fetcher: ReturnType<typeof setup>['fetcher']) {
   return fetcher.mock.calls.filter(([url, init]) => url === '/api/learning/download' && init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)));
 }
 
-it('defaults to the newest matched semester and queries only it with the selected concurrency', async () => {
-  const { fetcher } = setup();
+it('只查询已选课程，保留并发设置，没有学期选择', async () => {
+  const { fetcher } = setup({ selectedCourseIds: ['old', 'unknown'] });
   render(<LearningPage />);
-  const query = await screen.findByRole('button', { name: '查询本学期' });
-  expect(screen.getByRole('combobox', { name: '学期范围' })).toHaveValue('2026-2027-1');
-  expect(screen.queryByText('上一学期课程')).not.toBeInTheDocument();
-  fireEvent.change(screen.getByRole('combobox', { name: '并发查询数量' }), { target: { value: '4' } });
+  const query = await screen.findByRole('button', { name: '查询在学课程' });
+  expect(screen.queryByRole('combobox', { name: '学期范围' })).toBeNull();
+  expect(screen.queryByText('当前学期课程')).toBeNull();
+  fireEvent.click(screen.getByRole('combobox', { name: '并发查询数量' }));
+  fireEvent.click(screen.getByRole('option', { name: '4 门并发' }));
   fireEvent.click(query);
-  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['new'], checkOnly: true, concurrency: 4 }]));
+  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['old', 'unknown'], checkOnly: true, concurrency: 4, libraryId: 'saved-library' }]));
 });
 
-it('downloads the displayed semester directly without selecting individual courses', async () => {
+it('搜索和保存选课不触发下载，批量下载只包含新选择', async () => {
   const { fetcher } = setup();
   render(<LearningPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '下载本学期' }));
-  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['new'], concurrency: 3 }]));
-});
-
-it('switches semester scope without issuing a task, then queries only that scope', async () => {
-  const { fetcher } = setup();
-  render(<LearningPage />);
-  await screen.findByRole('button', { name: '查询本学期' });
-  fireEvent.change(screen.getByRole('combobox', { name: '学期范围' }), { target: { value: '2025-2026-2' } });
-  expect(screen.getByText('上一学期课程')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: '选择在学课程' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: '当前学期课程' }));
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '选修' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: '选修课程' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存选择' }));
+  const download = await screen.findByRole('button', { name: '下载在学课程' });
+  expect(screen.getByText('选修课程')).toBeVisible();
+  expect(screen.queryByText('当前学期课程')).toBeNull();
   expect(submitted(fetcher)).toEqual([]);
-  fireEvent.click(screen.getByRole('button', { name: '查询本学期' }));
-  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['old'], checkOnly: true, concurrency: 3 }]));
+  fireEvent.click(download);
+  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['unknown'], concurrency: 3, libraryId: 'saved-library' }]));
 });
 
-it('supports all semesters, an individual group and one course without downloading', async () => {
+it('允许清空选择，仍能从全部课程打开未查询的文件夹，首次仅查目录', async () => {
   const { fetcher } = setup();
   render(<LearningPage />);
-  await screen.findByRole('button', { name: '查询本学期' });
-  fireEvent.change(screen.getByRole('combobox', { name: '学期范围' }), { target: { value: ALL_TERMS } });
-  fireEvent.click(screen.getByRole('button', { name: '查询2025–2026 春季资料' }));
-  await waitFor(() => expect(submitted(fetcher)).toHaveLength(1));
-  await waitFor(() => expect(screen.getByRole('button', { name: '查询当前学期课程资料' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: '查询当前学期课程资料' }));
-  await waitFor(() => expect(submitted(fetcher)).toHaveLength(2));
-  await waitFor(() => expect(screen.getByRole('button', { name: '查询全部课程' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: '查询全部课程' }));
-  await waitFor(() => expect(submitted(fetcher)).toHaveLength(3));
-  expect(submitted(fetcher)[0]).toEqual({ courseIds: ['old'], checkOnly: true, concurrency: 3 });
-  expect(submitted(fetcher)[1]).toEqual({ courseIds: ['new'], checkOnly: true, concurrency: 3 });
-  expect(submitted(fetcher)[2].courseIds).toEqual(['new', 'old', 'unknown']);
-  expect(submitted(fetcher).every(body => body.checkOnly === true)).toBe(true);
+  fireEvent.click(await screen.findByRole('button', { name: '选择在学课程' }));
+  fireEvent.click(screen.getByRole('button', { name: '清空选择' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存选择' }));
+  expect(await screen.findByRole('button', { name: '查询在学课程' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: /全部课程/ }));
+  fireEvent.click(screen.getByRole('button', { name: '打开往期课程文件夹' }));
+  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['old'], checkOnly: true, concurrency: 3, libraryId: 'saved-library' }]));
 });
 
-it('keeps unassigned courses in an explicit unmatched group', async () => {
-  const { fetcher } = setup();
+const checked = { new: { missing: 1, downloaded: 0, unavailable: 0, failed: false, revision: 'r' } };
+
+it('多门课程可同时展开，展开内容紧随各自课名，收起一门不影响其他课程', async () => {
+  const { fetcher } = setup({ selectedCourseIds: ['old', 'new'], checks: { ...checked, old: { ...checked.new } } });
   render(<LearningPage />);
-  await screen.findByRole('button', { name: '查询本学期' });
-  fireEvent.change(screen.getByRole('combobox', { name: '学期范围' }), { target: { value: UNMATCHED_TERM } });
-  expect(screen.getByRole('heading', { name: '未匹配学期' })).toBeInTheDocument();
-  expect(screen.queryByText('不可靠名称')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '查询此组' }));
-  await waitFor(() => expect(submitted(fetcher)[0]).toEqual({ courseIds: ['unknown'], checkOnly: true, concurrency: 3 }));
+  const a = await screen.findByRole('button', { name: '打开往期课程文件夹' });
+  const b = screen.getByRole('button', { name: '打开当前学期课程文件夹' });
+  expect(a).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(a);
+  fireEvent.click(b);
+  expect(await screen.findAllByRole('region', { name: /课程资料$/ })).toHaveLength(3);
+  await waitFor(() => expect(screen.getAllByRole('button', { name: '打开文件夹 子目录' })).toHaveLength(2));
+  for (const course of [a, b]) {
+    expect(course).toHaveAttribute('aria-expanded', 'true');
+    expect(course.parentElement!.nextElementSibling).toHaveAttribute('id', course.getAttribute('aria-controls'));
+  }
+  fireEvent.click(a);
+  expect(a).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('region', { name: '往期课程资料' })).toBeNull();
+  expect(screen.getByRole('region', { name: '当前学期课程资料' })).toBeVisible();
+  expect(submitted(fetcher)).toEqual([]);
+});
+
+it('展开后点击待下载可切换到全课视图，再切回原有的目录展开状态', async () => {
+  const { fetcher } = setup({ checks: structuredClone(checked) });
+  render(<LearningPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '打开当前学期课程文件夹' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开文件夹 子目录' }));
+  fireEvent.click(screen.getByRole('button', { name: '查看当前学期课程待下载的 1 项' }));
+  expect(screen.getByRole('list', { name: '全课待下载文件' })).toHaveTextContent('讲义.pdf');
+  fireEvent.click(screen.getByRole('button', { name: '文件夹' }));
+  expect(screen.getByRole('button', { name: '收起文件夹 子目录' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText('讲义.pdf')).toBeVisible();
+  expect(fetcher.mock.calls.filter(([url]) => url.startsWith('/api/learning/materials?'))).toHaveLength(1);
+});
+
+it('从待下载数量直达文件，提交单项下载并保留课程和版本标识', async () => {
+  const { fetcher } = setup({ checks: structuredClone(checked) });
+  render(<LearningPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '查看当前学期课程待下载的 1 项' }));
+  fireEvent.click(await screen.findByRole('button', { name: '下载 讲义.pdf' }));
+  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['new'], itemKey: 'k1', libraryId: 'saved-library' }]));
+});
+
+it('在目录中标记、撤销、关联已有文件后保留浏览路径', async () => {
+  const { fetcher } = setup({ checks: structuredClone(checked) });
+  render(<LearningPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '打开当前学期课程文件夹' }));
+  for (const name of ['打开文件夹 子目录', '标记为已下载 讲义.pdf', '撤销标记 讲义.pdf', '指定已有文件 讲义.pdf']) {
+    fireEvent.click(await screen.findByRole('button', { name }));
+  }
+  expect(await screen.findByText('已关联')).toBeVisible();
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/materials')).map(([, init]) => JSON.parse(String(init?.body)))).toEqual(
+    ['mark','reset','link'].map(action => ({ libraryId: 'saved-library', courseId: 'new', key: 'k1', action })));
+  expect(submitted(fetcher)).toEqual([]);
 });
 
 it.each(['running', 'pausing', 'paused', 'cancelling'] as const)('protects active %s tasks without duplicating the top-bar progress or controls', async state => {
   const { status } = setup();
   status.job = { ...status.job, state, phase: 'scanning', totalCourses: 2, scannedCourses: 1, activeCourses: ['当前学期课程'] };
   const { container } = render(<LearningPage />);
-  expect(await screen.findByRole('button', { name: '查询本学期' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: '下载本学期' })).toBeDisabled();
-  expect(screen.getByRole('combobox', { name: '学期范围' })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: '查询在学课程' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '下载在学课程' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '选择在学课程' })).toBeDisabled();
   expect(screen.getByRole('combobox', { name: '并发查询数量' })).toBeDisabled();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(container.querySelector('.learning-job')).toBeNull();
@@ -126,7 +176,7 @@ it('does not offer a task when there are no courses', async () => {
   setup({ courses: [] });
   render(<LearningPage />);
   expect(await screen.findByText('当前账号暂无可查询的课程')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '查询全部课程' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '查询在学课程' })).toBeDisabled();
 });
 
 
@@ -142,14 +192,14 @@ it('ignores a late idle polling response after starting a query', async () => {
     return Response.json(status);
   });
   render(<LearningPage />);
-  await screen.findByRole('button', { name: '查询本学期' });
+  await screen.findByRole('button', { name: '查询在学课程' });
   holdNextRead = true;
   act(() => { window.dispatchEvent(new Event(LEARNING_REFRESH_EVENT)); });
   await waitFor(() => expect(releaseStale).toBeDefined());
-  fireEvent.click(screen.getByRole('button', { name: '查询本学期' }));
+  fireEvent.click(screen.getByRole('button', { name: '查询在学课程' }));
   await waitFor(() => expect(status.job.state).toBe('running'));
   await act(async () => { releaseStale!(Response.json(staleStatus)); });
-  expect(screen.getByRole('button', { name: '查询本学期' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '查询在学课程' })).toBeDisabled();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 });
 
@@ -157,7 +207,7 @@ it('does not reserve a body card after the query completes', async () => {
   const { status } = setup();
   status.job = { ...status.job, state: 'completed', phase: 'checked', totalCourses: 1, scannedCourses: 1 };
   const { container } = render(<LearningPage />);
-  expect(await screen.findByRole('button', { name: '查询本学期' })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: '查询在学课程' })).toBeEnabled();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(container.querySelector('.learning-job')).toBeNull();
   expect(screen.queryByText('资料查询完成')).not.toBeInTheDocument();

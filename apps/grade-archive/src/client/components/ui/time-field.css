@@ -1,0 +1,23 @@
+.time-field {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+}
+.time-field > svg {
+  position: absolute;
+  left: 13px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.settings-form .time-field > input[type="text"] {
+  width: 100%;
+  padding-left: 38px;
+  letter-spacing: .055em;
+  font-variant-numeric: tabular-nums;
+}
+.time-field:focus-within > svg { color: var(--accent); }
+.settings-form .time-field > input[aria-invalid="true"] {
+  outline: 1px solid var(--danger);
+  outline-offset: 1px;
+}

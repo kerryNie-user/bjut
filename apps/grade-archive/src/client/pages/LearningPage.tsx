@@ -1,127 +1,178 @@
-import { Download, Search, RotateCw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, Download, Folder, FolderOpen, ListChecks, RotateCw, Search } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { Select } from '../components/ui/Select';
 import { Button } from '../components/ui/Button';
-import { learningCall as call } from '../learning-api';
+import { LearningCoursePicker, CourseSearch, filterCourses } from '../components/LearningCoursePicker';
+import { MaterialBrowser } from '../components/MaterialBrowser';
+import { useLearningStatus } from '../hooks/useLearningStatus';
+import { learningCall } from '../learning-api';
 import {
-  ALL_TERMS, UNMATCHED_TERM, LEARNING_REFRESH_EVENT, courseTermKey,
-  isLearningJobActive,
-  type LearningCheck, type LearningCourse, type LearningStatus, type LearningJob,
+  LEARNING_REFRESH_EVENT, type LearningCheck, type LearningCourse, type LearningFile,
+  type LearningFileAction, type LearningJob, type LearningMaterials, type LearningStatus,
 } from '../learning-status';
 import '../learning.css';
 
-function checkText(check: LearningCheck | undefined, job: LearningJob | undefined): string {
-  if (!check) return '尚未查询';
-  const counts = `待下载 ${check.missing} · 已下载 ${check.downloaded}${check.unavailable ? ` · 不可下载 ${check.unavailable}` : ''}`;
-  if (check.checking) return `${job?.state === 'paused' ? '已暂停' : job?.state === 'pausing' ? '正在暂停' : job?.state === 'cancelling' ? '正在取消' : '查询中'} · ${counts}`;
-  if (check.failed) return `查询未完成，可重试 · ${counts}`;
-  return counts;
+type Submit = ReturnType<typeof useLearningStatus>['submit'];
+
+function CourseCounts({ course, check, job, openPending }: {
+  course: LearningCourse; check?: LearningCheck | undefined; job: LearningJob; openPending: () => void;
+}) {
+  if (!check) return <span className="course-check">尚未查询</span>;
+  const progress = job.state === 'paused' ? '已暂停' : job.state === 'pausing' ? '正在暂停' : job.state === 'cancelling' ? '正在取消' : '查询中';
+  return <span className={check.checking ? 'course-check checking' : 'course-check'} aria-live="polite">
+    {check.checking ? progress + ' · ' : check.failed ? '查询未完成，可重试 · ' : ''}
+    {check.missing && check.revision && !check.checking
+      ? <button className="learning-text-action" onClick={openPending} aria-label={`查看${course.name}待下载的 ${check.missing} 项`}>待下载 {check.missing}</button>
+      : <>待下载 {check.missing}</>}
+    {' · '}已下载 {check.downloaded}{check.unavailable ? ` · 不可下载 ${check.unavailable}` : ''}
+  </span>;
+}
+
+type CourseProps = { status: LearningStatus; course: LearningCourse; disabled: boolean; submit: Submit };
+
+function CourseFiles({ status, course, pendingOnly, disabled, onViewChange, submit, id }: CourseProps & {
+  pendingOnly: boolean; onViewChange: (pendingOnly: boolean) => void; id: string;
+}) {
+  const [materials, setMaterials] = useState<LearningMaterials | null>(null);
+  const [readError, setReadError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [selecting, setSelecting] = useState(false);
+  const check = status.checks?.[course.id];
+  const revision = check?.revision;
+  const { libraryId } = status;
+  const courseId = course.id;
+
+  useEffect(() => {
+    if (!revision) return;
+    let alive = true;
+    setReadError('');
+    void learningCall('/materials?' + new URLSearchParams({ courseId, libraryId })).then(data => {
+      if (alive) setMaterials(data);
+    }).catch(error => {
+      if (alive) setReadError(error instanceof Error ? error.message : '无法读取资料目录');
+    });
+    return () => { alive = false; };
+  }, [revision, libraryId, courseId, reload]);
+
+  async function fileAction(file: LearningFile, action: LearningFileAction) {
+    if (action === 'download') return void submit('/download', { courseIds: [courseId], itemKey: file.key });
+    if (action === 'link') setSelecting(true);
+    try { await submit('/materials', { courseId, key: file.key, action }); }
+    finally { setSelecting(false); }
+  }
+
+  return <section id={id} className="learning-files" aria-label={`${course.name}资料`}>
+    {readError && <div className="error-banner" role="alert">{readError}<Button onClick={() => setReload(value => value + 1)}>重试</Button></div>}
+    {selecting && <p role="status" className="notice">请在系统窗口中选择已有文件。关联后会保留原文件和位置。</p>}
+    {check?.failed && materials && <p className="notice">本次查询未完成，仍显示上次的完整目录。</p>}
+    {materials
+      ? <MaterialBrowser materials={materials} disabled={disabled || !!readError} pendingOnly={pendingOnly}
+          onAction={(item, action) => void fileAction(item, action)} onViewChange={onViewChange} />
+      : !readError && <p className="learning-empty" role="status">{revision || check?.checking ? '正在读取目录…' : disabled ? '暂无目录，可在当前任务结束后查询' : '暂无目录，请点击课程右侧的查询按钮'}</p>}
+  </section>;
+}
+
+function CourseRow({ course, status, disabled, submit, start, clearError }: CourseProps & {
+  start: (courses: LearningCourse[], checkOnly?: boolean) => void; clearError: () => void;
+}) {
+  const [view, setView] = useState<'folders' | 'pending' | null>(null);
+  const id = useId();
+  const open = view !== null;
+  const Icon = open ? FolderOpen : Folder;
+  const check = status.checks?.[course.id];
+
+  function toggle() {
+    clearError();
+    setView(open ? null : 'folders');
+    if (!open && !check?.revision && !disabled) start([course], true);
+  }
+
+  return <div className="learning-course">
+    <div className="learning-course-row">
+      <button type="button" className="learning-course-name" aria-expanded={open} aria-controls={open ? id : undefined}
+        aria-label={`${open ? '收起' : '打开'}${course.name}文件夹`} onClick={toggle}>
+        <ChevronRight className="learning-chevron" size={15} aria-hidden="true" />
+        <Icon className="learning-folder-icon" size={19} aria-hidden="true" />
+        <span>{course.name}</span>
+      </button>
+      <CourseCounts course={course} check={check} job={status.job} openPending={() => { clearError(); setView('pending'); }} />
+      <div className="learning-course-actions">
+        <Button disabled={disabled} onClick={() => start([course], true)} aria-label={`查询${course.name}资料`}><Search size={13} />查询</Button>
+        <Button disabled={disabled} onClick={() => start([course])} aria-label={`下载${course.name}`}><Download size={13} />下载</Button>
+      </div>
+    </div>
+    {open && <CourseFiles id={id} status={status} course={course} disabled={disabled} submit={submit}
+      pendingOnly={view === 'pending'} onViewChange={pending => setView(pending ? 'pending' : 'folders')} />}
+  </div>;
+}
+
+const concurrencyOptions = [1, 2, 3, 4, 5, 6].map(count => ({ value: String(count), label: `${count} 门并发` }));
+
+function CourseLibrary({ status, disabled, submit, clearError }: {
+  status: LearningStatus; disabled: boolean; submit: Submit; clearError: () => void;
+}) {
+  const [all, setAll] = useState(false);
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [concurrency, setConcurrency] = useState(3);
+  const selected = status.courses.filter(course => status.selectedCourseIds.includes(course.id));
+  const visible = all ? filterCourses(status.courses, query) : selected;
+
+  async function save(courseIds: string[]) {
+    if (await submit('/selection', { courseIds })) {
+      setEditing(false);
+      setAll(false);
+      setQuery('');
+    }
+  }
+
+  function start(items: LearningCourse[], checkOnly = false) {
+    if (!items.length) return;
+    void submit('/download', { courseIds: items.map(course => course.id), ...(checkOnly ? { checkOnly: true } : {}), concurrency });
+  }
+
+  if (editing) return <LearningCoursePicker courses={status.courses} selected={status.selectedCourseIds}
+    disabled={disabled} onSave={ids => void save(ids)} onCancel={() => { setEditing(false); clearError(); }} />;
+
+  return <section className="panel learning-courses" aria-label="课程资料">
+    <header className="learning-toolbar">
+      <div className="learning-switch" role="group" aria-label="课程列表">
+        <button aria-pressed={!all} onClick={() => setAll(false)}>在学课程 <span>{selected.length}</span></button>
+        <button aria-pressed={all} onClick={() => setAll(true)}>全部课程 <span>{status.courses.length}</span></button>
+      </div>
+      <button type="button" className="learning-text-action" disabled={disabled} onClick={() => { setEditing(true); clearError(); }}>
+        <ListChecks size={16} aria-hidden="true" />选择在学课程
+      </button>
+      <div className="learning-tools">
+        {all ? <CourseSearch query={query} onChange={setQuery} /> : <>
+          <Select aria-label="并发查询数量" value={String(concurrency)} disabled={disabled}
+            onChange={value => setConcurrency(Number(value))} options={concurrencyOptions} />
+          <Button variant="primary" disabled={disabled || !selected.length} onClick={() => start(selected, true)}><Search size={14} />查询在学课程</Button>
+          <Button disabled={disabled || !selected.length} onClick={() => start(selected)}><Download size={14} />下载在学课程</Button>
+        </>}
+      </div>
+    </header>
+
+    {!visible.length && <div className="learning-empty" role="status">
+      {!status.courses.length ? '当前账号暂无可查询的课程' : all ? '没有匹配的课程' : '尚未选择在学课程，点击上方“选择在学课程”即可添加。'}
+    </div>}
+    {visible.map(course => <CourseRow key={course.id} status={status} course={course}
+      disabled={disabled} submit={submit} start={start} clearError={clearError} />)}
+  </section>;
 }
 
 export function LearningPage() {
-  const [status, setStatus] = useState<LearningStatus | null>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const [pollError, setPollError] = useState('');
-  const [selectedTerm, setSelectedTerm] = useState<string | null>(null);
-  const [concurrency, setConcurrency] = useState(3);
-  const requestVersion = useRef(0);
-  const mutating = useRef(false);
-  const refresh = useCallback(async () => {
-    const version = ++requestVersion.current;
-    const next = await call('');
-    if (version === requestVersion.current) setStatus(next);
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
-    let fetching = false;
-    const update = async () => {
-      if (fetching || mutating.current) return;
-      fetching = true;
-      clearTimeout(timer);
-      const version = ++requestVersion.current;
-      try {
-        const next = await call('');
-        if (alive && version === requestVersion.current) { setStatus(next); setPollError(''); }
-      } catch (e) {
-        if (alive && version === requestVersion.current) setPollError(e instanceof Error ? e.message : '状态获取失败');
-      } finally {
-        fetching = false;
-        if (alive) timer = setTimeout(update, 1500);
-      }
-    };
-    const onRefresh = () => { ++requestVersion.current; void update(); };
-    window.addEventListener(LEARNING_REFRESH_EVENT, onRefresh);
-    void update();
-    return () => { alive = false; ++requestVersion.current; clearTimeout(timer); window.removeEventListener(LEARNING_REFRESH_EVENT, onRefresh); };
-  }, []);
-
-  const groups = useMemo(() => {
-    const grouped = new Map<string, { name: string; courses: LearningCourse[] }>();
-    for (const course of status?.courses ?? []) {
-      const key = courseTermKey(course);
-      const group = grouped.get(key) ?? { name: key === UNMATCHED_TERM ? '未匹配学期' : course.termName || key, courses: [] };
-      group.courses.push(course);
-      grouped.set(key, group);
-    }
-    return [...grouped.entries()].sort(([a], [b]) => a === UNMATCHED_TERM ? 1 : b === UNMATCHED_TERM ? -1 : b.localeCompare(a));
-  }, [status?.courses]);
-  const activeTerm = selectedTerm !== null && (selectedTerm === ALL_TERMS || groups.some(([key]) => key === selectedTerm))
-    ? selectedTerm : groups[0]?.[0] ?? ALL_TERMS;
-  const shownGroups = groups.filter(([key]) => activeTerm === ALL_TERMS || key === activeTerm);
-  const visibleCourses = shownGroups.flatMap(([, group]) => group.courses);
-  const job = status?.job;
-  const active = isLearningJobActive(job);
-  const disabled = pending || !!status?.busy || active || !status?.loggedIn;
-  const queryLabel = activeTerm === ALL_TERMS ? '查询全部课程' : activeTerm === UNMATCHED_TERM ? '查询此组' : '查询本学期';
-
-  async function start(items: LearningCourse[], checkOnly = false) {
-    if (!items.length) return;
-    setPending(true); setError('');
-    mutating.current = true; ++requestVersion.current;
-    try {
-      await call('/download', { courseIds: items.map(course => course.id), ...(checkOnly ? { checkOnly: true } : {}), concurrency });
-      await refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : checkOnly ? '查询失败' : '下载失败'); }
-    finally { mutating.current = false; setPending(false); window.dispatchEvent(new Event(LEARNING_REFRESH_EVENT)); }
-  }
-
+  const { status, disabled, submit, error, pollError, clearError } = useLearningStatus();
   return <div className="learning-page">
-    <header className="panel learning-query-bar">
-      <div className="learning-query-fields">
-        <label><span>学期范围</span><select aria-label="学期范围" value={activeTerm} onChange={event => setSelectedTerm(event.target.value)}>
-          <option value={ALL_TERMS}>全部学期（{status?.courses.length ?? 0} 门）</option>
-          {groups.map(([key, group]) => <option key={key} value={key}>{group.name}（{group.courses.length} 门）</option>)}
-        </select></label>
-        <label><span>并发查询</span><select aria-label="并发查询数量" value={concurrency} disabled={pending || active} onChange={event => setConcurrency(Number(event.target.value))}>
-          {[1, 2, 3, 4, 5, 6].map(count => <option key={count} value={count}>{count} 门同时查询</option>)}
-        </select></label>
-        <Button variant="primary" disabled={disabled || visibleCourses.length === 0} onClick={() => void start(visibleCourses, true)}><Search size={14} aria-hidden="true" />{queryLabel}</Button>
-        <span className="learning-visible-count">当前显示 {visibleCourses.length} 门课程</span>
-      </div>
-      <p className="muted">查询仅检查缺失资料；下载时保留文件夹结构，完整文件自动跳过。</p>
-    </header>
-
-    {(error || pollError) && <div className="error-banner learning-error" role="alert"><span>{error || pollError}</span>{pollError && <Button onClick={() => window.dispatchEvent(new Event(LEARNING_REFRESH_EVENT))}><RotateCw size={13} aria-hidden="true" />重试</Button>}</div>}
-
+    {(error || pollError) && <div className="error-banner learning-error" role="alert">
+      <span>{error || pollError}</span>
+      {pollError && <Button onClick={() => window.dispatchEvent(new Event(LEARNING_REFRESH_EVENT))}><RotateCw size={13} />重试</Button>}
+    </div>}
     {!status && !pollError && <p className="learning-empty" role="status">正在读取课程…</p>}
-    {status && !status.loggedIn && <div className="panel learning-empty" role="status"><p>{status.busy ? '正在连接学习通并读取课程…' : status.loginError || '请在设置中配置学习通账号'}</p>{!status.busy && <a href="/settings">前往账号设置</a>}</div>}
-    {status?.loggedIn && !groups.length && <div className="panel learning-empty" role="status">{status.busy ? '正在读取课程…' : '当前账号暂无可查询的课程'}</div>}
-
-    {shownGroups.map(([term, group]) => <section className="panel" key={term} aria-label={`${group.name}课程`}>
-      <div className="learning-actions"><div className="learning-group-title"><h3>{group.name}</h3><span>{group.courses.length} 门课程</span></div>
-        <div className="learning-group-actions">
-          {activeTerm === ALL_TERMS && <Button disabled={disabled} onClick={() => void start(group.courses, true)} aria-label={`查询${group.name}资料`}><Search size={14} aria-hidden="true" />{term === UNMATCHED_TERM ? '查询此组' : '查询本学期'}</Button>}
-          <Button disabled={disabled} onClick={() => void start(group.courses)}><Download size={14} aria-hidden="true" />{term === UNMATCHED_TERM ? '下载此组' : '下载本学期'}</Button>
-        </div>
-      </div>
-      {term === UNMATCHED_TERM && <p className="muted">暂无可靠学期信息，课程保留在此组，可单独查询和下载。</p>}
-      <div className="learning-courses">{group.courses.map(course => <div className="learning-course-row" key={course.id}>
-        <span className="learning-course-name">{course.name}</span>
-        <span className={`course-check ${status?.checks?.[course.id]?.checking ? 'checking' : ''}`} aria-live="polite">{checkText(status?.checks?.[course.id], job)}</span>
-        <div className="learning-course-actions"><Button disabled={disabled} onClick={() => void start([course], true)} aria-label={`查询${course.name}资料`}><Search size={13} aria-hidden="true" />查询</Button><Button disabled={disabled} onClick={() => void start([course])} aria-label={`下载${course.name}`}><Download size={13} aria-hidden="true" />下载</Button></div>
-      </div>)}</div>
-    </section>)}
+    {status && !status.loggedIn && <div className="panel learning-empty" role="status">
+      <p>{status.busy ? '正在连接学习通并读取课程…' : status.loginError || '请在设置中配置学习通账号'}</p>
+      {!status.busy && <a href="/settings">前往账号设置</a>}
+    </div>}
+    {status?.loggedIn && <CourseLibrary key={status.libraryId} status={status} disabled={disabled} submit={submit} clearError={clearError} />}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { CircleAlert, CircleCheck } from "lucide-react";
 import { createPortal } from "react-dom";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
@@ -42,14 +43,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={context}>
       {children}
-      {document.getElementById("operation-status") && createPortal(<div className="toast-region" aria-label="操作反馈">
+      {toasts.length > 0 && createPortal(<div className="toast-region" aria-label="操作反馈">
         {toasts.map((toast) => (
           <div key={toast.id} className={`toast ${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"}>
+            {toast.kind === "error" ? <CircleAlert size={16} aria-hidden="true" /> : <CircleCheck size={16} aria-hidden="true" />}
             <span className="toast-message">{toast.message}</span>
             {toast.action ? <a className="toast-action" href={toast.action.href}>{toast.action.label}</a> : null}
           </div>
         ))}
-      </div>, document.getElementById("operation-status")!)}
+      </div>, document.getElementById("operation-status") ?? document.body)}
     </ToastContext.Provider>
   );
 }

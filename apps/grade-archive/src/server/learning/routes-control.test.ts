@@ -6,7 +6,7 @@ const mock = vi.hoisted(() => ({
   scanPage: vi.fn<(id: string, page: number, signal: AbortSignal) => Promise<void>>(),
   login: vi.fn<(control?: LearningJobControl) => Promise<void>>(),
   downloaded: vi.fn(async () => false),
-  download: vi.fn(async () => ({ status: 'downloaded' })),
+  download: vi.fn(async () => ({ status: 'downloaded', path: '/tmp/资料.pdf' })),
   write: vi.fn(async () => {}),
 }));
 vi.mock('node:fs/promises', () => {
@@ -27,12 +27,12 @@ vi.mock('./scanner.js', () => ({ LearningScanner: class {
   async *materials(course: { id: string; name: string }, signal: AbortSignal) {
     for (let page = 1; page <= 2; page++) {
       await this.control!.run(() => mock.scanPage(course.id, page, signal));
-      yield { unavailable: [], items: [{ id: course.id + '-' + page, courseId: course.id, courseName: course.name, name: '资料.pdf', version: '1', url: 'https://example.test' }] };
+      yield { path: [], folders: [], unavailable: [], items: [{ id: course.id + '-' + page, courseId: course.id, courseName: course.name, name: '资料.pdf', version: '1', url: 'https://example.test' }] };
     }
   }
 } }));
 vi.mock('./downloads.js', () => ({ DownloadStore: class {
-  isDownloaded = mock.downloaded;
+  async inspect() { return { state: await mock.downloaded() ? 'downloaded' : 'pending' }; }
   download = mock.download;
 } }));
 import { registerLearningRoutes } from './routes.js';

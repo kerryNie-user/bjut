@@ -9,6 +9,7 @@ import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 
 import { registerErrorHandler } from "./api/error-handler.js";
+import { registerExamRoutes } from "./api/exams.js";
 import { registerGradeRoutes } from "./api/grades.js";
 import { registerImportRoute } from "./api/import.js";
 import { registerNetworkRoutes } from "./api/network.js";
@@ -20,6 +21,9 @@ import { CourseRepository } from "./db/course-repository.js";
 import { createDatabase } from "./db/database.js";
 import { SettingsRepository } from "./db/settings-repository.js";
 import { SyncRepository } from "./db/sync-repository.js";
+import { ZhengfangExamClient, type ExamAdapter } from "./exams/client.js";
+import { ExamRepository } from "./exams/repository.js";
+import { ExamService } from "./exams/service.js";
 import { ZhengfangClient } from "./jwgl/client.js";
 import type { LocalDomainController } from "./local-domain/service.js";
 import { readActiveLocalDomain } from "./local-domain/active-domain.js";
@@ -48,6 +52,7 @@ interface BuildServerOptions {
   readonly activeLocalDomain?: string | (() => string);
   readonly platform?: NodeJS.Platform;
   readonly timetableAdapter?: TimetableAdapter;
+  readonly examAdapter?: ExamAdapter;
 }
 
 export function buildServer(options: BuildServerOptions = {}) {
@@ -91,8 +96,11 @@ export function buildServer(options: BuildServerOptions = {}) {
   registerLearningRoutes(app,()=>({
     timetable:timetable.view().terms.flatMap(term=>(timetable.view(term.code).snapshot?.lessons??[]).map(lesson=>({name:lesson.name,termCode:term.code,termName:term.code}))),
     grades:courses.list().map(course=>({name:course.name,termCode:course.termCode,termName:course.termName})),
-  }));
+  }),database);
   registerTimetableRoutes(app,timetable,new TimetableService(timetable,settings,credentials,options.timetableAdapter??new ZhengfangTimetableClient()));
+  registerExamRoutes(app, new ExamService(
+    new ExamRepository(database), settings, credentials, options.examAdapter ?? new ZhengfangExamClient(),
+  ));
   registerImportRoute(app, courses);
   const syncService = new SyncService(courses, syncRuns, settings, credentials, gradeSyncAdapter);
   registerSyncRoutes(

@@ -1,6 +1,7 @@
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { basename, isAbsolute, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { LearningNetworkError } from './transport.js';
@@ -11,6 +12,8 @@ import { LearningSession } from './session.js';
 import { LearningScanner } from './scanner.js';
 import { DownloadStore, type DownloadItem } from './downloads.js';
 import { LearningJobControl, type ActiveJobState } from './job-control.js';
+import { CourseDirectory, LearningLibrary, materialKey, type CourseCheck } from './library.js';
+import { chooseLearningFile, revealLearningFile } from './file-picker.js';
 import type { LearningCourse } from './parser.js';
 
 type JobState = 'idle' | ActiveJobState | 'completed' | 'partial' | 'cancelled' | 'failed';
@@ -31,7 +34,6 @@ interface LearningJob {
   file: string;
   errors: string[];
 }
-interface CourseCheck { missing: number; downloaded: number; unavailable: number; failed: boolean; checking?: boolean }
 const initialJob = (): LearningJob => ({
   state: 'idle', phase: 'idle', mode: 'download', concurrency: 3, activeCourses: [],
   scannedCourses: 0, totalCourses: 0, total: 0, processed: 0, downloaded: 0,
@@ -39,8 +41,23 @@ const initialJob = (): LearningJob => ({
 });
 const activeStates = new Set<JobState>(['running', 'pausing', 'paused', 'cancelling']);
 
-export function registerLearningRoutes(app: FastifyInstance, references: () => { timetable: TermReference[]; grades: TermReference[] } = () => ({ timetable: [], grades: [] })) {
-  let checks: Record<string, CourseCheck> = {};
+function failureMessage(error: unknown, fallback: string) {
+  if (!(error instanceof Error)) return fallback;
+  if ('code' in error && ('path' in error || 'dest' in error)) {
+    return error.code === 'ENOSPC' ? '磁盘空间不足' : '无法读写本机文件，请检查下载目录和文件权限';
+  }
+  return error.message;
+}
+
+export function registerLearningRoutes(
+  app: FastifyInstance,
+  references: () => { timetable: TermReference[]; grades: TermReference[] } = () => ({ timetable: [], grades: [] }),
+  db?: DatabaseSync,
+) {
+  const database = db ?? new DatabaseSync(':memory:');
+  let library: LearningLibrary | undefined;
+  let courseList: { id: string; name: string }[] = [];
+  let suggested: string[] = [];
   let session: LearningSession | null = null;
   let account = '';
   let courses: LearningCourse[] = [];
@@ -60,10 +77,29 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
     const next = new LearningSession();
     await next.login(value.phone, value.password, currentControl);
     await currentControl?.checkpoint();
-    if (persist) { await credentialFile.save(value); saved = true; }
     const list = await new LearningScanner(next, currentControl).courses();
     await currentControl?.checkpoint();
+    if (closed) return;
+    if (persist) { await credentialFile.save(value); saved = true; }
+    if (account !== value.phone) {
+      library = new LearningLibrary(database, value.phone, root);
+      if (!currentControl) job = initialJob();
+    }
     session = next; account = value.phone; courses = list; loginError = '';
+    const labels = list.map(({ id, name, classId }) => ({ id, name: name.replace(/\s*置顶\s*$/, '').trim(), classId }));
+    // Only suggest the previous default on first use. An explicit empty selection is valid.
+    if (library?.selected === null) {
+      const { timetable, grades } = references();
+      const matched = assignCourseTerms(labels, timetable, grades);
+      const latest = matched.flatMap(course => course.termCode ? [course.termCode] : []).sort().at(-1);
+      suggested = matched.filter(course => course.termCode === latest).map(course => course.id);
+    }
+    // Disambiguate only the displayed titles, keeping the original names for existing downloads.
+    const counts = new Map<string, number>();
+    for (const { name } of labels) counts.set(name, (counts.get(name) ?? 0) + 1);
+    courseList = labels.map(({ id, name, classId }) => ({
+      id, name: counts.get(name) === 1 ? name : `${name}（班级 ${classId}）`,
+    }));
     recoveryAttempt = 0; clearTimeout(recoveryTimer);
   };
   const restore = async () => {
@@ -74,7 +110,7 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
       saved = value !== null;
       if (value) await connect(value);
     } catch (error) {
-      loginError = error instanceof Error ? error.message : '自动登录失败';
+      loginError = failureMessage(error, '自动登录失败');
       if (error instanceof LearningNetworkError && error.retryable && !closed) {
         const ms = Math.min(30000 * 2 ** recoveryAttempt++, 300000);
         recoveryTimer = setTimeout(() => { void restore(); }, ms);
@@ -82,8 +118,10 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
       }
     } finally { busy = false; }
   };
-  const configPath = join(userDataDirectory('GradeArchive'), 'learning', 'downloads.json');
+  const directory = join(userDataDirectory('GradeArchive'), 'learning');
+  const configPath = join(directory, 'downloads.json');
   let root = join(homedir(), 'Desktop', 'BJUT');
+  const downloadStore = () => new DownloadStore(root, account, join(directory, 'receipts'));
   app.addHook('onReady', async () => {
     try {
       const config = JSON.parse(await readFile(configPath, 'utf8'));
@@ -97,25 +135,87 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
     if (busy || occupied()) return reply.code(409).send({ message: '请等待当前任务结束后再修改目录' });
     busy = true;
     try {
-      await mkdir(join(userDataDirectory('GradeArchive'), 'learning'), { recursive: true });
+      await mkdir(directory, { recursive: true });
       await writeFile(configPath + '.tmp', JSON.stringify(parsed.data), { mode: 0o600 });
       await rename(configPath + '.tmp', configPath);
-      root = parsed.data.root; checks = {};
+      root = parsed.data.root;
+      if (account) library = new LearningLibrary(database, account, root);
       return { ok: true };
     } finally { busy = false; }
   });
   app.get('/api/learning', async () => ({
     loggedIn: session !== null, busy, saved, phone: account, loginError,
-    courses: assignCourseTerms(courses.map(({ id, name }) => ({ id, name: name.replace(/\s*置顶\s*$/, '').trim() })), references().timetable, references().grades),
-    root, job, checks,
+    courses: courseList, libraryId: library?.id ?? '',
+    selectedCourseIds: courseList.filter(course => (library?.selected ?? suggested).includes(course.id)).map(course => course.id),
+    root, job, checks: library?.checks ?? {},
   }));
+
+  app.post('/api/learning/selection', async (req, reply) => {
+    const parsed = z.object({ libraryId: z.string(), courseIds: z.array(z.string()).max(1000) }).strict().safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ message: '请选择有效的课程' });
+    if (busy || occupied()) return reply.code(409).send({ message: '请等待当前操作完成' });
+    const { libraryId, courseIds } = parsed.data;
+    if (!library || library.id !== libraryId || courseIds.some(id => !courses.some(course => course.id === id))) {
+      return reply.code(409).send({ message: '课程列表已变化，请刷新后再选择' });
+    }
+    library.select([...new Set(courseIds)]);
+    return { ok: true };
+  });
+
+  app.get('/api/learning/materials', async (req, reply) => {
+    const parsed = z.object({ libraryId: z.string(), courseId: z.string() }).safeParse(req.query);
+    if (!parsed.success || !library || parsed.data.libraryId !== library.id || !courses.some(c => c.id === parsed.data.courseId)) {
+      return reply.code(404).send({ message: '请重新选择课程' });
+    }
+    const view = library.view(parsed.data.courseId);
+    if (!view) return reply.code(404).send({ message: '请先查询课程资料' });
+    return view;
+  });
+
+  app.post('/api/learning/materials', async (req, reply) => {
+    const parsed = z.object({
+      libraryId: z.string(), courseId: z.string(), key: z.string().regex(/^[a-f0-9]{64}$/),
+      action: z.enum(['mark', 'link', 'reset', 'reveal']),
+    }).strict().safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ message: '请选择有效的资料和操作' });
+    if (busy || occupied()) return reply.code(409).send({ message: '请等待当前操作完成' });
+    const { libraryId, courseId, key, action } = parsed.data;
+    const item = library?.get(courseId)?.sources[key];
+    if (!library || library.id !== libraryId || !item || !courses.some(course => course.id === courseId)) {
+      return reply.code(409).send({ message: '资料已变化，请重新查询' });
+    }
+    busy = true;
+    try {
+      const store = downloadStore();
+      const before = await store.inspect(item);
+      library.update(courseId, key, before);
+      if (action === 'reveal') {
+        if (!before.path) return reply.code(409).send({ message: '本机文件已移动或更改，请重新指定' });
+        await revealLearningFile(before.path);
+        return { ok: true };
+      }
+      if (action === 'reset') await store.reset(item);
+      else if (before.state === 'downloaded') return reply.code(409).send({ message: '该文件已经下载' });
+      else if (action === 'mark') await store.mark(item);
+      else {
+        const file = await chooseLearningFile();
+        if (!file) return { ok: true, cancelled: true };
+        await store.link(item, file);
+      }
+      library.update(courseId, key, await store.inspect(item));
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof Error && !('code' in error)) return reply.code(400).send({ message: error.message });
+      return reply.code(500).send({ message: '无法操作本机文件，请检查文件和目录权限' });
+    } finally { busy = false; }
+  });
   app.post('/api/learning/login', async (req, reply) => {
     const parsed = z.object({ phone: z.string().regex(/^1\d{10}$/), password: z.string().min(1).max(256) }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ message: '请输入正确的手机号和密码' });
     if (busy || occupied()) return reply.code(409).send({ message: '请等待当前操作完成' });
     busy = true;
     try { await connect(parsed.data, true); return { ok: true }; }
-    catch (error) { return reply.code(400).send({ message: error instanceof Error ? error.message : '学习通登录失败' }); }
+    catch (error) { return reply.code(400).send({ message: failureMessage(error, '学习通登录失败') }); }
     finally { busy = false; }
   });
   app.post('/api/learning/restore', async (_req, reply) => {
@@ -127,14 +227,24 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
   app.post('/api/learning/download', async (req, reply) => {
     const parsed = z.object({
       checkOnly: z.boolean().optional(),
+      libraryId: z.string().optional(),
+      itemKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
       concurrency: z.number().int().min(1).max(6).default(3),
       courseIds: z.array(z.string()).min(1).max(1000),
-    }).safeParse(req.body);
+    }).strict().safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ message: '请选择课程，并将并发数设为 1–6 的整数' });
     if (busy || occupied()) return reply.code(409).send({ message: '已有操作正在进行，请先继续或取消当前任务' });
     const ids = new Set(parsed.data.courseIds);
     const selected = courses.filter((course) => ids.has(course.id));
     if (selected.length !== ids.size) return reply.code(400).send({ message: '课程列表已变化，请重新登录' });
+    const { itemKey, libraryId } = parsed.data;
+    const currentLibrary = library;
+    if (!currentLibrary || (libraryId !== undefined && libraryId !== currentLibrary.id)) {
+      return reply.code(409).send({ message: '学习通账号或下载目录已变化，请刷新' });
+    }
+    if (itemKey && (libraryId === undefined || parsed.data.checkOnly || selected.length !== 1 || !currentLibrary.get(selected[0]!.id)?.sources[itemKey])) {
+      return reply.code(409).send({ message: '请重新选择要下载的文件' });
+    }
     const currentJob: LearningJob = {
       ...initialJob(), state: 'running', phase: 'connecting', totalCourses: selected.length,
       mode: parsed.data.checkOnly ? 'check' : 'download', concurrency: parsed.data.concurrency,
@@ -150,6 +260,7 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
         await currentControl.checkpoint();
         const value = await credentialFile.read();
         await currentControl.checkpoint();
+        if (value && value.phone !== account) throw new Error('学习通账号已变化，请重新登录');
         if (value) await connect(value, false, currentControl);
         if (!session) throw new Error('请先在设置中保存学习通账号');
         await currentControl.checkpoint();
@@ -161,37 +272,47 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
           return next;
         });
         const scanner = new LearningScanner(active, currentControl);
-        const store = new DownloadStore(root, account, join(userDataDirectory('GradeArchive'), 'learning', 'receipts'));
+        const store = downloadStore();
+        const checks = currentLibrary.checks;
         const items = new Map<string, DownloadItem>();
         currentJob.phase = 'scanning';
         let nextIndex = 0;
         const scanCourse = async (course: LearningCourse) => {
           activeCourses.set(course.id, course.name); updateActive(); currentJob.course = course.name;
+          const previous = checks[course.id];
           const checked: CourseCheck = { missing: 0, downloaded: 0, unavailable: 0, failed: false, checking: true };
-          const seen = new Set<string>();
-          if (parsed.data.checkOnly) checks[course.id] = checked;
-          else delete checks[course.id];
+          if (previous?.revision) checked.revision = previous.revision;
+          checks[course.id] = checked;
+          const directory = new CourseDirectory();
           try {
             for await (const page of scanner.materials(course, signal)) {
               await currentControl.checkpoint();
               currentJob.unavailable += page.unavailable.length;
               checked.unavailable += page.unavailable.length;
+              for (const path of page.folders) directory.addFolder(path);
+              for (const name of page.unavailable) directory.addUnavailable(name, page.path);
               for (const item of page.items) {
-                const key = `${item.courseId}:${item.id}:${item.version}`;
-                items.set(key, item); currentJob.total = items.size;
-                if (parsed.data.checkOnly && !seen.has(key)) {
-                  seen.add(key);
-                  if (await currentControl.run(() => store.isDownloaded(item))) checked.downloaded++;
-                  else checked.missing++;
-                }
+                const key = materialKey(item);
+                if (directory.items.has(key)) continue;
+                const result = await currentControl.run(() => store.inspect(item));
+                directory.add(item, result);
+                if (result.state === 'pending') checked.missing++;
+                else checked.downloaded++;
               }
             }
             await currentControl.checkpoint();
+            currentLibrary.save(course.id, directory.snapshot());
+            for (const [key, item] of directory.items) {
+              if (!itemKey || key === itemKey) items.set(key, item);
+            }
+            currentJob.total = items.size;
+            if (itemKey && !items.size) currentJob.errors.push('这份资料已被移除或更新，请重新选择');
             currentJob.scannedCourses++;
           } catch (error) {
-            checked.failed = true;
+            if (previous?.revision) checks[course.id] = { ...previous, failed: true };
+            else checked.failed = true;
             if (signal.aborted) throw error;
-            currentJob.errors.push(`${course.name}：${error instanceof Error ? error.message : '扫描失败'}`);
+            currentJob.errors.push(`${course.name}：${failureMessage(error, '扫描失败')}`);
             currentJob.scannedCourses++;
           } finally {
             checked.checking = false;
@@ -219,7 +340,7 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
         }
         currentJob.phase = 'downloading';
         // Downloads stay serial: files with identical names share a destination directory.
-        for (const item of items.values()) {
+        for (const [key, item] of items) {
           await currentControl.checkpoint();
           currentJob.course = item.courseName; currentJob.file = item.name;
           currentJob.activeCourses = [item.courseName];
@@ -227,10 +348,13 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
             const result = await currentControl.run(() => store.download(item, (url) => active.request(url, {
               signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
             }, true), signal));
+            if (result.status === 'downloaded') {
+              currentLibrary.update(item.courseId, key, { state: 'downloaded', localName: basename(result.path) });
+            }
             currentJob[result.status === 'skipped' ? 'skipped' : 'downloaded']++;
           } catch (error) {
             if (signal.aborted) throw error;
-            currentJob.errors.push(`${item.courseName} / ${item.name}：${error instanceof Error ? error.message : '下载失败'}`);
+            currentJob.errors.push(`${item.courseName} / ${item.name}：${failureMessage(error, '下载失败')}`);
           }
           currentJob.processed++;
         }
@@ -238,7 +362,7 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
         currentJob.state = currentJob.errors.length ? 'partial' : 'completed';
       } catch (error) {
         currentJob.state = signal.aborted ? 'cancelled' : 'failed';
-        if (!signal.aborted) currentJob.errors.push(error instanceof Error ? error.message : '任务失败');
+        if (!signal.aborted) currentJob.errors.push(failureMessage(error, '任务失败'));
       } finally {
         currentJob.file = ''; currentJob.activeCourses = [];
         control = null;
@@ -256,7 +380,8 @@ export function registerLearningRoutes(app: FastifyInstance, references: () => {
     control.resume(); return { ok: true };
   });
   app.post('/api/learning/cancel', async () => { control?.cancel(); return { ok: true }; });
-  app.addHook('onClose', async () => {
+  app.addHook('preClose', async () => {
     closed = true; clearTimeout(recoveryTimer); control?.cancel(); await task;
+    if (!db) database.close();
   });
 }

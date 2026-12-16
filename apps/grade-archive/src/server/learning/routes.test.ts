@@ -3,8 +3,8 @@ import {it,expect,vi} from 'vitest';
 const {events,login}=vi.hoisted(()=>({events:[] as string[],login:vi.fn()}));
 vi.mock('./credentials.js',()=>({LearningCredentialFile:class{async read(){return {phone:'13800000000',password:'test'};}async save(){}}}));
 vi.mock('./session.js',()=>({LearningSession:class{login=login;}}));
-vi.mock('./scanner.js',()=>({LearningScanner:class{async courses(){return [{id:'1',name:'A'},{id:'2',name:'B'}];}async *materials(c:{id:string;name:string}){events.push('scan'+c.id);yield {unavailable:[],items:[{id:c.id,courseId:c.id,courseName:c.name,name:'a.pdf',version:'1',url:'https://example.test'}]};}}}));
-vi.mock('./downloads.js',()=>({DownloadStore:class{async download(item:{id:string}){events.push('download'+item.id);return {status:'downloaded'};}}}));
+vi.mock('./scanner.js',()=>({LearningScanner:class{async courses(){return [{id:'1',name:'A'},{id:'2',name:'B'}];}async *materials(c:{id:string;name:string}){events.push('scan'+c.id);yield {path:[],folders:[],unavailable:[],items:[{id:c.id,courseId:c.id,courseName:c.name,name:'a.pdf',version:'1',url:'https://example.test'}]};}}}));
+vi.mock('./downloads.js',()=>({DownloadStore:class{async inspect(){return {state:"pending"};}async download(item:{id:string}){events.push('download'+item.id);return {status:'downloaded',path:'/tmp/a.pdf'};}}}));
 import {registerLearningRoutes} from './routes.js';
 it('counts all courses before downloading and reports determinate progress',async()=>{
  const app=Fastify();registerLearningRoutes(app);await app.ready();

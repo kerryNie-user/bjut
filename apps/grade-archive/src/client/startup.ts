@@ -10,7 +10,16 @@ interface StartupDependencies {
 
 const defaults: StartupDependencies = { startSync, getSyncRuns };
 
-export async function runStartupCheck(dependencies: StartupDependencies = defaults) {
+// 等同步历史和登录结果都已确定，其他页面再决定是否自动登录。
+export let startupReady: Promise<void> = Promise.resolve();
+
+export function runStartupCheck(dependencies: StartupDependencies = defaults) {
+  const check = performStartupCheck(dependencies);
+  startupReady = check.then(() => {}, () => {});
+  return check;
+}
+
+async function performStartupCheck(dependencies: StartupDependencies) {
   // Opening the app must not change system networking or request administrator access.
   // Network recovery remains an explicit action in the network page.
   const latest = (await dependencies.getSyncRuns())[0];

@@ -198,9 +198,8 @@ describe("CoursesPage", () => {
     expect(await screen.findByText("高级语言程序设计")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "高级语言程序设计计入状态" })).not.toBeInTheDocument();
     expect(screen.getByText("计入", { selector: ".status-text" })).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox", { name: "新课程计入状态" }), {
-      target: { value: "excluded" },
-    });
+    fireEvent.click(screen.getByRole("combobox", { name: "新课程计入状态" }));
+    fireEvent.click(screen.getByRole("option", { name: "不计入" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       "/api/courses/jwgl%3Aunknown/inclusion",
       expect.objectContaining({ method: "PATCH" }),

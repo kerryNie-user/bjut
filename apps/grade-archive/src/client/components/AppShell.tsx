@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { getSyncRuns } from "../api";
 import { LearningProgress } from './LearningProgress';
-import { BookOpen, TableProperties, CalendarDays, LayoutDashboard, Settings, Wifi } from "lucide-react";
+import { BookOpen, TableProperties, CalendarDays, ClipboardList, LayoutDashboard, Settings, Wifi } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
@@ -16,6 +16,7 @@ const navigationGroups = [
       { to: "/", label: "总览", icon: LayoutDashboard },
       { to: "/courses", label: "成绩明细", icon: TableProperties },
       { to: "/timetable", label: "课表", icon: CalendarDays },
+      { to: "/exams", label: "考试安排", icon: ClipboardList },
       { to: "/learning", label: "学习通资料", icon: BookOpen },
     ],
   },
@@ -32,6 +33,7 @@ const titles: Readonly<Record<string, string>> = {
   "/": "成绩总览",
   "/courses": "成绩明细",
   "/timetable": "课表",
+  "/exams": "考试安排",
   "/network": "网络连接",
   "/learning": "学习通资料",
   "/settings": "设置",
@@ -58,14 +60,14 @@ export function AppShell() {
     <div className="app-shell">
       <a className="skip-link" href="#main-content">跳到主要内容</a>
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark"><BookOpen size={17} aria-hidden="true" /></span><h1>BJUT</h1></div>
+        <div className="brand"><span className="brand-mark"><BookOpen size={21} aria-hidden="true" /></span><h1>BJUT</h1></div>
         <nav aria-label="主导航">
           {navigationGroups.map((group) => (
             <div className="nav-group" key={group.label}>
               <span className="nav-group-label">{group.label}</span>
               {group.items.map(({ to, label, icon: Icon }) => (
                 <NavLink key={to} to={to} end={to === "/"}>
-                  <Icon size={17} aria-hidden="true" /><span>{label}</span>
+                  <Icon size={18} aria-hidden="true" /><span>{label}</span>
                 </NavLink>
               ))}
             </div>

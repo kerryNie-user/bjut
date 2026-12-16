@@ -1,0 +1,205 @@
+.exams-page {
+  container: exams / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-toolbar,
+.exam-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.exam-toolbar .term-filter {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  max-width: 210px;
+}
+
+.exam-toolbar .term-filter > svg {
+  position: absolute;
+  left: 13px;
+  color: var(--accent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.exam-toolbar .choice-select {
+  width: 100%;
+  padding-inline-start: 38px;
+}
+
+.exam-meta {
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.exams-page .error-banner {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.exams-page .exam-list {
+  overflow: hidden;
+  padding: 0 18px;
+}
+
+.exam-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.exam-table th,
+.exam-table td {
+  text-align: left;
+  padding: 16px 8px;
+  line-height: 1.55;
+  border: 0;
+}
+
+.exam-table th {
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.exam-table td {
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--border);
+}
+
+.exam-table small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.exam-table .exam-time {
+  width: 38%;
+  font-size: 13px;
+}
+
+.exam-time time {
+  display: inline-block;
+  margin-right: 10px;
+}
+
+.exam-time strong {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 9px;
+  box-shadow: var(--inset-sm);
+  color: var(--accent);
+  white-space: nowrap;
+  font-weight: 650;
+}
+
+.exam-location,
+.exam-course strong {
+  font-weight: 600;
+}
+
+.exam-location small {
+  font-weight: 400;
+}
+
+.exam-seat span {
+  display: none;
+}
+
+@container exams (max-width: 690px) {
+  .exam-table,
+  .exam-table tbody {
+    display: block;
+  }
+
+  .exam-table thead {
+    display: none;
+  }
+
+  .exam-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 9px 12px;
+    padding: 18px 0;
+  }
+
+  .exam-table tr + tr {
+    border-top: 1px solid var(--border);
+  }
+
+  .exam-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .exam-table .exam-time,
+  .exam-course {
+    grid-column: 1 / -1;
+    width: auto;
+  }
+
+  .exam-course {
+    grid-row: 1;
+  }
+
+  .exam-table .exam-time {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+  }
+
+  .exam-table small {
+    display: inline;
+    margin-left: 8px;
+  }
+
+  .exam-table .exam-seat,
+  .exam-table .exam-location {
+    font-size: 13px;
+  }
+
+  .exam-seat span {
+    display: inline;
+    color: var(--muted);
+  }
+}
+
+@container exams (max-width: 360px) {
+  .exam-toolbar .term-filter > svg {
+    display: none;
+  }
+
+  .exam-toolbar .choice-select {
+    padding-inline-start: 11px;
+  }
+
+  .exam-meta,
+  .exam-table small {
+    font-size: 11px;
+  }
+
+  .exams-page .exam-list {
+    padding: 0 12px;
+  }
+
+  .exam-table .exam-time {
+    font-size: 12px;
+  }
+}

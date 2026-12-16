@@ -15,6 +15,49 @@ describe('资料递归扫描',()=>{
  for await(const p of scanner.materials(course,new AbortController().signal))pages.push(p);
  expect(pages.flatMap(p=>p.items).map(i=>i.id)).toEqual(['1','3','2']);expect(pages[1]!.items[0]!.folders).toEqual(['子目录']);expect(text).toHaveBeenCalledTimes(4);
  });
+ it('逐页报告完整路径，包括空文件夹和仅含不可下载资料的目录', async () => {
+  const folder = (id: number, name: string) => `<ul class="dataBody_td" id="${id}" type="afolder" dataname="${name}"></ul>`;
+  const text = vi.fn(async (url: string) => {
+   if (url === course.url) return { url, html: '<iframe src="/coursedata/stu-datalist"></iframe>' };
+   const id = new URL(url).searchParams.get('dataId');
+   if (id === '20') return { url, html: '<div class="NoResult">暂无文件</div>' };
+   const content = id === '10' ? folder(20, '空目录') + folder(30, '限阅')
+    : id === '30' ? '<ul class="dataBody_td" id="31" type="pdf" dataname="讲义.pdf" isdown="0"></ul>'
+    : folder(10, '实验');
+   return { url, html: `<div class="dataBody">${content}</div>` };
+  });
+  const scanner = new LearningScanner({ text } as unknown as LearningSession);
+  const pages = [];
+  for await (const page of scanner.materials(course, new AbortController().signal)) pages.push(page);
+  expect(pages).toEqual([
+   { path: [], folders: [['实验']], items: [], unavailable: [] },
+   { path: ['实验'], folders: [['实验', '空目录'], ['实验', '限阅']], items: [], unavailable: [] },
+   { path: ['实验', '空目录'], folders: [], items: [], unavailable: [] },
+   { path: ['实验', '限阅'], folders: [], items: [], unavailable: ['讲义.pdf'] },
+  ]);
+ });
+ it('子目录分页沿用页数和目录标识，忽略重复出现的同一目录', async () => {
+  const folder = '<ul class="dataBody_td" id="10" type="afolder" dataname="专题 A &amp; B"></ul>';
+  const text = vi.fn(async (url: string) => {
+   if (url === course.url) return { url, html: '<iframe src="/coursedata/stu-datalist"></iframe>' };
+   const params = new URL(url).searchParams;
+   if (!params.has('dataId')) return { url, html: `<div class="dataBody">${folder}</div>` };
+   const page = params.get('pages')!;
+   const count = page === '1' ? '<input name="pageCount" value="3">' : '';
+   return { url, html: `<div class="dataBody">${row(page)}${folder}</div>${count}
+    <input id="dataId" value=""><input id="dataName" value=""><input id="enc" value="enc-${page}">` };
+  });
+  const scanner = new LearningScanner({ text } as unknown as LearningSession);
+  const pages = [];
+  for await (const page of scanner.materials(course, new AbortController().signal)) pages.push(page);
+  expect(pages.flatMap(p => p.folders)).toEqual([['专题 A & B']]);
+  expect(pages.flatMap(p => p.items).map(i => [i.id, i.folders])).toEqual(
+   ['1', '2', '3'].map(id => [id, ['专题 A & B']]),
+  );
+  const last = new URL(text.mock.calls.at(-1)![0]).searchParams;
+  expect(Object.fromEntries(last)).toMatchObject({ dataId: '10', dataName: '专题 A & B', pages: '3', enc: 'enc-2' });
+  expect(text).toHaveBeenCalledTimes(5);
+ });
  it('空目录正常完成，登录页明确报错',async()=>{
  for(const [html,ok] of [['<div class="NoResult">暂无文件</div>',true],['<form>请登录</form>',false]] as const){
  const scanner=new LearningScanner({text:async(url:string)=>({html:url===course.url?'<iframe src="/coursedata/stu-datalist"></iframe>':html,url})} as LearningSession);

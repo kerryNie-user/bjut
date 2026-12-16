@@ -6,10 +6,13 @@ import { sortTermCodesNewestFirst } from "../../domain/semester.js";
 import { ApiError, getCourses, setCourseInclusion, startSync, type InclusionStatus } from "../api";
 import { SemesterTimeline, type SemesterTimelineItem } from "../components/SemesterTimeline";
 import { useToast } from "../components/ToastProvider";
+import { Select } from "../components/ui/Select";
 import "../course-status.css";
 import { useApiQuery } from "../hooks/useApiQuery";
 
 const statusLabel: Readonly<Record<InclusionStatus, string>> = { included: "计入", excluded: "不计入", pending: "待确认" };
+
+const statusOptions = Object.entries(statusLabel).map(([value, label]) => ({ value, label }));
 
 export function CoursesPage() {
   const { state, reload } = useApiQuery(getCourses);
@@ -93,7 +96,14 @@ export function CoursesPage() {
         <span className="result-count">{filtered.length} 门课程</span>
         <button className="primary-button" type="button" onClick={() => void synchronize()} disabled={syncing || savingId !== null}><RefreshCw size={16} className={syncing ? "spin" : ""} />{syncing ? "正在同步" : "立即同步"}</button></div>
       <div className="table-wrap course-table"><table><thead><tr><th>课程</th><th>学期</th><th>成绩</th><th>学分</th><th>类别</th><th>计入状态</th></tr></thead><tbody>{filtered.map((course) => <tr key={course.id}><td><strong>{course.name}</strong>{course.courseCode ? <small>{course.courseCode}</small> : null}</td><td>{course.termName}</td><td>{course.scoreText ?? "--"}</td><td>{course.credits.toFixed(1)}</td><td>{course.category ?? "--"}</td><td>{isInclusionEditable(course.category)
-        ? <select className={`status-select ${course.inclusionStatus}`} aria-label={`${course.name}计入状态`} value={course.inclusionStatus} disabled={syncing || savingId === course.id} onChange={(event) => void update(course.id, event.target.value as InclusionStatus)}>{Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+        ? <Select
+            className={`status-select ${course.inclusionStatus}`}
+            aria-label={`${course.name}计入状态`}
+            value={course.inclusionStatus}
+            disabled={syncing || savingId === course.id}
+            onChange={value => void update(course.id, value as InclusionStatus)}
+            options={statusOptions}
+          />
         : <span className={`status-text ${course.inclusionStatus}`}>{statusLabel[course.inclusionStatus]}</span>}</td></tr>)}</tbody></table></div>
     </div>
   </div></section>;

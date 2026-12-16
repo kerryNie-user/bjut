@@ -11,8 +11,9 @@ const DashboardPage = lazy(() => import("./pages/DashboardPage").then(module => 
 const NetworkPage = lazy(() => import("./pages/NetworkPage").then(module => ({ default: module.NetworkPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then(module => ({ default: module.SettingsPage })));
 const TimetablePage = lazy(() => import("./pages/TimetablePage").then(module => ({ default: module.TimetablePage })));
+const ExamsPage = lazy(() => import("./pages/ExamsPage").then(module => ({ default: module.ExamsPage })));
 
-const rememberedPages = new Set(['/', '/courses', '/timetable', '/learning', '/network', '/settings']);
+const rememberedPages = new Set(['/', '/courses', '/timetable', '/exams', '/learning', '/network', '/settings']);
 function PageMemory() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -44,6 +45,7 @@ export function App() {
             <Route index element={<DashboardPage />} />
             <Route path="courses" element={<CoursesPage />} />
             <Route path="timetable" element={<TimetablePage />} />
+            <Route path="exams" element={<ExamsPage />} />
             <Route path="learning" element={<LearningPage />} />
             <Route path="network" element={<NetworkPage />} />
             <Route path="settings" element={<SettingsPage />} />

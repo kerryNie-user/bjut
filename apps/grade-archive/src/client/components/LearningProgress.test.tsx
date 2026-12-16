@@ -85,7 +85,7 @@ it('expands current courses and failures in the top bar without adding another p
 
 it('keeps only one task progress bar in the shell while top-bar controls remain usable', async () => {
   const job = { state: 'running', phase: 'scanning', mode: 'check', concurrency: 3, totalCourses: 2, scannedCourses: 1, activeCourses: ['课程甲'], errors: [] };
-  const status = { loggedIn: true, busy: false, courses: [{ id: '1', name: '课程甲', termCode: '2026-2027-1', termName: '2026–2027 秋季' }], job };
+  const status = { loggedIn: true, busy: false, selectedCourseIds: ['1'], libraryId: 'active', courses: [{ id: '1', name: '课程甲' }], job };
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     if (input === '/api/session') return Response.json({ csrfToken: 'x'.repeat(64) });
     if (input.startsWith('/api/network')) return Response.json({ configured: true, state: 'online', environment: 'dorm', ssid: 'test' });
@@ -109,7 +109,7 @@ it('keeps only one task progress bar in the shell while top-bar controls remain 
   fireEvent.click(screen.getByRole('button', { name: '取消学习通任务' }));
   await screen.findByText('已取消 · 1/2');
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole('button', { name: '查询本学期' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: '查询在学课程' })).toBeEnabled());
 });
 
 it('keeps polling after a slow pause crosses the polling interval', async () => {

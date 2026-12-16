@@ -21,6 +21,7 @@ import {
   type Period,
 } from "../../domain/timetable.js";
 import { getTimetable, syncTimetable } from "../api";
+import { Select } from "../components/ui/Select";
 import "../timetable.css";
 
 const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
@@ -56,9 +57,9 @@ function LessonContent({
       <strong>{lesson.name}</strong>
       <span>{lesson.location || "教室待定"}</span>
       <span>{lesson.teacher || "教师待定"}</span>
-      <small>
-        {lesson.startPeriod}-{lesson.endPeriod} 节
-        {first && last ? ` · ${first.startTime}-${last.endTime}` : ""}
+      <small className="tt-lesson-period">
+        {lesson.startPeriod}-{lesson.endPeriod} 节{" "}
+        {first && last && <span>{first.startTime}–{last.endTime}</span>}
       </small>
       <small>{lesson.weekText}</small>
       {lesson.note ? <small>{lesson.note}</small> : null}
@@ -192,50 +193,39 @@ export function TimetablePage() {
   return (
     <section className="timetable-page" aria-label="课表">
       <div className="tt-toolbar">
-        <label className="tt-term">
-          <CalendarDays size={17} />
-          <select
+        <div className="tt-term">
+          <CalendarDays size={17} aria-hidden="true" />
+          <Select
             aria-label="学期"
             value={activeTerm}
-            onChange={(e) => selectTerm(e.target.value)}
-          >
-            {!data?.terms.length ? (
-              <option value="">当前学期</option>
-            ) : (
-              data.terms.map((t) => (
-                <option key={t.code} value={t.code}>
-                  {t.year}-{t.year + 1} · 第 {t.semester} 学期
-                </option>
-              ))
-            )}
-          </select>
-        </label>
+            onChange={selectTerm}
+            options={data?.terms.length
+              ? data.terms.map(t => ({ value: t.code, label: `${t.year}-${t.year + 1} · 第 ${t.semester} 学期` }))
+              : [{ value: "", label: "当前学期" }]}
+          />
+        </div>
         <div className="tt-week-controls">
           <button
             type="button"
-            title="上一周"
+            data-tip="上一周"
             aria-label="上一周"
             disabled={weekIndex <= 0}
             onClick={() => setWeek(weeks[weekIndex - 1] ?? null)}
           >
             <ChevronLeft size={17} />
           </button>
-          <select
+          <Select
             aria-label="教学周"
-            value={weeks.length ? week : ""}
+            value={weeks.length ? String(week) : ""}
             disabled={!weeks.length}
-            onChange={(e) => setWeek(Number(e.target.value))}
-          >
-            {!weeks.length ? <option value="">暂无排课周</option> : null}
-            {weeks.map((i) => (
-              <option value={i} key={i}>
-                {`第 ${i} 周`}
-              </option>
-            ))}
-          </select>
+            onChange={value => setWeek(Number(value))}
+            options={weeks.length
+              ? weeks.map(i => ({ value: String(i), label: `第 ${i} 周` }))
+              : [{ value: "", label: "暂无排课周" }]}
+          />
           <button
             type="button"
-            title="下一周"
+            data-tip="下一周"
             aria-label="下一周"
             disabled={weekIndex < 0 || weekIndex >= weeks.length - 1}
             onClick={() => setWeek(weeks[weekIndex + 1] ?? null)}
@@ -257,7 +247,7 @@ export function TimetablePage() {
         <div className="tt-actions">
           <button
             type="button"
-            title="同步课表"
+            data-tip="同步课表"
             aria-label="同步课表"
             disabled={syncing}
             onClick={() => void manualSync()}
@@ -334,7 +324,7 @@ export function TimetablePage() {
                     <div
                       className="tt-day-slots"
                       style={{
-                        gridTemplateColumns: `repeat(${layout.columns},minmax(0,1fr))`,
+                        gridTemplateColumns: `repeat(${layout.columns},minmax(98px,1fr))`,
                       }}
                     >
                       {dayLessons.map((l) => (

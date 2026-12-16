@@ -196,7 +196,14 @@ export class ZhengfangClient implements GradeSyncAdapter {
     try {
       const session = new CookieSession(transport.request);
       const loginPageUrl = new URL("/xtgl/login_slogin.html", baseUrl).href;
-      const loginPage = await session.request(loginPageUrl);
+      // 仅首次读取登录页超时可以重试，避免重复提交密码。
+      const loginPage = await session.request(loginPageUrl).catch((error: unknown) => {
+        const cause = error instanceof RemoteRequestError && error.cause instanceof Error
+          ? error.cause.cause : undefined;
+        if (typeof cause !== "object" || cause === null || !("code" in cause) || cause.code !== "UND_ERR_HEADERS_TIMEOUT")
+          throw error;
+        return session.request(loginPageUrl);
+      });
       const loginHtml = await loginPage.text();
       const form = parseLoginForm(loginHtml, loginPage.url || loginPageUrl);
       const action = new URL(form.action);
