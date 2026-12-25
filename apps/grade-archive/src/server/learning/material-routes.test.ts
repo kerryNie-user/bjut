@@ -32,6 +32,20 @@ vi.mock('./scanner.js', () => ({ LearningScanner: class {
       { id: '3', name: '选修课 置顶', classId: '307' },
     ];
   }
+  async *chapters(course: { id: string; name: string }): AsyncGenerator<MaterialPage> {
+    const path = ['章节', '1 概述'];
+    yield { path, folders: [path], unavailable: [], items: [{
+      courseId: course.id, courseName: course.name, folders: path, id: 'chapter:1:0:text',
+      name: '正文.txt', version: 'v1', text: '章节内容', url: '',
+    }] };
+  }
+  async *homework(course: { id: string; name: string }): AsyncGenerator<MaterialPage> {
+    const path = ['作业', '实验'];
+    yield { path, folders: [path], unavailable: [], items: [{
+      courseId: course.id, courseName: course.name, folders: path, id: 'work:1:text',
+      name: '题目.txt', version: 'v1', text: '题面内容', url: '',
+    }] };
+  }
   async *materials(course: { id: string; name: string }): AsyncGenerator<MaterialPage> {
     const scan = ++mock.scan;
     const source = (id: string, name: string, folders: string[]) => ({
@@ -259,4 +273,65 @@ it('本机目录不可写时隐藏路径，仍可重试待下载项', async () =
   expect(failed.errors[0]).toContain('文件权限');
   expect(mock.request).not.toHaveBeenCalled();
   expect((await view()).files.find(file => file.key === itemKey)?.state).toBe('pending');
+});
+
+it('合并浏览两类内容，选择单份作业时不下载课件，也不会覆盖资料目录', async () => {
+  await run({ scope: 'both', checkOnly: true });
+  const combined = (await app.inject({ method: 'GET', url: '/api/learning/materials',
+    query: { courseId: '1', libraryId, scope: 'both' } })).json<LearningMaterials>();
+  expect(combined.folders).toContainEqual(['资料', '课件']);
+  expect(combined.folders).toContainEqual(['作业', '实验']);
+  expect(mock.request).not.toHaveBeenCalled();
+  const itemKey = combined.files.find(file => file.name === '题目.txt')!.key;
+  expect(await run({ scope: 'both', itemKey })).toMatchObject({ downloaded: 1, total: 1 });
+  expect(mock.request).not.toHaveBeenCalled();
+  expect(await readFile(join(root, '数据库', '作业', '实验', '题目.txt'), 'utf8')).toBe('题面内容');
+  expect(await run({ scope: 'homework' })).toMatchObject({ skipped: 1, downloaded: 0 });
+  expect((await status()).checks).toMatchObject({ '1': { missing: 2 }, '1:homework': { downloaded: 1 } });
+  expect((await view()).files.every(file => file.name !== '题目.txt')).toBe(true);
+});
+
+it('跨资料和作业勾选下载，拒绝不在范围内的文件', async () => {
+  await run({ scope: 'both', checkOnly: true });
+  const { files } = (await app.inject({ method: 'GET', url: '/api/learning/materials',
+    query: { courseId: '1', libraryId, scope: 'both' } })).json<LearningMaterials>();
+  const itemKeys = files.filter(file => ['大纲.pdf', '题目.txt'].includes(file.name)).map(file => file.key);
+  expect(itemKeys).toHaveLength(2);
+  expect((await post('download', { libraryId, courseIds: ['1'], scope: 'homework', itemKeys })).statusCode).toBe(409);
+  expect(await run({ scope: 'both', itemKeys })).toMatchObject({ downloaded: 2, total: 2 });
+  expect(mock.request).toHaveBeenCalledTimes(1);
+  expect((await status()).checks['1']).toMatchObject({ missing: 1, downloaded: 1 });
+});
+
+it('并发和内容偏好重启后保留，按账号隔离', async () => {
+  expect((await post('preferences', { libraryId, scope: 'both', concurrency: 6 })).statusCode).toBe(200);
+  expect((await post('preferences', { libraryId, scope: 'both', concurrency: 7 })).statusCode).toBe(400);
+  await app.close();
+  await openApp();
+  expect((await status()).preferences).toEqual({ scope: 'both', concurrency: 6 });
+  const previous = libraryId;
+  await post('login', { phone: '13900000000', password: 'other' });
+  expect((await status()).preferences).toEqual({ scope: 'materials', concurrency: 3 });
+  expect((await post('preferences', { libraryId: previous, scope: 'both', concurrency: 1 })).statusCode).toBe(409);
+});
+
+it('勾选章节及其他范围只下载指定文件，支持单独标记，空选不得发起任务', async () => {
+  expect((await post('download', { libraryId, courseIds: ['1'], scope: 'none' })).statusCode).toBe(400);
+  await run({ scope: 'all', checkOnly: true });
+  const list = async (scope: string) => (await app.inject({ method: 'GET', url: '/api/learning/materials',
+    query: { courseId: '1', libraryId, scope } })).json<LearningMaterials>();
+  const all = await list('all');
+  expect(all.folders).toEqual(expect.arrayContaining([['资料'], ['章节', '1 概述'], ['作业', '实验']]));
+  const key = all.files.find(item => item.name === '正文.txt')!.key;
+  expect((await post('download', { libraryId, courseIds: ['1'], scope: 'both', itemKeys: [key] })).statusCode).toBe(409);
+  expect((await action(key, 'mark')).statusCode).toBe(200);
+  expect((await list('chapters')).files[0]?.state).toBe('marked');
+  expect((await action(key, 'reset')).statusCode).toBe(200);
+  expect((await list('materials-chapters')).files.some(file => file.name === '题目.txt')).toBe(false);
+  const files = (await list('homework-chapters')).files;
+  expect(files).toHaveLength(2);
+  expect(await run({ scope: 'all', itemKeys: files.map(file => file.key) })).toMatchObject({ downloaded: 2, total: 2 });
+  expect(await readFile(join(root, '数据库', '章节', '1 概述', '正文.txt'), 'utf8')).toBe('章节内容');
+  expect(mock.request).not.toHaveBeenCalled();
+  expect((await status()).checks['1']).toMatchObject({ missing: 2 });
 });

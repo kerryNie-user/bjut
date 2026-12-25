@@ -1,9 +1,10 @@
-import { AlertTriangle, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, Calculator, RefreshCw, Search } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 
 import { isInclusionEditable } from "../../domain/course-inclusion.js";
 import { sortTermCodesNewestFirst } from "../../domain/semester.js";
 import { ApiError, getCourses, setCourseInclusion, startSync, type InclusionStatus } from "../api";
+import { GradeTrial } from "../components/GradeTrial";
 import { SemesterTimeline, type SemesterTimelineItem } from "../components/SemesterTimeline";
 import { useToast } from "../components/ToastProvider";
 import { Select } from "../components/ui/Select";
@@ -17,6 +18,14 @@ const statusOptions = Object.entries(statusLabel).map(([value, label]) => ({ val
 export function CoursesPage() {
   const { state, reload } = useApiQuery(getCourses);
   const { notify } = useToast();
+  const [testing, setTesting] = useState(() => new URLSearchParams(location.search).has("trial"));
+  function changeMode(active: boolean) {
+    setTesting(active);
+    const url = new URL(location.href);
+    if (active) url.searchParams.set("trial", "1");
+    else url.searchParams.delete("trial");
+    history.replaceState(history.state, "", url);
+  }
   const [query, setQuery] = useState("");
   const [selectedTerm, setSelectedTerm] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -86,14 +95,16 @@ export function CoursesPage() {
     }
   }
 
-  if (state.status === "loading") return <div className="loading">正在读取课程...</div>;
+  if (testing) return <GradeTrial onClose={() => changeMode(false)} />;
   if (state.status === "error") return <div className="error-state" role="alert"><AlertTriangle /><div><strong>无法读取课程</strong><p>{state.error.message}</p></div></div>;
 
   return <section className="panel courses-panel"><div className="courses-layout">
+    {!terms.length && <div className="semester-placeholder">{state.status === "loading" ? "读取中…" : "暂无学期"}</div>}
     <SemesterTimeline items={terms} selectedTermCode={activeTerm} disabled={syncing} onSelect={setSelectedTerm} />
     <div className="courses-main">
       <div className="toolbar"><label className="search-field"><Search size={16} /><input aria-label="搜索课程" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索课程名称或代码" /></label>
         <span className="result-count">{filtered.length} 门课程</span>
+        <button className="secondary-button" type="button" onClick={() => changeMode(true)}><Calculator size={16} />测试成绩</button>
         <button className="primary-button" type="button" onClick={() => void synchronize()} disabled={syncing || savingId !== null}><RefreshCw size={16} className={syncing ? "spin" : ""} />{syncing ? "正在同步" : "立即同步"}</button></div>
       <div className="table-wrap course-table"><table><thead><tr><th>课程</th><th>学期</th><th>成绩</th><th>学分</th><th>类别</th><th>计入状态</th></tr></thead><tbody>{filtered.map((course) => <tr key={course.id}><td><strong>{course.name}</strong>{course.courseCode ? <small>{course.courseCode}</small> : null}</td><td>{course.termName}</td><td>{course.scoreText ?? "--"}</td><td>{course.credits.toFixed(1)}</td><td>{course.category ?? "--"}</td><td>{isInclusionEditable(course.category)
         ? <Select
@@ -104,7 +115,9 @@ export function CoursesPage() {
             onChange={value => void update(course.id, value as InclusionStatus)}
             options={statusOptions}
           />
-        : <span className={`status-text ${course.inclusionStatus}`}>{statusLabel[course.inclusionStatus]}</span>}</td></tr>)}</tbody></table></div>
+        : <span className={`status-text ${course.inclusionStatus}`}>{statusLabel[course.inclusionStatus]}</span>}</td></tr>)}</tbody></table>
+        {!filtered.length && <p className="courses-empty">{state.status === "loading" ? "正在读取课程…" : query ? "没有匹配的课程" : "暂无课程"}</p>}
+      </div>
     </div>
   </div></section>;
 }

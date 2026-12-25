@@ -143,12 +143,10 @@ export function ExamsPage() {
         </Button>
       </div>
       {error && <div role="alert" className="error-banner">{error}</div>}
-      {view?.checkedAt && (
-        <div className="exam-meta">
+      <div className="exam-meta">{view?.checkedAt ? <>
           <span>共 {view.exams.length} 场考试</span>
           <span>上次同步 {checkedTime(view.checkedAt)}</span>
-        </div>
-      )}
+      </> : <span>尚未同步</span>}</div>
       {view?.exams.length ? (
         <div className="panel exam-list"><ExamTable exams={view.exams} /></div>
       ) : !error ? (

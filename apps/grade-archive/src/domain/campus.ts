@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const mailMessageSchema = z.object({ text: z.string() });
+export const mailMessageSchema = z.object({ text: z.string(), readSynced: z.boolean().optional() });
 
 export const inboxSchema = z.object({
   total: z.number().int().nonnegative(),
@@ -49,3 +49,13 @@ export type Inbox = z.infer<typeof inboxSchema>;
 export type MailMessage = z.infer<typeof mailMessageSchema>;
 export type MailOverview = z.infer<typeof mailOverviewSchema>;
 export type NetworkBilling = z.infer<typeof networkBillingSchema>;
+
+export function withReadMessage(data: MailOverview, mailboxId: string, id: string): MailOverview {
+  const box = data.mailboxes.find(item => item.id === mailboxId);
+  const inbox = box?.inbox;
+  if (!box || !inbox?.messages.some(item => item.id === id && item.unread)) return data;
+  const messages = inbox.messages.map(item => item.id === id ? { ...item, unread: false } : item);
+  const updated = { ...box, unread: Math.max(0, box.unread - 1), inbox: { ...inbox, messages } };
+  const mailboxes = data.mailboxes.map(item => item === box ? updated : item);
+  return { ...data, unread: mailboxes.reduce((sum, item) => sum + item.unread, 0), mailboxes };
+}

@@ -1,10 +1,10 @@
 import { UpdateButton } from '../components/ui/Button';
 import { TimeField } from '../components/ui/TimeField';
 import { LearningAccountSettings } from '../components/LearningAccountSettings';
-import { Eye, EyeOff, Download, Globe2, KeyRound, RefreshCw, RotateCw, Save, Upload } from "lucide-react";
+import { Eye, EyeOff, Globe2, KeyRound, RefreshCw, RotateCw, Save } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { getSettings, getSyncRuns, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, startSync, uploadGrades, type SyncRunDto } from "../api";
+import { getSettings, getSyncRuns, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, startSync, type SyncRunDto } from "../api";
 import { useToast } from "../components/ToastProvider";
 import { useApiQuery } from "../hooks/useApiQuery";
 import "../settings.css";
@@ -21,7 +21,6 @@ export function SettingsPage() {
   const [baseUrl, setBaseUrl] = useState("https://jwglxt.bjut.edu.cn/");
   const [weightedOnly, setWeightedOnly] = useState(false);
   const [localDomain, setLocalDomain] = useState("bjut.com");
-  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const initialized = useRef(false);
@@ -138,27 +137,24 @@ export function SettingsPage() {
 
   const latestSync: SyncRunDto | null = syncRuns.state.status === "success" ? syncRuns.state.data[0] ?? null : null;
 
-  if (state.status === "loading") return <div className="loading">正在读取设置...</div>;
+  const hasPassword = state.status === "success" && state.data.hasPassword;
   if (state.status === "error") return <div className="error-banner" role="alert">{state.error.message}</div>;
 
-  return <div className="settings-stack">
+  return <div className="settings-stack" inert={state.status === "loading"} aria-busy={state.status === "loading"}>
     <section className="panel settings-section"><div className="settings-heading"><KeyRound size={18} /><div>
       <h3>教务凭据</h3>
-      <span>{state.data.hasPassword ? "密码已配置" : "尚未配置密码"}</span>
-      <span>MY 邮箱和校园网共用此账号密码</span>
+      <span>{hasPassword ? "密码已配置" : "尚未配置密码"}</span>
+      <span>与 MY 邮箱、校园网共用</span>
     </div></div>
-      <form noValidate className="settings-form credentials-form" onSubmit={(event) => { event.preventDefault(); submitCredentials(); }}><label><span>教务账号</span><input aria-label="教务账号" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required /></label><label><span>教务密码</span><span className="password-input"><input aria-label="教务密码" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder={state.data.hasPassword ? "输入新密码以更新" : "输入密码"} required /><button className="password-toggle" type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <Eye size={17} /> : <EyeOff size={17} />}</button></span></label><div className="form-actions"><UpdateButton variant="primary" type="submit" busy={busy === "credentials"} success={savedAction === "credentials" ? saveVersion : 0} disabled={busy !== null || !username.trim() || !password}>保存凭据</UpdateButton></div></form>
+      <form noValidate className="settings-form credentials-form" onSubmit={(event) => { event.preventDefault(); submitCredentials(); }}><label><span>教务账号</span><input aria-label="教务账号" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required /></label><label><span>教务密码</span><span className="password-input"><input aria-label="教务密码" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder={hasPassword ? "输入新密码以更新" : "输入密码"} required /><button className="password-toggle" type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <Eye size={17} /> : <EyeOff size={17} />}</button></span></label><div className="form-actions"><UpdateButton variant="primary" type="submit" busy={busy === "credentials"} success={savedAction === "credentials" ? saveVersion : 0} disabled={busy !== null || !username.trim() || !password}>保存凭据</UpdateButton></div></form>
     </section>
     <LearningAccountSettings />
-    <section className="panel settings-section"><div className="settings-heading"><Save size={18} /><div><h3>自动同步</h3><span>后台每日连接教务系统</span></div></div>
-      <div className="sync-status-row"><span data-tip={latestSync?.status !== "succeeded" ? "教务未连接" : undefined}><button className="primary-button" type="button" disabled={busy !== null || !state.data.hasPassword} onClick={synchronizeNow}><RefreshCw size={15} className={busy === "connect" ? "spin" : ""} />{busy === "connect" ? "正在联网" : "立即联网同步"}</button></span></div>
+    <section className="panel settings-section"><div className="settings-heading"><Save size={18} /><div><h3>自动同步</h3></div></div>
+      <div className="sync-status-row"><span data-tip={latestSync?.status !== "succeeded" ? "教务未连接" : undefined}><button className="primary-button" type="button" disabled={busy !== null || !hasPassword} onClick={synchronizeNow}><RefreshCw size={15} className={busy === "connect" ? "spin" : ""} />{busy === "connect" ? "正在联网" : "立即联网同步"}</button></span></div>
       <div className="settings-form"><label><span>每日同步时间</span><TimeField value={syncTime} onChange={setSyncTime} /></label><label className="wide-field"><span>教务系统地址</span><input type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required /></label><label className="settings-check"><input type="checkbox" checked={weightedOnly} disabled={busy !== null} onChange={(event) => changeWeightedOnly(event.target.checked)} />只看计入最终加权</label></div>
     </section>
     <section className="panel settings-section"><div className="settings-heading"><Globe2 size={18} /><div><h3>本地访问</h3><span>重启后访问 http://{localDomain.trim().toLowerCase()}</span></div></div>
       <div className="settings-form local-domain-form"><label><span>本地域名</span><input aria-label="本地域名" type="text" value={localDomain} disabled={busy === "localDomain"} onChange={(event) => setLocalDomain(event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} required /></label><div className="form-actions"><button className="secondary-button" type="button" disabled={busy !== null || localDomain.trim().length === 0} onClick={() => void restartLocalService()}><RotateCw className={busy === "restart" ? "spin" : undefined} size={15} />重启服务</button></div></div>
-    </section>
-    <section className="panel settings-section"><div className="settings-heading"><Upload size={18} /><div><h3>数据</h3><span>导入与备份</span></div></div>
-      <div className="data-actions"><label className="file-picker"><input type="file" title="" accept=".csv,.xlsx,.xls" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /><span>{file?.name ?? "选择 Excel 或 CSV"}</span></label><button className="secondary-button" type="button" disabled={busy !== null || file === null} onClick={() => void action("import", async () => { if (file === null) throw new Error("请选择要导入的文件"); const count = await uploadGrades(file); setFile(null); return `已导入 ${count} 条课程记录`; })}><Upload size={15} />导入</button><a className="secondary-button" href="/api/export/courses.csv"><Download size={15} />导出 CSV</a><a className="secondary-button" href="/api/export/backup.json"><Download size={15} />完整备份</a></div>
     </section>
   </div>;
 }

@@ -235,3 +235,15 @@
   .sidebar nav { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 3px; }
   .sidebar nav a { font-size: 11px; }
 }
+
+@media (min-width: 821px) {
+  html { scrollbar-gutter: stable; }
+  .sidebar { scrollbar-gutter: stable; }
+  .sidebar-status > div { min-height: 18px; }
+}
+.sidebar nav a, .topbar h2, .page button { overflow-wrap: anywhere; }
+.page :is(button, h3, a) > svg { flex: none; }
+@media (max-width: 820px) {
+  .sidebar-status { min-height: 32px; }
+  .sidebar-status > div { min-width: 108px; }
+}

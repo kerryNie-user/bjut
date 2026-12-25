@@ -24,7 +24,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 it("仅展开时读取全文，切换未读筛选和重新展开同一邮件无需再次查询", async () => {
   vi.mocked(getMailOverview).mockResolvedValue(overview);
   const text = "本学期考试安排\n\n" + "第一部分\n".repeat(100) + "\n结束语。";
-  vi.mocked(getMailMessage).mockResolvedValue({ text });
+  vi.mocked(getMailMessage).mockResolvedValue({ text, readSynced: true });
   render(<StrictMode><MailPage /></StrictMode>);
   expect(await screen.findByText(address)).toBeVisible();
   expect(getMailOverview).toHaveBeenCalledOnce();
@@ -36,6 +36,8 @@ it("仅展开时读取全文，切换未读筛选和重新展开同一邮件无�
   fireEvent.click(message);
   const body = await screen.findByText(/结束语/);
   expect(body.textContent).toBe(text);
+  expect(within(message).getByRole("img", { name: "已读" })).toBeVisible();
+  expect(document.querySelector(".campus-metric strong")).toHaveTextContent("0封");
   expect(screen.queryByText("<b>考试地点</b>")).toBeNull();
   expect(getMailMessage).toHaveBeenCalledWith("a", "02");
   expect(message).toHaveAttribute("aria-expanded", "true");

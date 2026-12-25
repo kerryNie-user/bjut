@@ -1,10 +1,14 @@
+import { z } from 'zod';
+import { useStoredValue } from '../hooks/useStoredValue';
 import { ChevronRight, Download, FileText, Folder, FolderOpen, Link2, Undo2 } from 'lucide-react';
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef } from 'react';
 import type { LearningFile, LearningFileAction, LearningMaterials } from '../learning-status';
 import { Button } from './ui/Button';
 import '../material-browser.css';
 
 interface MaterialBrowserProps {
+  storageKey?: string;
+  onDownloadSelected?: (keys: string[]) => void;
   materials: LearningMaterials;
   disabled: boolean;
   pendingOnly: boolean;
@@ -27,12 +31,12 @@ interface Branch {
   folders: Map<string, Branch>;
   files: LearningFile[];
   total: number;
-  pending: number;
+  pending: string[];
 }
 
 function buildTree(materials: LearningMaterials) {
   function branch(): Branch {
-    return { folders: new Map(), files: [], total: 0, pending: 0 };
+    return { folders: new Map(), files: [], total: 0, pending: [] };
   }
   const root = branch();
   function enter(path: string[], file?: LearningFile) {
@@ -43,7 +47,7 @@ function buildTree(materials: LearningMaterials) {
       current = next;
       if (file) {
         current.total++;
-        if (file.state === 'pending') current.pending++;
+        if (file.state === 'pending') current.pending.push(file.key);
       }
     }
     if (file) current.files.push(file);
@@ -71,27 +75,40 @@ function FileActions({ file, disabled, onAction }: Pick<MaterialBrowserProps, 'd
   </div>;
 }
 
-export function MaterialBrowser({ materials, disabled, pendingOnly, onAction, onViewChange }: MaterialBrowserProps) {
-  const [expanded, setExpanded] = useState(new Set<string>());
+export function MaterialBrowser({ storageKey, onDownloadSelected, materials, disabled, pendingOnly, onAction, onViewChange }: MaterialBrowserProps) {
+  const [paths, setPaths] = useStoredValue(storageKey, z.array(z.string()), []);
+  const expanded = new Set(paths);
   const root = useMemo(() => buildTree(materials), [materials]);
   const pending = useMemo(() => materials.files.filter(file => file.state === 'pending').sort((a, b) =>
     names.compare(a.folders.join(' / '), b.folders.join(' / ')) || names.compare(a.name, b.name)), [materials]);
+  const [chosen, setChosen] = useStoredValue(storageKey && storageKey + ':selected', z.array(z.string()), []);
+  const checked = new Set(chosen);
+  const selected = pending.map(item => item.key).filter(key => checked.has(key));
   const browser = useRef<HTMLDivElement>(null);
   const target = useRef<string | null>(null);
   const listId = useId();
+
+  function choose(keys: string[], add: boolean) {
+    const next = new Set(selected);
+    for (const key of keys) {
+      if (add) next.add(key);
+      else next.delete(key);
+    }
+    setChosen([...next]);
+  }
 
   function toggle(path: string) {
     const next = new Set(expanded);
     if (next.has(path)) next.delete(path);
     else next.add(path);
-    setExpanded(next);
+    setPaths([...next]);
   }
 
   function locate(file: LearningFile) {
     const next = new Set(expanded);
     for (let i = 1; i <= file.folders.length; ++i) next.add(JSON.stringify(file.folders.slice(0, i)));
     target.current = file.key;
-    setExpanded(next);
+    setPaths([...next]);
     onViewChange(false);
   }
 
@@ -106,7 +123,10 @@ export function MaterialBrowser({ materials, disabled, pendingOnly, onAction, on
 
   function fileRow(file: LearningFile) {
     return <li key={`file:${file.key}`} data-file={file.key} tabIndex={-1} className={`material-file is-${file.state}`}>
-      <FileText size={17} aria-hidden="true" />
+      {onDownloadSelected && file.state === 'pending'
+        ? <input type="checkbox" aria-label={`选择 ${file.name}`} checked={checked.has(file.key)} disabled={disabled}
+            onChange={event => choose([file.key], event.target.checked)} />
+        : <FileText size={17} aria-hidden="true" />}
       <div className="material-info">
         <span>{file.name}</span>
         {pendingOnly && <button type="button" className="material-location" onClick={() => locate(file)}>
@@ -124,7 +144,7 @@ export function MaterialBrowser({ materials, disabled, pendingOnly, onAction, on
     const folders = [...folder.folders].sort(([a], [b]) => names.compare(a, b));
     const files = folder.files.toSorted((a, b) => fileOrder[a.state] - fileOrder[b.state] || names.compare(a.name, b.name));
     if (!folders.length && !files.length) return <p id={id} className="material-empty" role="status">
-      {path.length ? '此文件夹为空' : '这门课程暂无资料'}
+      {path.length ? '此文件夹为空' : '本次查询没有文件'}
     </p>;
     return <ul id={id} className="material-list" data-depth={path.length} aria-label={path.at(-1) ?? '文件夹内容'}>
       {folders.map(([name, child], index) => {
@@ -133,13 +153,18 @@ export function MaterialBrowser({ materials, disabled, pendingOnly, onAction, on
         const childId = `${id}-${index}`;
         const open = expanded.has(key);
         const Icon = open ? FolderOpen : Folder;
+        const count = child.pending.filter(fileKey => checked.has(fileKey)).length;
         return <li key={key} className="material-folder-row">
+          {onDownloadSelected && <input type="checkbox" aria-label={`选择文件夹 ${name}`}
+            disabled={disabled || !child.pending.length} checked={count > 0 && count === child.pending.length}
+            ref={input => { if (input) input.indeterminate = count > 0 && count < child.pending.length; }}
+            onChange={event => choose(child.pending, event.target.checked)} />}
           <button type="button" className="material-folder" onClick={() => toggle(key)} aria-expanded={open}
             aria-label={`${open ? '收起' : '打开'}文件夹 ${name}`} aria-controls={open ? childId : undefined}>
             <ChevronRight className="learning-chevron" size={14} aria-hidden="true" />
             <Icon className="learning-folder-icon" size={17} aria-hidden="true" />
             <span>{name}</span>
-            <small>{child.total} 个文件{child.pending > 0 && ` · 待下载 ${child.pending}`}</small>
+            <small>{child.total} 个文件{child.pending.length > 0 && ` · 待下载 ${child.pending.length}`}</small>
           </button>
           {open && renderFolder(child, childPath, childId)}
         </li>;
@@ -154,6 +179,8 @@ export function MaterialBrowser({ materials, disabled, pendingOnly, onAction, on
         <button type="button" aria-pressed={!pendingOnly} onClick={() => onViewChange(false)}>文件夹</button>
         <button type="button" aria-pressed={pendingOnly} onClick={() => onViewChange(true)}>全课待下载 {pending.length}</button>
       </div>
+      {onDownloadSelected && <Button className="download-selected" disabled={disabled || !selected.length}
+        onClick={() => onDownloadSelected(selected)}><Download size={13} />下载所选 ({selected.length})</Button>}
       <small>共 {materials.files.length} 个文件 · 上次查询 {new Date(materials.checkedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>
     </header>
     {pendingOnly

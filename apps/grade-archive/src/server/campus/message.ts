@@ -46,7 +46,7 @@ export function htmlToText(html: string) {
     .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-export async function readMessage(login: URL, id: string, transport: typeof fetch): Promise<MailMessage> {
+export async function readMessage(login: URL, id: string, transport: typeof fetch, unread = false): Promise<MailMessage> {
   const api = new URL("/coremail/s/json", login.origin);
   api.search = login.search;
   api.searchParams.set("func", "mbox:readMessage");
@@ -57,16 +57,26 @@ export async function readMessage(login: URL, id: string, transport: typeof fetc
     if (response.status !== 200) throw notReadable();
     return response;
   };
-  const metadata = await request(api, {
+  const metadata = (markRead: boolean) => request(api, {
     method: "POST",
     headers: { "content-type": "application/json;charset=UTF-8", origin: login.origin, referer },
-    body: JSON.stringify({ id, markRead: false }),
+    body: JSON.stringify({ id, markRead }),
   });
-  const result = structure.safeParse(await metadata.json().catch(() => null));
+  const result = structure.safeParse(await (await metadata(false)).json().catch(() => null));
   if (!result.success) throw notReadable();
+  // Only acknowledge an unread message once we have its full body.
+  async function finish(text: string): Promise<MailMessage> {
+    if (!unread) return { text };
+    try {
+      const result = await (await metadata(true)).json();
+      return { text, readSynced: z.object({ code: z.literal("S_OK") }).safeParse(result).success };
+    } catch {
+      return { text, readSynced: false };
+    }
+  }
   const parts = result.data.var;
   if (!parts.text && !parts.html) {
-    if (parts.attachments?.length) return { text: "这封邮件只有附件，请进入邮箱查看。" };
+    if (parts.attachments?.length) return finish("这封邮件只有附件，请进入邮箱查看。");
     throw notReadable();
   }
 
@@ -82,7 +92,7 @@ export async function readMessage(login: URL, id: string, transport: typeof fetc
     const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(type)?.[1] ?? "utf-8";
     const source = new TextDecoder(charset).decode(await response.arrayBuffer());
     const text = item.contentType === "text/html" ? htmlToText(source) : source.replace(/\r\n?/g, "\n");
-    if (text.trim()) return { text };
+    if (text.trim()) return finish(text);
   }
-  return { text: "" };
+  return finish("");
 }

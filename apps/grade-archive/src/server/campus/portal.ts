@@ -146,9 +146,9 @@ export class MyPortal {
     return trustedMailboxLink(mailbox?.loginurl);
   }
 
-  async message(mailboxId: string, messageId: string) {
+  async message(mailboxId: string, messageId: string, unread = false) {
     const link = await this.mailboxLink(mailboxId);
-    return readMessage(link, messageId, this.transport);
+    return readMessage(link, messageId, this.transport, unread);
   }
 
   async mail(): Promise<MailOverview> {

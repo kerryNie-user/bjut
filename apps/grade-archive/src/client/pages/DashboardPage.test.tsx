@@ -41,8 +41,7 @@ describe("DashboardPage", () => {
 
     render(<DashboardPage />);
 
-    expect(await screen.findByText("全部已有成绩课程")).toBeInTheDocument();
-    expect(screen.getByText("全部课程加权")).toBeInTheDocument();
+    expect(await screen.findByText("全部课程加权")).toBeInTheDocument();
     expect(screen.getByText("参与计算学分")).toBeInTheDocument();
     expect(screen.queryByText(/未纳入已确认加权/)).not.toBeInTheDocument();
   });
@@ -56,11 +55,11 @@ describe("DashboardPage", () => {
 
     render(<DashboardPage />);
 
-    expect(await screen.findByRole("heading", {
-      name: weightedOnly ? "当前计算范围暂无课程" : "从第一份成绩开始",
-    })).toBeInTheDocument();
+    expect(await screen.findByText(weightedOnly ? "暂无计入加权的课程" : "暂无课程")).toBeInTheDocument();
+    expect(screen.getByText("学期成绩趋势")).toBeVisible();
+    expect(screen.getByText("学期摘要")).toBeVisible();
     expect(screen.getByRole("link", {
-      name: weightedOnly ? "调整计算范围" : "配置账号或导入成绩",
+      name: weightedOnly ? "调整计算范围" : "配置账号",
     })).toHaveAttribute("href", "/settings");
     expect(screen.queryByText("0.00")).not.toBeInTheDocument();
   });

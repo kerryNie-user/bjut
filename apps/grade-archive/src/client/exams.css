@@ -203,3 +203,5 @@
     font-size: 12px;
   }
 }
+.exam-toolbar > button { min-width: 110px; }
+.exam-meta { min-height: 20px; }

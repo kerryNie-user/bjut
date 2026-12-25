@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/**", route => route.request().method() === "GET" ? route.continue() : route.abort());
 });
 
-test("views imported history and exposes local workflows", async ({ page }) => {
+test("views grade history and exposes local workflows", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "成绩总览" })).toBeVisible();
   await expect(page.getByText("最新排名")).not.toBeVisible();
@@ -79,7 +79,7 @@ test("MY 邮箱按需展开完整正文、未读筛选和新窗口入口", async
   const body = "请留意新安排\n" + "课程通知。".repeat(300) + "\n最后一段\n教务处";
   await page.route("**/api/mail/message", route => {
     calls.push(route.request().postDataJSON());
-    return route.fulfill({ json: { text: body } });
+    return route.fulfill({ json: { text: body, readSynced: true } });
   });
   await page.route("**/api/mail/open", route => route.fulfill({ json: { path: "/api/mail/launch/" + key } }));
   await page.context().route("**/api/mail/launch/" + key, route => route.fulfill({ contentType: "text/html; charset=utf-8", body: "<p>校园邮箱测试入口</p>" }));
@@ -90,13 +90,19 @@ test("MY 邮箱按需展开完整正文、未读筛选和新窗口入口", async
   await page.getByRole("button", { name: /新通知/ }).click();
   const article = page.getByRole("article", { name: "邮件正文" });
   await expect(article).toHaveText(body);
+  await expect(page.locator(".campus-metric strong")).toHaveText("0封");
+  await expect(page.getByRole("img", { name: "已读" })).toBeVisible();
   expect(calls).toEqual([{ mailboxId: "test", messageId: "1:abc" }]);
   await page.getByRole("button", { name: /新通知/ }).click();
   await expect(article).toHaveCount(0);
+  await expect(page.getByText("新通知")).toHaveCount(0);
   await page.getByRole("button", { name: "全部", exact: true }).click();
   await page.getByRole("button", { name: /旧通知/ }).click();
   await expect(article).toHaveText(body);
   expect(calls[1]).toEqual({ mailboxId: "test", messageId: "1:xyz" });
+  await page.getByRole("button", { name: "未读", exact: true }).click();
+  await expect(page.getByText("旧通知")).toHaveCount(0);
+  await expect(article).toHaveCount(0);
   const tabReady = page.waitForEvent("popup");
   await page.getByRole("button", { name: "进入邮箱" }).click();
   const popup = await tabReady;
@@ -122,4 +128,96 @@ test("手机端流量环显示用量、余额、本月与下月套餐", async ({
   await expect(panel.getByRole("link", { name: "自助服务" })).toBeVisible();
   await expect(panel).not.toContainText(/生效中|已预约|计费周期|起生效|上次查询|资费/);
   expect(await page.evaluate("document.documentElement.scrollWidth")).toBeLessThanOrEqual(320);
+});
+
+test("测试成绩区分空白和零分，刷新后恢复，重置回到实际加权", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 830 });
+  const termCode = "2026-2027-1";
+  const courses = [{
+    id: "test-1", name: "计算方法", termCode, termName: termCode, credits: 2, scoreNumeric: 90,
+    scoreText: "90", externalId: null, courseCode: null, category: null, source: "jwgl",
+    inclusionStatus: "included", inclusionSource: "rule",
+  }];
+  let draft = { plans: [{ id: "plan-1", name: "程序设计", termCode, credits: 3 }], scores: {} };
+  await page.route("**/api/grade-trial", async route => {
+    if (route.request().method() === "PUT") {
+      draft = route.request().postDataJSON().draft;
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: { courses, draft, owner: "test" } });
+  });
+  await page.goto("/courses");
+  await page.getByRole("button", { name: "测试成绩" }).click();
+  const results = page.locator(".trial-stats dd");
+  const input = page.getByLabel("程序设计测试分");
+  await expect(results).toHaveText(["90.0000", "90.0000", "0.0000", "2"]);
+  const before = await input.boundingBox();
+  await input.fill("101");
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  expect((await input.boundingBox())?.y).toBe(before?.y);
+  await input.fill("0");
+  await expect(results).toHaveText(["90.0000", "36.0000", "-54.0000", "5"]);
+  await input.fill("100");
+  await expect(results).toHaveText(["90.0000", "96.0000", "+6.0000", "5"]);
+  await expect.poll(() => draft.scores).toEqual({ "plan-1": 100 });
+  await page.reload();
+  await expect(input).toHaveValue("100");
+  await input.fill("");
+  await expect(results).toHaveText(["90.0000", "90.0000", "0.0000", "2"]);
+  await page.getByLabel("计算方法测试分").fill("");
+  await expect(results).toHaveText(["90.0000", "—", "—", "0"]);
+  await page.getByRole("button", { name: "重置分数" }).click();
+  await expect(results).toHaveText(["90.0000", "90.0000", "0.0000", "2"]);
+});
+
+test("学习通跨刷新记住下载范围、并发和勾选，只提交所选文件", async ({ page }) => {
+  await page.route("**/api/learning", route => route.fulfill({ json: {
+    loggedIn: true, busy: false, job: { state: "idle" }, libraryId: "demo", courses: [{ id: "a", name: "示例课" }],
+    selectedCourseIds: ["a"], checks: { "a:homework": { revision: "1", missing: 2, unavailable: 0, downloaded: 0 },
+      "a:chapters": { revision: "2", missing: 2, unavailable: 0, downloaded: 0 } },
+  } }));
+  await page.route("**/api/learning/materials?*", route => route.fulfill({ json: {
+    checkedAt: "2026-12-16T01:00:00Z", folders: [["作业"], ["章节", "1 概述"]],
+    files: ["题目.txt","读物.pdf","正文.txt","课件.ppt"].map((name, index) => ({
+      name, key: String(index), state: "pending", folders: index < 2 ? ["作业"] : ["章节", "1 概述"],
+    })),
+  } }));
+  await page.route("**/api/learning/preferences", route => route.fulfill({ json: { ok: true } }));
+  const requests: unknown[] = [];
+  await page.route("**/api/learning/download", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/learning");
+  const option = (name: string) => page.getByRole("checkbox", { name, exact: true });
+  await option("资料").uncheck();
+  await expect(button("下载在学课程")).toBeDisabled();
+  await option("作业").check();
+  await option("章节").check();
+  const count = page.getByRole("combobox", { name: "并发查询数量" });
+  await count.click();
+  await page.getByRole("option", { name: "5 门并发" }).click();
+  await button("打开示例课文件夹").click();
+  await button("打开文件夹 作业").click();
+  await page.getByLabel("选择 题目.txt").check();
+  await option("选择文件夹 章节").check();
+  await button("打开文件夹 章节").click();
+  await button("打开文件夹 1 概述").click();
+  await option("选择 正文.txt").uncheck();
+  await expect(option("选择文件夹 章节")).toHaveJSProperty("indeterminate", true);
+  await page.reload();
+  await expect(count).toHaveText("5 门并发");
+  await expect(option("作业")).toBeChecked();
+  await expect(option("章节")).toBeChecked();
+  await expect(option("资料")).not.toBeChecked();
+  await expect(option("选择 课件.ppt")).toBeChecked();
+  await expect(option("选择 正文.txt")).not.toBeChecked();
+  await expect(page.getByLabel("选择 题目.txt")).toBeChecked();
+  await button("下载所选 (2)").click();
+  await expect.poll(() => requests.length).toBe(1);
+  const [download] = requests as { itemKeys: string[] }[];
+  expect({ ...download, itemKeys: download!.itemKeys.toSorted() }).toEqual({
+    scope: "homework-chapters", itemKeys: ["0", "3"], courseIds: ["a"], libraryId: "demo",
+  });
 });

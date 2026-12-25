@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mailMessageSchema, mailOverviewSchema, networkBillingSchema, type MailOverview, type NetworkBilling } from "../../domain/campus.js";
+import { withReadMessage, mailMessageSchema, mailOverviewSchema, networkBillingSchema, type MailOverview, type NetworkBilling } from "../../domain/campus.js";
 import { AppError, AuthenticationError, MissingCredentialsError, RequestRejectedError } from "../../domain/errors.js";
 import type { CredentialStore } from "../credentials/keychain.js";
 import type { SettingsRepository } from "../db/settings-repository.js";
@@ -108,11 +108,14 @@ export class CampusService {
     return this.forAccount(async read => {
       const overview = await this.mail(false);
       const box = overview.mailboxes.find(item => item.id === mailboxId);
-      if (!box?.inbox?.messages.some(message => message.id === messageId)) {
+      const selected = box?.inbox?.messages.find(message => message.id === messageId);
+      if (!selected) {
         throw new RequestRejectedError("INVALID_REQUEST", "邮件列表已变化，请刷新邮箱后重试。");
       }
-      const body = await this.withPortal(read, client => client.message(mailboxId, messageId));
-      return mailMessageSchema.parse(body);
+      const body = mailMessageSchema.parse(await this.withPortal(read,
+        client => client.message(mailboxId, messageId, selected.unread)));
+      if (body.readSynced) Object.assign(overview, withReadMessage(overview, mailboxId, messageId));
+      return body;
     });
   }
 

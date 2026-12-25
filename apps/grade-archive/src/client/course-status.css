@@ -61,3 +61,14 @@
   .course-table td:last-child { text-align: right; grid-row: 2; grid-column: 3; }
   .course-table .status-text { padding-right: 0; }
 }
+.courses-main .toolbar button, .result-count { flex: none; white-space: nowrap; }
+.courses-main .search-field { min-width: 0; }
+.semester-placeholder, .courses-empty { font-size: 13px; color: var(--muted); text-align: center; padding: 18px 0; }
+@media (max-width: 1160px) {
+  .semester-placeholder { min-height: 80px; }
+}
+@container (max-width: 320px) {
+  .courses-main .toolbar { gap: 10px 6px; }
+  .courses-main .toolbar button { padding-inline: 7px; gap: 4px; }
+  .result-count { font-size: 11px; }
+}

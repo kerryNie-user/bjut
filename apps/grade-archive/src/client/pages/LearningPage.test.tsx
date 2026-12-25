@@ -6,6 +6,12 @@ import { LEARNING_REFRESH_EVENT, type LearningStatus, type LearningMaterials } f
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function setup(overrides: Partial<LearningStatus> = {}) {
+  const memory = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => memory.set(key, value),
+    removeItem: (key: string) => memory.delete(key),
+  });
   const status: LearningStatus = {
     loggedIn: true, busy: false,
     selectedCourseIds: ['new'], libraryId: 'saved-library',
@@ -211,4 +217,40 @@ it('does not reserve a body card after the query completes', async () => {
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(container.querySelector('.learning-job')).toBeNull();
   expect(screen.queryByText('资料查询完成')).not.toBeInTheDocument();
+});
+
+it('刷新后恢复并发数、下载范围和展开的文件夹，切换资料库时隔离', async () => {
+  const { status, fetcher } = setup({ checks: structuredClone(checked) });
+  const page = render(<LearningPage />);
+  fireEvent.click(await screen.findByRole('combobox', { name: '并发查询数量' }));
+  fireEvent.click(screen.getByRole('option', { name: '6 门并发' }));
+  fireEvent.click(screen.getByRole('button', { name: '打开当前学期课程文件夹' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开文件夹 子目录' }));
+  page.unmount();
+  const next = render(<LearningPage />);
+  expect(await screen.findByText('讲义.pdf')).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: '作业' }));
+  next.unmount();
+  const again = render(<LearningPage />);
+  expect(await screen.findByRole('checkbox', { name: '作业' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: '资料' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: '章节' })).not.toBeChecked();
+  expect(screen.getByRole('combobox', { name: '并发查询数量' })).toHaveTextContent('6 门并发');
+  fireEvent.click(screen.getByRole('button', { name: '下载在学课程' }));
+  await waitFor(() => expect(submitted(fetcher)[0]).toMatchObject({ scope: 'both', concurrency: 6 }));
+  again.unmount();
+  status.libraryId = 'other';
+  render(<LearningPage />);
+  expect(await screen.findByRole('combobox', { name: '并发查询数量' })).toHaveTextContent('3 门并发');
+});
+
+it('三种内容独立勾选，清空时禁用查询下载，单选章节不请求资料和作业', async () => {
+  const { fetcher } = setup();
+  render(<LearningPage />);
+  fireEvent.click(await screen.findByRole('checkbox', { name: '资料' }));
+  expect(screen.getByRole('button', { name: '查询在学课程' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '下载在学课程' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: '章节' }));
+  fireEvent.click(screen.getByRole('button', { name: '查询在学课程' }));
+  await waitFor(() => expect(submitted(fetcher)[0]).toMatchObject({ scope: 'chapters', checkOnly: true }));
 });

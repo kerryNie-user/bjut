@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { trialDraftSchema } from "../../domain/grade-trial.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -16,12 +18,6 @@ interface GradeRouteServices {
 const inclusionBodySchema = z.object({
   inclusionStatus: z.enum(["included", "excluded", "pending"]),
 });
-
-function escapeCsv(value: string | number | null): string {
-  if (value === null) return "";
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
 
 function visibleCourses(services: GradeRouteServices) {
   const courses = services.courses.list();
@@ -51,6 +47,25 @@ export function registerGradeRoutes(app: FastifyInstance, services: GradeRouteSe
 
   app.get("/api/courses", async () => visibleCourses(services));
 
+  const trialOwner = () => createHash("sha256").update(services.settings.get("username") ?? "").digest("hex");
+  app.get("/api/grade-trial", async (_request, reply) => {
+    const owner = trialOwner();
+    const saved = services.settings.get("grade_trial:" + owner);
+    const weightedOnly = services.settings.getBoolean("weighted_only", false);
+    const courses = services.courses.list().filter(course =>
+      course.scoreText?.trim() !== "通过" && (!weightedOnly || course.inclusionStatus === "included"));
+    return reply.header("cache-control", "no-store").send({
+      owner, courses, draft: saved ? trialDraftSchema.parse(JSON.parse(saved)) : { plans: [], scores: {} },
+    });
+  });
+
+  app.put("/api/grade-trial", async (request, reply) => {
+    const parsed = z.object({ owner: z.literal(trialOwner()), draft: trialDraftSchema }).safeParse(request.body);
+    if (!parsed.success) throw new RequestRejectedError("INVALID_REQUEST", "请检查测试成绩或刷新页面");
+    services.settings.set("grade_trial:" + parsed.data.owner, JSON.stringify(parsed.data.draft));
+    return reply.status(204).send();
+  });
+
   app.patch<{ Params: { id: string } }>(
     "/api/courses/:id/inclusion",
     async (request, reply) => {
@@ -61,31 +76,5 @@ export function registerGradeRoutes(app: FastifyInstance, services: GradeRouteSe
       services.courses.setInclusion(request.params.id, parsed.data.inclusionStatus);
       return reply.status(204).send();
     },
-  );
-
-  app.get("/api/export/courses.csv", async (_request, reply) => {
-    const header = ["学期", "课程代码", "课程", "成绩", "学分", "计入状态"];
-    const rows = services.courses.list().map((course) => [
-      course.termName,
-      course.courseCode,
-      course.name,
-      course.scoreNumeric,
-      course.credits,
-      course.inclusionStatus,
-    ]);
-    const csv = [header, ...rows].map((row) => row.map(escapeCsv).join(",")).join("\n");
-    return reply
-      .header("content-type", "text/csv; charset=utf-8")
-      .header("content-disposition", 'attachment; filename="grade-history.csv"')
-      .send(`\uFEFF${csv}`);
-  });
-
-  app.get("/api/export/backup.json", async (_request, reply) =>
-    reply
-      .header("content-disposition", 'attachment; filename="grade-archive-backup.json"')
-      .send({
-        exportedAt: new Date().toISOString(),
-        courses: services.courses.list(),
-      }),
   );
 }

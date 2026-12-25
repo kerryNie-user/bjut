@@ -1,0 +1,44 @@
+.grade-trial { container: trial / inline-size; padding: var(--panel-padding); }
+.trial-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 16px;
+  padding: 20px;
+  border-radius: 16px;
+  box-shadow: var(--inset-sm);
+}
+.trial-stats dt, .trial-bar > [role="status"], .trial-label { font-size: 12px; color: var(--muted); }
+.trial-stats dd { margin: 6px 0 0; font-size: clamp(18px, 3.5cqw, 27px); font-weight: 650; }
+.trial-stats div:nth-child(2) dd { color: var(--accent); }
+.trial-stats .gain { color: var(--success); }
+.trial-stats .loss, .trial-row button:hover { color: var(--danger); }
+.trial-bar, .trial-add { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.trial-bar { position: relative; margin-block: 20px 12px; }
+.trial-bar > [role="status"] { position: absolute; bottom: 100%; right: 0; line-height: 20px; }
+.trial-bar > .choice-select { margin-right: auto; }
+.trial-add { padding-top: 14px; font-size: 13px; }
+.trial-add input:first-child { flex: 1; min-width: 92px; }
+.trial-add input:nth-child(2) { width: 86px; }
+.trial-row {
+  display: grid; grid-template-columns: minmax(0,1fr) 12% 14% 90px 32px;
+  align-items: center; gap: 12px; min-height: 52px; padding: 6px 12px; font-size: 14px;
+}
+.trial-row strong { font-weight: 550; overflow-wrap: anywhere; }
+.trial-row:not(.trial-label) { border-bottom: 1px solid var(--border); }
+.trial-label { background: #dfe7f2; font-size: 12px; min-height: 38px; border-radius: 10px; }
+.trial-row > :not(:first-child) { text-align: center; }
+.trial-row button { color: var(--muted); height: 32px; }
+.grade-trial input {
+  border-radius: 10px; box-shadow: var(--inset-sm); padding: 8px 10px; height: 34px;
+  width: 100%; font-size: 14px;
+}
+.grade-trial input[aria-invalid=true] { outline: 1px solid var(--danger); }
+@container trial (max-width: 540px) {
+  .trial-stats { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 14px; }
+  .trial-row { grid-template-columns: minmax(0,1fr) 32px 40px 60px 22px; gap: 4px; padding-inline: 4px; font-size: 12px; }
+  .trial-row input { font-size: 12px; padding-inline: 3px; }
+  .trial-add { gap: 8px; }
+  .trial-add input:nth-child(2) { width: 62px; }
+  .trial-bar { gap: 6px; }
+  .trial-bar button, .trial-add button { font-size: 12px; padding-inline: 8px; gap: 5px; }
+}

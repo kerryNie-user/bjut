@@ -167,3 +167,37 @@
 @container learning (max-width: 290px) {
   .learning-tools button, .learning-switch button { font-size: 11px; }
 }
+
+.learning-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+}
+.learning-options .choice-select { width: 120px; }
+.learning-courses .learning-tools { min-height: var(--control-height); }
+.learning-kinds { display: flex; align-items: center; gap: 20px; }
+.learning-kinds label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.learning-kinds label:has(:checked) { color: var(--accent-dark); }
+.learning-kinds label:has(:disabled) { cursor: not-allowed; }
+@container learning (max-width: 470px) {
+  .learning-kinds { gap: 12px; }
+  .learning-kinds label { gap: 5px; font-size: 13px; }
+  .learning-kinds input[type=checkbox] { width: 17px; height: 17px; }
+}
+@container learning (max-width: 370px) {
+  .learning-options { gap: 6px; }
+  .learning-options .choice-select { width: 99px; gap: 3px; font-size: 12px; padding: 0 7px; }
+  .learning-kinds { gap: 9px; }
+  .learning-kinds label { gap: 4px; font-size: 12px; }
+}

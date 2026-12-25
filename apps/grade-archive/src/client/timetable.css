@@ -372,3 +372,6 @@
     padding: 14px 2px;
   }
 }
+@container timetable (min-width: 591px) {
+  .tt-week-controls .choice-select { width: 122px; }
+}

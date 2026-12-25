@@ -9,7 +9,8 @@ interface PanelProps<T> {
   refreshLabel?: string;
   portal: { href: string; label: string };
   load: (refresh?: boolean) => Promise<T>;
-  children: (data: T) => ReactNode;
+  placeholder?: ReactNode;
+  children: (data: T, update: (apply: (current: T) => T) => void) => ReactNode;
 }
 
 const checkedTime = new Intl.DateTimeFormat("zh-CN", {
@@ -24,7 +25,7 @@ export function campusError(error: unknown, fallback: string) {
   return error instanceof ApiError && error.code !== "INVALID_RESPONSE" ? error.message : fallback;
 }
 
-export function CampusPanel<T extends { checkedAt: string }>({ title, refreshLabel, portal, load, children }: PanelProps<T>) {
+export function CampusPanel<T extends { checkedAt: string }>({ title, refreshLabel, portal, load, children, placeholder }: PanelProps<T>) {
   const [data, setData] = useState<T | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(true);
@@ -59,16 +60,16 @@ export function CampusPanel<T extends { checkedAt: string }>({ title, refreshLab
   const link = <a href={portal.href} target="_blank" rel="noreferrer">
     {portal.label}<ArrowUpRight size={14} aria-hidden="true" />
   </a>;
-  const content = data && children(data);
+  const content = data ? children(data, apply => setData(current => current && apply(current))) : placeholder;
   return (
     <section className="panel campus-panel" aria-label={title} aria-busy={busy}>
       {refreshLabel && <header className="panel-heading">
         <div className="campus-heading">
           <h3>{title}</h3>
-          {data && <div className="campus-checked" role="status">
-            {busy ? "正在刷新…" : Number.isFinite(Date.parse(data.checkedAt)) &&
+          <div className="campus-checked" role="status">
+            {busy ? "正在刷新…" : data && Number.isFinite(Date.parse(data.checkedAt)) &&
               <>上次查询 <time dateTime={data.checkedAt}>{checkedTime.format(new Date(data.checkedAt))}</time></>}
-          </div>}
+          </div>
         </div>
         <div className="campus-actions">
           {link}
@@ -77,13 +78,16 @@ export function CampusPanel<T extends { checkedAt: string }>({ title, refreshLab
           </button>
         </div>
       </header>}
-      {failure && <div className="error-banner" role="alert">
+      {failure && refreshLabel && <div className="error-banner" role="alert">
         <AlertTriangle size={16} aria-hidden="true" />
         <span>{data && "刷新失败，当前显示上次查询结果。"}{failure.message}</span>
         {failure.settings && <a href="/settings">检查教务凭据</a>}
       </div>}
-      {!data && busy && <p role="status" className="campus-loading">正在查询{title}…</p>}
+      {!placeholder && !data && busy && <p role="status" className="campus-loading">正在查询{title}…</p>}
       {refreshLabel ? content : <div className="campus-compact">{content}{link}</div>}
+      {failure && !refreshLabel && <div className="error-banner" role="alert">
+        {failure.message}{failure.settings && <a href="/settings">检查教务凭据</a>}
+      </div>}
     </section>
   );
 }

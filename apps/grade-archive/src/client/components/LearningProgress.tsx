@@ -66,9 +66,6 @@ export function LearningProgress() {
         <div className="learning-task-popover">
           <h3>{learningJobTitle(job)}</h3>
           <p>已完成 {progress.value} / {progress.total} {progress.unit}{job.concurrency ? ` · ${job.concurrency} 路并发查询` : ''}</p>
-          {job.state === 'pausing' && <p>等待已发出的请求或当前文件处理结束，进度会保留。</p>}
-          {job.state === 'paused' && <p>进度已保留，继续后从暂停处接着处理。</p>}
-          {job.state === 'cancelling' && <p>正在停止任务，已完成的结果会保留。</p>}
           {active && currentCourses.length > 0 && <div><h4>当前处理课程</h4><ul>{currentCourses.map((course, index) => <li key={index}>{course}</li>)}</ul></div>}
           {active && job.file && <p className="learning-task-file">当前文件：{job.file}</p>}
           {!!job.errors?.length && <div className="learning-task-errors"><h4>未完成原因</h4><ul>{job.errors.map((message, index) => <li key={index}>{message}</li>)}</ul></div>}

@@ -6,8 +6,8 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { PendingReason } from "../../domain/learning-materials.js";
 
-export interface DownloadItem { id: string; courseId: string; courseName: string; name: string; version: string; url: string; folders?: string[]; }
-type Material = Omit<DownloadItem, "url">;
+export interface DownloadItem { id: string; courseId: string; courseName: string; name: string; version: string; url: string; text?: string; folders?: string[]; }
+type Material = Omit<DownloadItem, "url" | "text">;
 interface Receipt { path: string; sha256: string; bytes: number; }
 type ManualRecord = { state: "marked" } | ({ state: "linked" } & Receipt);
 export interface DownloadInspection {
@@ -141,7 +141,7 @@ export class DownloadStore {
       if (existing.state !== "pending") return { status: "skipped" as const, path: existing.path };
       await mkdir(folder, { recursive: true });
       signal?.throwIfAborted();
-      const response = await request(item.url);
+      const response = item.text === undefined ? await request(item.url) : new Response(item.text);
       if (!response.ok || !response.body) throw new Error(`下载失败（HTTP ${response.status}）`);
       const type = response.headers.get("content-type") ?? "";
       if (/text\/html|application\/json/i.test(type) && !/\.(html?|json)$/i.test(item.name)) {

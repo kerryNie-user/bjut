@@ -4,7 +4,7 @@
 
 ## 结构
 
-- `apps/grade-archive`：成绩历史、同步、导入导出与加权统计。
+- `apps/grade-archive`：成绩历史、同步、加权试算、学习通资料与作业下载、MY 邮箱。
 - `packages/network`：校园网与宿舍网的认证、状态检测和后台自动登录。
 
 在 macOS 上，两者共用 `cn.local.grade-archive` 的钥匙串凭据；在 Windows 上，两者共用当前用户 DPAPI 加密的 `%LOCALAPPDATA%\GradeArchive\credentials.json`。网络模块不保存独立密码；修改任一入口的账号或密码后，另一个模块会使用同一份凭据。
@@ -13,7 +13,7 @@
 
 - macOS：成绩、钥匙串、校园网控制、自启动和 `bjut.com` 本地域名均可用。
 - Windows：成绩、DPAPI 凭据、校园网控制、无窗口登录自启动和 `bjut.com` 本地域名均可用。
-- Linux：成绩历史、统计、导入导出和平台原生数据目录已适配；平台集成写操作会明确返回 `PLATFORM_UNSUPPORTED`。
+- Linux：成绩历史、统计、加权试算和平台原生数据目录已适配；平台集成写操作会明确返回 `PLATFORM_UNSUPPORTED`。
 - Windows 安装器会注册当前用户启动项并使用隐藏启动器运行；Linux 的平台集成仍只提供明确的不支持响应。
 
 ## 使用

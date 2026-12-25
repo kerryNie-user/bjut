@@ -51,3 +51,6 @@
   .network-details dd { font-size: 13px; }
   .network-details { margin: 22px 0; }
 }
+.network-note { margin: 14px 0 0; }
+.network-details dd { min-height: 1.5em; }
+.network-actions button { min-width: 110px; }

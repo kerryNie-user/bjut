@@ -1,3 +1,4 @@
+import { trialDraftSchema, type TrialDraft } from "../domain/grade-trial";
 import { mailMessageSchema, mailOverviewSchema, networkBillingSchema } from "../domain/campus.js";
 import { z } from "zod";
 import { beginAutomaticAcademicSync, finishAutomaticAcademicSync, pauseAutomaticAcademicSync, resetAutomaticAcademicSync, resumeAutomaticAcademicSync } from "./academic-sync-policy";
@@ -66,7 +67,6 @@ const syncRunSchema = z.object({
   errorCode: z.string().nullable(),
   errorMessage: z.string().nullable(),
 });
-const importResultSchema = z.object({ importedCount: z.number() });
 const networkStateSchema = z.enum(["online", "captive", "unknown"]);
 const networkEnvironmentSchema = z.enum(["campus", "dorm", "unknown"]);
 const networkStatusSchema = z.object({
@@ -157,6 +157,20 @@ async function mutate(path: string, init: RequestInit): Promise<void> {
 
 export const getDashboard = () => request("/api/dashboard", dashboardSchema);
 export const getCourses = () => request("/api/courses", z.array(courseSchema));
+const trialSchema = z.object({ owner: z.string(), courses: z.array(courseSchema), draft: trialDraftSchema });
+let trialWrite = Promise.resolve();
+export const getGradeTrial = async () => {
+  await trialWrite;
+  return request("/api/grade-trial", trialSchema);
+};
+export function saveGradeTrial(owner: string, draft: TrialDraft) {
+  const write = trialWrite.then(() => mutate("/api/grade-trial", {
+    method: "PUT", headers: { "content-type": "application/json" },
+    keepalive: true, body: JSON.stringify({ owner, draft }),
+  }));
+  trialWrite = write.catch(() => {});
+  return write;
+}
 export const getSettings = () => request("/api/settings", settingsSchema);
 export const getSyncRuns = () => request("/api/sync-runs", z.array(syncRunSchema));
 export function getTimetable(term?:string) {
@@ -272,16 +286,6 @@ export async function restartService(): Promise<z.infer<typeof restartResultSche
 
 export async function clearCredentials(): Promise<void> {
   await mutate("/api/settings/credentials", { method: "DELETE" });
-}
-
-export async function uploadGrades(file: File): Promise<number> {
-  const form = new FormData();
-  form.set("file", file);
-  const response = await mutationResponse("/api/import", { method: "POST", body: form });
-  const payload = await responsePayload(response);
-  const parsed = importResultSchema.safeParse(payload);
-  if (!parsed.success) throw new ApiError("INVALID_RESPONSE", parsed.error.message, { cause: parsed.error });
-  return parsed.data.importedCount;
 }
 
 let pendingSync: Promise<z.infer<typeof syncRunSchema>> | null = null;

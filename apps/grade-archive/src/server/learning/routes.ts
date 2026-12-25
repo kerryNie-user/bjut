@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { basename, isAbsolute, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { directoryId, directoryIds, kindLabels, learningScopes, scopeKinds, type LearningKind } from '../../domain/learning-materials.js';
 import { LearningNetworkError } from './transport.js';
 import { assignCourseTerms, type TermReference } from './terms.js';
 import { userDataDirectory } from '../platform/paths.js';
@@ -39,6 +40,8 @@ const initialJob = (): LearningJob => ({
   scannedCourses: 0, totalCourses: 0, total: 0, processed: 0, downloaded: 0,
   skipped: 0, unavailable: 0, course: '', file: '', errors: [],
 });
+const fileKey = z.string().regex(/^[a-f0-9]{64}$/);
+const scopeSchema = z.enum(learningScopes).refine(scope => scope !== 'none').default('materials');
 const activeStates = new Set<JobState>(['running', 'pausing', 'paused', 'cancelling']);
 
 function failureMessage(error: unknown, fallback: string) {
@@ -147,8 +150,18 @@ export function registerLearningRoutes(
     loggedIn: session !== null, busy, saved, phone: account, loginError,
     courses: courseList, libraryId: library?.id ?? '',
     selectedCourseIds: courseList.filter(course => (library?.selected ?? suggested).includes(course.id)).map(course => course.id),
-    root, job, checks: library?.checks ?? {},
+    root, job, preferences: library?.preferences, checks: library?.checks ?? {},
   }));
+
+  app.post('/api/learning/preferences', async (req, reply) => {
+    const parsed = z.object({
+      libraryId: z.string(), concurrency: z.number().int().min(1).max(6), scope: z.enum(learningScopes),
+    }).strict().safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ message: '请选择有效的并发数和下载范围' });
+    if (!library || library.id !== parsed.data.libraryId) return reply.code(409).send({ message: '学习通账号或目录已变化' });
+    library.setPreferences({ concurrency: parsed.data.concurrency, scope: parsed.data.scope });
+    return { ok: true };
+  });
 
   app.post('/api/learning/selection', async (req, reply) => {
     const parsed = z.object({ libraryId: z.string(), courseIds: z.array(z.string()).max(1000) }).strict().safeParse(req.body);
@@ -163,24 +176,40 @@ export function registerLearningRoutes(
   });
 
   app.get('/api/learning/materials', async (req, reply) => {
-    const parsed = z.object({ libraryId: z.string(), courseId: z.string() }).safeParse(req.query);
+    const parsed = z.object({ libraryId: z.string(), courseId: z.string(), scope: scopeSchema }).safeParse(req.query);
     if (!parsed.success || !library || parsed.data.libraryId !== library.id || !courses.some(c => c.id === parsed.data.courseId)) {
       return reply.code(404).send({ message: '请重新选择课程' });
     }
-    const view = library.view(parsed.data.courseId);
-    if (!view) return reply.code(404).send({ message: '请先查询课程资料' });
-    return view;
+    const { courseId, scope } = parsed.data;
+    const views = directoryIds(courseId, scope).flatMap(id => {
+      const snapshot = library?.view(id);
+      if (!snapshot) return [];
+      if (scope === 'materials' || id !== courseId) return [snapshot];
+      // The virtual 资料 folder keeps existing on-disk paths and receipts intact.
+      return [{
+        checkedAt: snapshot.checkedAt,
+        folders: [['资料'], ...snapshot.folders.map(path => ['资料', ...path])],
+        files: snapshot.files.map(file => ({ ...file, folders: ['资料', ...file.folders] })),
+      }];
+    });
+    if (!views.length) return reply.code(404).send({ message: '请先查询课程' });
+    return {
+      checkedAt: views.map(view => view.checkedAt).sort()[0],
+      folders: views.flatMap(view => view.folders),
+      files: views.flatMap(view => view.files),
+    };
   });
 
   app.post('/api/learning/materials', async (req, reply) => {
     const parsed = z.object({
-      libraryId: z.string(), courseId: z.string(), key: z.string().regex(/^[a-f0-9]{64}$/),
+      libraryId: z.string(), courseId: z.string(), key: fileKey,
       action: z.enum(['mark', 'link', 'reset', 'reveal']),
     }).strict().safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ message: '请选择有效的资料和操作' });
     if (busy || occupied()) return reply.code(409).send({ message: '请等待当前操作完成' });
     const { libraryId, courseId, key, action } = parsed.data;
-    const item = library?.get(courseId)?.sources[key];
+    const itemDirectory = directoryIds(courseId, 'all').find(id => library?.get(id)?.sources[key]);
+    const item = itemDirectory && library?.get(itemDirectory)?.sources[key];
     if (!library || library.id !== libraryId || !item || !courses.some(course => course.id === courseId)) {
       return reply.code(409).send({ message: '资料已变化，请重新查询' });
     }
@@ -188,7 +217,7 @@ export function registerLearningRoutes(
     try {
       const store = downloadStore();
       const before = await store.inspect(item);
-      library.update(courseId, key, before);
+      library.update(itemDirectory, key, before);
       if (action === 'reveal') {
         if (!before.path) return reply.code(409).send({ message: '本机文件已移动或更改，请重新指定' });
         await revealLearningFile(before.path);
@@ -202,7 +231,7 @@ export function registerLearningRoutes(
         if (!file) return { ok: true, cancelled: true };
         await store.link(item, file);
       }
-      library.update(courseId, key, await store.inspect(item));
+      library.update(itemDirectory, key, await store.inspect(item));
       return { ok: true };
     } catch (error) {
       if (error instanceof Error && !('code' in error)) return reply.code(400).send({ message: error.message });
@@ -226,9 +255,11 @@ export function registerLearningRoutes(
   });
   app.post('/api/learning/download', async (req, reply) => {
     const parsed = z.object({
+      scope: scopeSchema,
       checkOnly: z.boolean().optional(),
       libraryId: z.string().optional(),
-      itemKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      itemKey: fileKey.optional(),
+      itemKeys: z.array(fileKey).min(1).max(10000).optional(),
       concurrency: z.number().int().min(1).max(6).default(3),
       courseIds: z.array(z.string()).min(1).max(1000),
     }).strict().safeParse(req.body);
@@ -237,12 +268,17 @@ export function registerLearningRoutes(
     const ids = new Set(parsed.data.courseIds);
     const selected = courses.filter((course) => ids.has(course.id));
     if (selected.length !== ids.size) return reply.code(400).send({ message: '课程列表已变化，请重新登录' });
-    const { itemKey, libraryId } = parsed.data;
+    const { itemKey, itemKeys, libraryId, scope } = parsed.data;
+    if (itemKey && itemKeys) return reply.code(400).send({ message: '请选择一种下载方式' });
+    const requested = new Set(itemKeys ?? (itemKey ? [itemKey] : []));
     const currentLibrary = library;
     if (!currentLibrary || (libraryId !== undefined && libraryId !== currentLibrary.id)) {
       return reply.code(409).send({ message: '学习通账号或下载目录已变化，请刷新' });
     }
-    if (itemKey && (libraryId === undefined || parsed.data.checkOnly || selected.length !== 1 || !currentLibrary.get(selected[0]!.id)?.sources[itemKey])) {
+    const directories = selected.length === 1 ? directoryIds(selected[0]!.id, scope) : [];
+    const matches = (id: string, key: string) => !!currentLibrary.get(id)?.sources[key];
+    if (requested.size && (libraryId === undefined || parsed.data.checkOnly ||
+        [...requested].some(key => !directories.some(id => matches(id, key))))) {
       return reply.code(409).send({ message: '请重新选择要下载的文件' });
     }
     const currentJob: LearningJob = {
@@ -277,15 +313,17 @@ export function registerLearningRoutes(
         const items = new Map<string, DownloadItem>();
         currentJob.phase = 'scanning';
         let nextIndex = 0;
-        const scanCourse = async (course: LearningCourse) => {
-          activeCourses.set(course.id, course.name); updateActive(); currentJob.course = course.name;
-          const previous = checks[course.id];
+        const scannedDirectories = new Map<string, string>();
+        const scanDirectory = async (course: LearningCourse, kind: LearningKind) => {
+          const id = directoryId(course.id, kind);
+          const previous = checks[id];
           const checked: CourseCheck = { missing: 0, downloaded: 0, unavailable: 0, failed: false, checking: true };
           if (previous?.revision) checked.revision = previous.revision;
-          checks[course.id] = checked;
+          checks[id] = checked;
           const directory = new CourseDirectory();
           try {
-            for await (const page of scanner.materials(course, signal)) {
+            const pages = scanner[kind](course, signal);
+            for await (const page of pages) {
               await currentControl.checkpoint();
               currentJob.unavailable += page.unavailable.length;
               checked.unavailable += page.unavailable.length;
@@ -301,21 +339,33 @@ export function registerLearningRoutes(
               }
             }
             await currentControl.checkpoint();
-            currentLibrary.save(course.id, directory.snapshot());
+            currentLibrary.save(id, directory.snapshot());
             for (const [key, item] of directory.items) {
-              if (!itemKey || key === itemKey) items.set(key, item);
+              if (requested.size && !requested.has(key)) continue;
+              scannedDirectories.set(key, id);
+              items.set(key, item);
             }
             currentJob.total = items.size;
-            if (itemKey && !items.size) currentJob.errors.push('这份资料已被移除或更新，请重新选择');
-            currentJob.scannedCourses++;
           } catch (error) {
-            if (previous?.revision) checks[course.id] = { ...previous, failed: true };
+            if (previous?.revision) checks[id] = { ...previous, failed: true };
             else checked.failed = true;
             if (signal.aborted) throw error;
-            currentJob.errors.push(`${course.name}：${failureMessage(error, '扫描失败')}`);
-            currentJob.scannedCourses++;
+            currentJob.errors.push(`${course.name}${kind === 'materials' ? '' : kindLabels[kind]}：${failureMessage(error, '扫描失败')}`);
           } finally {
             checked.checking = false;
+          }
+        };
+        const scanCourse = async (course: LearningCourse) => {
+          activeCourses.set(course.id, course.name); updateActive(); currentJob.course = course.name;
+          try {
+            for (const kind of scopeKinds[scope]) {
+              const id = directoryId(course.id, kind);
+              if (requested.size && ![...requested].some(key => matches(id, key))) continue;
+              await currentControl.checkpoint();
+              await scanDirectory(course, kind);
+            }
+            currentJob.scannedCourses++;
+          } finally {
             activeCourses.delete(course.id); updateActive();
           }
         };
@@ -338,6 +388,9 @@ export function registerLearningRoutes(
           currentJob.state = currentJob.errors.length ? 'partial' : 'completed';
           return;
         }
+        if (requested.size && items.size < requested.size && !currentJob.errors.length) {
+          currentJob.errors.push('所选文件已被移除或更新，请重新选择');
+        }
         currentJob.phase = 'downloading';
         // Downloads stay serial: files with identical names share a destination directory.
         for (const [key, item] of items) {
@@ -349,7 +402,7 @@ export function registerLearningRoutes(
               signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
             }, true), signal));
             if (result.status === 'downloaded') {
-              currentLibrary.update(item.courseId, key, { state: 'downloaded', localName: basename(result.path) });
+              currentLibrary.update(scannedDirectories.get(key)!, key, { state: 'downloaded', localName: basename(result.path) });
             }
             currentJob[result.status === 'skipped' ? 'skipped' : 'downloaded']++;
           } catch (error) {

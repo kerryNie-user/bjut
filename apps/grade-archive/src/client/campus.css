@@ -86,3 +86,11 @@
   .mailbox > div { max-width: 100%; }
   .mailbox button { align-self: flex-end; }
 }
+.campus-heading { min-width: 0; flex: 1; }
+.campus-checked { min-height: 18px; }
+.campus-items { min-height: 70px; }
+.campus-compact + .error-banner { margin-top: 16px; }
+@container campus (max-width: 420px) {
+  .campus-items { min-height: 98px; }
+  .campus-panel .panel-heading { align-items: flex-start; }
+}

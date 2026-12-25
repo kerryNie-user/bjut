@@ -1,3 +1,5 @@
+import { chapterPages } from './chapters.js';
+import { homeworkPages } from './homework.js';
 import { load } from 'cheerio';
 import { parseCourses, parseMaterials, trustedUrl, type LearningCourse } from './parser.js';
 import { LearningSession } from './session.js';
@@ -32,6 +34,12 @@ export class LearningScanner {
    const parsed=parseCourses(result.html,result.url);parsed.courses.forEach(c=>found.set(c.id,c));queue.push(...parsed.folders);
   }
   return [...found.values()];
+ }
+ chapters(course: LearningCourse, signal: AbortSignal) {
+  return chapterPages(course, url => this.text(url, { signal }));
+ }
+ homework(course: LearningCourse, signal: AbortSignal) {
+  return homeworkPages(course, url => this.text(url, { signal }));
  }
  async *materials(course: LearningCourse, signal: AbortSignal): AsyncGenerator<MaterialPage> {
   const page=await this.text(course.url,{signal});const $=load(page.html);

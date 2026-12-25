@@ -32,22 +32,6 @@ export class CredentialStoreError extends AppError {
   }
 }
 
-export class ImportRowError extends AppError {
-  constructor(
-    readonly rowNumber: number,
-    message: string,
-    options?: ErrorOptions,
-  ) {
-    super("IMPORT_ROW_ERROR", `第 ${rowNumber} 行：${message}`, options);
-  }
-}
-
-export class ImportFileError extends AppError {
-  constructor(message: string, options?: ErrorOptions) {
-    super("IMPORT_FILE_ERROR", message, options);
-  }
-}
-
 export class ParserChangedError extends AppError {
   constructor(message: string, options?: ErrorOptions) {
     super("PARSER_CHANGED", message, options);

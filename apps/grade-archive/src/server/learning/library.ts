@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { LearningFile, LearningMaterials } from '../../domain/learning-materials.js';
+import type { LearningFile, LearningMaterials, LearningPreferences } from '../../domain/learning-materials.js';
 import type { DownloadItem, DownloadStore } from './downloads.js';
 
-type Source = Omit<DownloadItem, 'url'>;
+type Source = Omit<DownloadItem, 'url' | 'text'>;
 type FileStatus = Awaited<ReturnType<DownloadStore['inspect']>>;
 export interface CourseCheck {
   missing: number;
@@ -56,7 +56,7 @@ export class CourseDirectory {
   }
 
   addUnavailable(name: string, folders: string[]) {
-    this.files.push({ key: 'unavailable-' + this.files.length, name, folders, state: 'unavailable' });
+    this.files.push({ key: 'unavailable-' + digest(...folders, name, String(this.files.length)), name, folders, state: 'unavailable' });
   }
 
   add(item: DownloadItem, result: FileStatus) {
@@ -80,11 +80,15 @@ export class LearningLibrary {
   readonly checks: Record<string, CourseCheck> = {};
   private readonly snapshots = new Map<string, CourseSnapshot>();
   selected: string[] | null;
+  preferences: LearningPreferences = { concurrency: 3, scope: 'materials' };
 
   constructor(private db: DatabaseSync, account: string, root: string) {
     this.owner = digest(account);
     this.id = digest(account, root);
     db.exec(`
+      CREATE TABLE IF NOT EXISTS learning_preferences (
+        owner TEXT PRIMARY KEY, preferences TEXT NOT NULL
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS learning_selections (
         owner TEXT PRIMARY KEY, course_ids TEXT NOT NULL
       ) STRICT;
@@ -93,6 +97,8 @@ export class LearningLibrary {
         PRIMARY KEY(library, course_id)
       ) STRICT;
     `);
+    const saved = db.prepare('SELECT preferences FROM learning_preferences WHERE owner = ?').get(this.owner);
+    if (saved) this.preferences = JSON.parse(String(saved.preferences));
     const row = db.prepare('SELECT course_ids FROM learning_selections WHERE owner = ?').get(this.owner);
     this.selected = row ? JSON.parse(String(row.course_ids)) : null;
     for (const row of db.prepare('SELECT course_id, directory FROM learning_directories WHERE library = ?').all(this.id)) {
@@ -101,6 +107,12 @@ export class LearningLibrary {
       this.snapshots.set(id, snapshot);
       this.checks[id] = summarize(snapshot);
     }
+  }
+
+  setPreferences(preferences: LearningPreferences) {
+    this.db.prepare('INSERT OR REPLACE INTO learning_preferences (owner, preferences) VALUES (?, ?)')
+      .run(this.owner, JSON.stringify(preferences));
+    this.preferences = preferences;
   }
 
   select(ids: string[]) {

@@ -258,8 +258,7 @@ export function TimetablePage() {
       </div>
       <div className="tt-meta">
         <span>
-          {dateFor(1) ? `${dateFor(1)} 至 ${dateFor(7)}` : "该学期暂无日期映射"}{" "}
-          · {lessons.length} 条安排
+          {dateFor(1) ? `${dateFor(1)} 至 ${dateFor(7)} · ` : ""}{lessons.length} 条安排
         </span>
         <span>
           {syncing

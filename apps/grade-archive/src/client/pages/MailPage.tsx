@@ -1,6 +1,7 @@
 import { ChevronDown, ExternalLink, Mail, MailOpen } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
+import { withReadMessage } from "../../domain/campus";
 import type { Inbox, MailMessage, MailOverview } from "../../domain/campus";
 import { getMailMessage, getMailOverview, openMailbox } from "../api";
 import { CampusPanel, campusError } from "../components/CampusPanel";
@@ -35,7 +36,11 @@ function MessageText({ text }: Pick<MailMessage, "text">) {
 
 type Content = { status: "loading" } | { status: "ready"; body: MailMessage } | { status: "failed"; error: string };
 
-function Message({ mailboxId, message }: { mailboxId: string; message: Inbox["messages"][number] }) {
+type ReadHandler = (mailboxId: string, id: string) => void;
+
+function Message({ mailboxId, message, onRead, onToggle }: {
+  mailboxId: string; message: Inbox["messages"][number]; onRead: ReadHandler; onToggle: (open: boolean) => void;
+}) {
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
   const [content, setContent] = useState<Content | null>(null);
@@ -47,14 +52,16 @@ function Message({ mailboxId, message }: { mailboxId: string; message: Inbox["me
     try {
       const body = await getMailMessage(mailboxId, message.id);
       setContent({ status: "ready", body });
+      if (body.readSynced) onRead(mailboxId, message.id);
     } catch (cause) {
       setContent({ status: "failed", error: campusError(cause, "暂时无法读取邮件正文。") });
     }
   }
 
   function toggle() {
+    onToggle(!expanded);
     setExpanded(!expanded);
-    if (!expanded && (!content || content.status === "failed")) void read();
+    if (!expanded && (!content || content.status === "failed" || (content.status === "ready" && content.body.readSynced === false))) void read();
   }
 
   return <li className={unread ? "is-unread" : undefined}>
@@ -75,6 +82,9 @@ function Message({ mailboxId, message }: { mailboxId: string; message: Inbox["me
         </div>
         {summary && <div className="message-preview"><strong>邮件摘要</strong>{summary}</div>}
       </>}
+      {content?.status === "ready" && content.body.readSynced === false && <div className="message-failure" role="alert">
+        未能同步已读状态<Button onClick={() => void read()}>重试</Button>
+      </div>}
       {content?.status === "ready" && (content.body.text.trim()
         ? <MessageText text={content.body.text} />
         : <div className="message-hint" role="status">此邮件没有可显示的文字正文，可进入邮箱查看原件。</div>)}
@@ -82,33 +92,44 @@ function Message({ mailboxId, message }: { mailboxId: string; message: Inbox["me
   </li>;
 }
 
-function InboxList({ box, multiple }: { box: MailOverview["mailboxes"][number]; multiple: boolean }) {
+function InboxList({ box, multiple, onRead }: { onRead: ReadHandler; box: MailOverview["mailboxes"][number]; multiple: boolean }) {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const { inbox, notice, address } = box;
   const messages = inbox?.messages ?? [];
-  const visible = messages.some(message => !unreadOnly || message.unread);
+  const [reading, setReading] = useState(new Set<string>());
+  const shown = messages.filter(message => !unreadOnly || message.unread || reading.has(message.id));
+  function toggle(message: Inbox["messages"][number], open: boolean) {
+    // Keep a newly read message visible until closed, even in the unread view.
+    if (open && !message.unread) return;
+    setReading(previous => {
+      const next = new Set(previous);
+      if (open) next.add(message.id);
+      else next.delete(message.id);
+      return next;
+    });
+  }
   return <section className="inbox" aria-label={`${address} 收件箱`}>
     <div className="inbox-heading">
       <div>
         <h4>{multiple ? address : "收件箱"}</h4>
         {inbox && <span>最近 {messages.length} 封 · 共 {inbox.total} 封</span>}
       </div>
-      {messages.length > 0 && <div className="inbox-filter" role="group" aria-label="筛选最近来信">
+      <div className="inbox-filter" role="group" aria-label="筛选最近来信">
         <button type="button" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>全部</button>
         <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>未读</button>
-      </div>}
+      </div>
     </div>
     {notice && <p className="notice">{notice}</p>}
-    {visible ? (
-      <ul>{messages.map(message => (!unreadOnly || message.unread) &&
-        <Message key={message.id} mailboxId={box.id} message={message} />)}</ul>
+    {shown.length ? (
+      <ul>{shown.map(message =>
+        <Message key={message.id} mailboxId={box.id} message={message} onRead={onRead} onToggle={open => toggle(message, open)} />)}</ul>
     ) : inbox?.total === 0 ? <p role="status">收件箱暂无邮件</p>
       : unreadOnly ? <p role="status">最近 {messages.length} 封中没有未读邮件</p>
       : !notice && <p role="status">暂时无法读取最近来信，请进入邮箱查看。</p>}
   </section>;
 }
 
-function Mailboxes({ data }: { data: MailOverview }) {
+function Mailboxes({ data, onRead }: { data: MailOverview; onRead: ReadHandler }) {
   const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState("");
   const Icon = data.unread ? Mail : MailOpen;
@@ -161,15 +182,19 @@ function Mailboxes({ data }: { data: MailOverview }) {
       </div>
     </div>
     {error && <p className="error-banner mailbox-error" role="alert">{error}</p>}
-    {data.mailboxes.map(box => <InboxList box={box} multiple={data.mailboxes.length > 1} key={box.id} />)}
+    {data.mailboxes.map(box => <InboxList onRead={onRead} box={box} multiple={data.mailboxes.length > 1} key={box.id} />)}
   </>;
 }
 
 export function MailPage() {
   return (
-    <CampusPanel title="我的邮箱" refreshLabel="刷新邮箱" load={getMailOverview}
+    <CampusPanel title="我的邮箱" placeholder={<div className="campus-summary" aria-hidden="true">
+      <div className="campus-metric"><Mail size={26} /><div><span>未读邮件</span><strong>—</strong></div></div>
+      <div className="campus-items"><h4>已绑定邮箱</h4><p>—</p></div>
+    </div>} refreshLabel="刷新邮箱" load={getMailOverview}
       portal={{ href: "https://my.bjut.edu.cn/", label: "MY 门户" }}>
-      {data => <Mailboxes key={data.checkedAt} data={data} />}
+      {(data, update) => <Mailboxes key={data.checkedAt} data={data} onRead={(box, id) =>
+        update(current => current.checkedAt === data.checkedAt ? withReadMessage(current, box, id) : current)} />}
     </CampusPanel>
   );
 }

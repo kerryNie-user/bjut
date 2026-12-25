@@ -61,3 +61,17 @@ it("rejects expired sessions and partial or incorrect responses without echoing 
     });
   }
 });
+
+it("marks only the requested unread message after retrieving the body, preserving text on write failure", async () => {
+  for (const ok of [true, false]) {
+    const transport = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(parts({ text })).mockResolvedValueOnce(new Response("正文"))
+      .mockResolvedValueOnce(Response.json({ code: ok ? "S_OK" : "EXPIRED" }));
+    expect(await readMessage(login, "1:x", transport, true)).toEqual({ text: "正文", readSynced: ok });
+    expect(transport.mock.calls.map(([, init]) => init?.body && JSON.parse(String(init.body))))
+      .toEqual([{ id: "1:x", markRead: false }, undefined, { id: "1:x", markRead: true }]);
+  }
+  const failed = vi.fn<typeof fetch>().mockResolvedValueOnce(parts({ text })).mockRejectedValueOnce(new Error());
+  await expect(readMessage(login, "1:x", failed, true)).rejects.toThrow();
+  expect(failed).toHaveBeenCalledTimes(2);
+});

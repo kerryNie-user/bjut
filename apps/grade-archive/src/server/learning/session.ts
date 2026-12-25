@@ -13,8 +13,11 @@ export class LearningSession {
  private cookies:Cookie[]=[];
  constructor(private fetchImpl:typeof fetch=fetch) {}
  async request(address:string,init:RequestInit={},download=false):Promise<Response> {
-  let url=new URL(trustedUrl(address,'https://passport2.chaoxing.com'));
-  let options={...init};
+  const baseUrl = 'https://passport2.chaoxing.com';
+  const targetUrl = new URL(address, baseUrl);
+  const directDownload = download && targetUrl.origin === 'https://d0.cldisk.com' && !targetUrl.username && !targetUrl.password;
+  let url = directDownload ? targetUrl : new URL(trustedUrl(address, baseUrl));
+  let options = directDownload ? { method: 'GET', signal: init.signal ?? null, headers: { referer: 'https://mooc1.chaoxing.com/' } } : { ...init };
   for(let redirects=0;redirects<10;redirects++) {
    const headers=new Headers(options.headers);
    const cookies=this.cookies.filter(c=>c.expires>Date.now() && (c.hostOnly?url.hostname===c.domain:url.hostname===c.domain||url.hostname.endsWith(`.${c.domain}`)) && (url.pathname===c.path||url.pathname.startsWith(c.path.endsWith('/')?c.path:`${c.path}/`)));

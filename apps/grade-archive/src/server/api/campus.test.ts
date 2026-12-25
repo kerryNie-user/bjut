@@ -22,7 +22,7 @@ async function fixture() {
   const mail = vi.fn(async () => overview);
   const mailboxLink = vi.fn(async (_id: string) => new URL(target));
   const balance = vi.fn(async () => 0);
-  const message = vi.fn(async (_box: string, _id: string) => ({ text: "全文\n结尾" }));
+  const message = vi.fn(async (_box: string, _id: string) => ({ text: "全文\n结尾", readSynced: true }));
   const login = vi.fn(async () => ({ mail, mailboxLink, message, balance }));
   const billing = vi.fn(async () => bill);
   const app = buildServer({
@@ -64,8 +64,11 @@ it("reads only the selected inbox message and never caches its body across reque
   expect(message).not.toHaveBeenCalled();
   const response = await post(path, item);
   expect(response.headers["cache-control"]).toBe("no-store");
-  expect(response.json()).toEqual({ text: "全文\n结尾" });
-  expect(message).toHaveBeenCalledWith("box", "1:abc");
+  expect(response.json()).toEqual({ text: "全文\n结尾", readSynced: true });
+  expect(message).toHaveBeenCalledWith("box", "1:abc", true);
+  expect((await post("/api/mail")).json()).toMatchObject({
+    unread: 0, mailboxes: [{ unread: 0, inbox: { messages: [{ unread: false }] } }],
+  });
   expect(mail).toHaveBeenCalledOnce();
   await post(path, item);
   expect(message).toHaveBeenCalledTimes(2);

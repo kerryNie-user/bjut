@@ -5,7 +5,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
 import Fastify from "fastify";
-import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 
 import { registerErrorHandler } from "./api/error-handler.js";
@@ -15,7 +14,6 @@ import type { PortalLogin } from "./campus/portal.js";
 import { JfselfClient } from "./jfself/client.js";
 import { registerExamRoutes } from "./api/exams.js";
 import { registerGradeRoutes } from "./api/grades.js";
-import { registerImportRoute } from "./api/import.js";
 import { registerNetworkRoutes } from "./api/network.js";
 import { registerSettingsRoutes } from "./api/settings.js";
 import { registerSyncRoutes } from "./api/sync.js";
@@ -78,7 +76,6 @@ export function buildServer(options: BuildServerOptions = {}) {
   courses.normalizeInclusionRules();
 
   const app = Fastify({ logger: options.logger ?? true });
-  void app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
   if (options.serveStatic === true) {
     void app.register(fastifyStatic, { root: resolve("dist") });
   }
@@ -109,7 +106,6 @@ export function buildServer(options: BuildServerOptions = {}) {
   registerExamRoutes(app, new ExamService(
     new ExamRepository(database), settings, credentials, options.examAdapter ?? new ZhengfangExamClient(),
   ));
-  registerImportRoute(app, courses);
   const syncService = new SyncService(courses, syncRuns, settings, credentials, gradeSyncAdapter);
   registerSyncRoutes(
     app,

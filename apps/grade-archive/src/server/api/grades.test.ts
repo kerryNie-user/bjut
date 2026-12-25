@@ -63,7 +63,7 @@ describe("grade APIs", () => {
     await app.close();
   });
 
-  it("returns a failed response with the database error instead of an empty list", async () => {
+  it("reports a database failure without exposing SQL internals", async () => {
     const database = createDatabase(":memory:");
     const app = buildServer({ database, logger: false });
     database.exec("DROP TABLE courses");
@@ -72,7 +72,7 @@ describe("grade APIs", () => {
 
     expect(response.statusCode).toBe(500);
     expect(response.json()).toMatchObject({ code: "INTERNAL_ERROR" });
-    expect(response.json<{ message: string }>().message).toMatch(/no such table/i);
+    expect(response.json<{ message: string }>().message).toBe("操作暂时无法完成，请稍后重试");
     await app.close();
   });
 
@@ -186,32 +186,12 @@ describe("grade APIs", () => {
     await app.close();
   });
 
-  it("exports course CSV without internal source metadata", async () => {
-    const database = createDatabase(":memory:");
-    const repository = new CourseRepository(database);
-    repository.upsertMany([{
-      id: "course",
-      externalId: "course",
-      courseCode: "CS101",
-      name: "高级语言程序设计",
-      termCode: "2024-2025-1",
-      termName: "2024-2025-1",
-      scoreNumeric: 100,
-      scoreText: "100",
-      credits: 3.5,
-      category: "学科基础必修课",
-      inclusionStatus: "included",
-      inclusionSource: "rule",
-      source: "jwgl",
-    }]);
-    const app = buildServer({ database, logger: false });
-
-    const response = await app.inject({ method: "GET", url: "/api/export/courses.csv" });
-
-    expect(response.statusCode).toBe(200);
-    expect(response.body.split("\n")[0]).toBe("\uFEFF学期,课程代码,课程,成绩,学分,计入状态");
-    expect(response.body).not.toContain("来源");
-    expect(response.body).not.toContain("jwgl");
+  it("no longer exposes the file import and backup routes", async () => {
+    const app = buildServer({ databasePath: ":memory:", logger: false });
+    expect(app.hasRoute({ method: "POST", url: "/api/import" })).toBe(false);
+    for (const url of ["/api/export/courses.csv", "/api/export/backup.json"]) {
+      expect((await app.inject({ method: "GET", url })).statusCode).toBe(404);
+    }
     await app.close();
   });
 
@@ -296,4 +276,33 @@ describe("grade APIs", () => {
     });
     await app.close();
   });
+});
+
+it("keeps ungraded courses available for testing without modifying the archive or other users", async () => {
+  const db = createDatabase(":memory:");
+  const settings = new SettingsRepository(db);
+  settings.setBoolean("weighted_only", true);
+  settings.set("username", "first");
+  const repository = new CourseRepository(db);
+  repository.upsertMany([{
+    id: "a", name: "课程", credits: 3, externalId: null, courseCode: null, scoreNumeric: null,
+    scoreText: null, termCode: "2026-2027-1", termName: "秋季", inclusionSource: "rule",
+    category: "学科基础必修课", inclusionStatus: "included", source: "jwgl",
+  }]);
+  const app = buildServer({ database: db, logger: false });
+  const url = "/api/grade-trial";
+  const { owner, courses } = (await app.inject(url)).json();
+  expect(courses).toHaveLength(1);
+  const headers = { origin: "http://bjut.com", "x-csrf-token": (await app.inject("/api/session")).json().csrfToken };
+  const write = (score: number) => app.inject({ method: "PUT", url, headers,
+    payload: { owner, draft: { scores: { a: score }, plans: [] } } });
+  expect((await write(88)).statusCode).toBe(204);
+  expect((await write(-1)).statusCode).toBe(400);
+  expect((await app.inject(url)).json().draft.scores).toEqual({ a: 88 });
+  expect((await app.inject("/api/dashboard")).json().weightedAverage).toBeNull();
+  expect(repository.list()[0]?.scoreNumeric).toBeNull();
+  settings.set("username", "second");
+  expect((await write(95)).statusCode).toBe(400);
+  expect((await app.inject(url)).json().draft.scores).toEqual({});
+  await app.close();
 });

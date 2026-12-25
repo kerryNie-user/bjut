@@ -25,7 +25,18 @@
 }
 .material-list > li { grid-column: 1 / -1; min-width: 0; }
 .material-list > li + li { border-top: 1px solid var(--border); }
+.material-folder-row:has(> input) {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+}
+.material-folder-row > :is(ul, p) { grid-column: 1 / -1; }
+.material-folder-row > input[type=checkbox] { width: 17px; height: 17px; }
+.material-folder-row > input:indeterminate { background: var(--accent-fill); box-shadow: var(--accent-raised); }
+.material-folder-row > input:indeterminate::after { content: ""; width: 9px; height: 2px; background: white; }
 .material-folder {
+  min-width: 0;
   display: grid;
   grid-template-columns: 14px 17px minmax(0, 1fr) auto;
   gap: 8px;
@@ -100,3 +111,5 @@
   .material-folder { grid-template-columns: 14px 17px minmax(0,1fr); row-gap: 3px; }
   .material-folder small { grid-column: 3; }
 }
+.material-header .download-selected { min-height: 32px; padding: 6px 10px; font-size: 12px; }
+.material-file > input[type=checkbox] { width: 17px; height: 17px; }

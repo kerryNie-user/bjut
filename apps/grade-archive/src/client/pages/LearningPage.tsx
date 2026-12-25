@@ -1,5 +1,8 @@
+import { z } from 'zod';
+import { directoryId, directoryIds, kindLabels, learningKinds, learningScopes, scopeKinds, toggleKind, type LearningScope } from '../../domain/learning-materials';
+import { useStoredValue } from '../hooks/useStoredValue';
 import { ChevronRight, Download, Folder, FolderOpen, ListChecks, RotateCw, Search } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Select } from '../components/ui/Select';
 import { Button } from '../components/ui/Button';
 import { LearningCoursePicker, CourseSearch, filterCourses } from '../components/LearningCoursePicker';
@@ -14,13 +17,13 @@ import '../learning.css';
 
 type Submit = ReturnType<typeof useLearningStatus>['submit'];
 
-function CourseCounts({ course, check, job, openPending }: {
-  course: LearningCourse; check?: LearningCheck | undefined; job: LearningJob; openPending: () => void;
+function CourseCounts({ course, check, job, openPending, incomplete }: {
+  course: LearningCourse; check?: LearningCheck | undefined; job: LearningJob; incomplete: string; openPending: () => void;
 }) {
   if (!check) return <span className="course-check">尚未查询</span>;
   const progress = job.state === 'paused' ? '已暂停' : job.state === 'pausing' ? '正在暂停' : job.state === 'cancelling' ? '正在取消' : '查询中';
   return <span className={check.checking ? 'course-check checking' : 'course-check'} aria-live="polite">
-    {check.checking ? progress + ' · ' : check.failed ? '查询未完成，可重试 · ' : ''}
+    {check.checking ? progress + ' · ' : check.failed ? '查询未完成，可重试 · ' : incomplete}
     {check.missing && check.revision && !check.checking
       ? <button className="learning-text-action" onClick={openPending} aria-label={`查看${course.name}待下载的 ${check.missing} 项`}>待下载 {check.missing}</button>
       : <>待下载 {check.missing}</>}
@@ -28,16 +31,30 @@ function CourseCounts({ course, check, job, openPending }: {
   </span>;
 }
 
-type CourseProps = { status: LearningStatus; course: LearningCourse; disabled: boolean; submit: Submit };
+function scopeCheck(status: LearningStatus, courseId: string, scope: LearningScope) {
+  const ids = directoryIds(courseId, scope);
+  const checks = ids.flatMap(id => status.checks?.[id] ?? []);
+  if (checks.length < 2) return checks[0];
+  return {
+    missing: checks.reduce((n, item) => n + item.missing, 0),
+    downloaded: checks.reduce((n, item) => n + item.downloaded, 0),
+    unavailable: checks.reduce((n, item) => n + item.unavailable, 0),
+    failed: checks.some(item => item.failed),
+    checking: checks.some(item => item.checking),
+    revision: checks.map(item => item.revision).filter(Boolean).join('-'),
+  };
+}
 
-function CourseFiles({ status, course, pendingOnly, disabled, onViewChange, submit, id }: CourseProps & {
+type CourseProps = { scope: LearningScope; status: LearningStatus; course: LearningCourse; disabled: boolean; submit: Submit };
+
+function CourseFiles({ scope, status, course, pendingOnly, disabled, onViewChange, submit, id }: CourseProps & {
   pendingOnly: boolean; onViewChange: (pendingOnly: boolean) => void; id: string;
 }) {
   const [materials, setMaterials] = useState<LearningMaterials | null>(null);
   const [readError, setReadError] = useState('');
   const [reload, setReload] = useState(0);
   const [selecting, setSelecting] = useState(false);
-  const check = status.checks?.[course.id];
+  const check = scopeCheck(status, course.id, scope);
   const revision = check?.revision;
   const { libraryId } = status;
   const courseId = course.id;
@@ -46,16 +63,16 @@ function CourseFiles({ status, course, pendingOnly, disabled, onViewChange, subm
     if (!revision) return;
     let alive = true;
     setReadError('');
-    void learningCall('/materials?' + new URLSearchParams({ courseId, libraryId })).then(data => {
+    void learningCall('/materials?' + new URLSearchParams({ courseId, libraryId, scope })).then(data => {
       if (alive) setMaterials(data);
     }).catch(error => {
       if (alive) setReadError(error instanceof Error ? error.message : '无法读取资料目录');
     });
     return () => { alive = false; };
-  }, [revision, libraryId, courseId, reload]);
+  }, [revision, libraryId, courseId, reload, scope]);
 
   async function fileAction(file: LearningFile, action: LearningFileAction) {
-    if (action === 'download') return void submit('/download', { courseIds: [courseId], itemKey: file.key });
+    if (action === 'download') return void submit('/download', { courseIds: [courseId], itemKey: file.key, ...(scope === 'materials' ? {} : { scope }) });
     if (action === 'link') setSelecting(true);
     try { await submit('/materials', { courseId, key: file.key, action }); }
     finally { setSelecting(false); }
@@ -63,45 +80,52 @@ function CourseFiles({ status, course, pendingOnly, disabled, onViewChange, subm
 
   return <section id={id} className="learning-files" aria-label={`${course.name}资料`}>
     {readError && <div className="error-banner" role="alert">{readError}<Button onClick={() => setReload(value => value + 1)}>重试</Button></div>}
-    {selecting && <p role="status" className="notice">请在系统窗口中选择已有文件。关联后会保留原文件和位置。</p>}
-    {check?.failed && materials && <p className="notice">本次查询未完成，仍显示上次的完整目录。</p>}
+    {selecting && <p role="status" className="notice">请选择已有文件</p>}
+    {check?.failed && materials && <p className="notice">查询未完成，显示上次结果</p>}
     {materials
-      ? <MaterialBrowser materials={materials} disabled={disabled || !!readError} pendingOnly={pendingOnly}
+      ? <MaterialBrowser storageKey={`bjut:learning:${libraryId}:${courseId}:${scope}:folders`} materials={materials} disabled={disabled || !!readError} pendingOnly={pendingOnly}
+          onDownloadSelected={itemKeys => void submit('/download', { courseIds: [courseId], itemKeys, scope })}
           onAction={(item, action) => void fileAction(item, action)} onViewChange={onViewChange} />
-      : !readError && <p className="learning-empty" role="status">{revision || check?.checking ? '正在读取目录…' : disabled ? '暂无目录，可在当前任务结束后查询' : '暂无目录，请点击课程右侧的查询按钮'}</p>}
+      : !readError && <p className="learning-empty" role="status">{revision || check?.checking ? '正在读取目录…' : disabled ? '暂无目录，可在当前任务结束后查询' : '尚未查询'}</p>}
   </section>;
 }
 
-function CourseRow({ course, status, disabled, submit, start, clearError }: CourseProps & {
+function CourseRow({ scope, course, status, disabled, submit, start, clearError }: CourseProps & {
   start: (courses: LearningCourse[], checkOnly?: boolean) => void; clearError: () => void;
 }) {
-  const [view, setView] = useState<'folders' | 'pending' | null>(null);
+  const [view, setView] = useStoredValue(`bjut:learning:${status.libraryId}:${course.id}:view`,
+    z.enum(['folders', 'pending']).nullable(), null);
   const id = useId();
-  const open = view !== null;
+  const kinds = scopeKinds[scope];
+  const missing = kinds.filter(kind => !status.checks?.[directoryId(course.id, kind)]);
+  const open = view !== null && kinds.length > 0;
   const Icon = open ? FolderOpen : Folder;
-  const check = status.checks?.[course.id];
+  const check = scopeCheck(status, course.id, scope);
 
   function toggle() {
     clearError();
     setView(open ? null : 'folders');
-    if (!open && !check?.revision && !disabled) start([course], true);
+    if (!open && !disabled && directoryIds(course.id, scope).some(key => !status.checks?.[key]?.revision)) start([course], true);
   }
 
   return <div className="learning-course">
     <div className="learning-course-row">
-      <button type="button" className="learning-course-name" aria-expanded={open} aria-controls={open ? id : undefined}
+      <button type="button" className="learning-course-name" disabled={!kinds.length} aria-expanded={open} aria-controls={open ? id : undefined}
         aria-label={`${open ? '收起' : '打开'}${course.name}文件夹`} onClick={toggle}>
         <ChevronRight className="learning-chevron" size={15} aria-hidden="true" />
         <Icon className="learning-folder-icon" size={19} aria-hidden="true" />
         <span>{course.name}</span>
       </button>
-      <CourseCounts course={course} check={check} job={status.job} openPending={() => { clearError(); setView('pending'); }} />
+      {kinds.length
+        ? <CourseCounts incomplete={missing.length ? missing.map(kind => kindLabels[kind]).join('、') + '未查 · ' : ''}
+            course={course} check={check} job={status.job} openPending={() => { clearError(); setView('pending'); }} />
+        : <span className="course-check">—</span>}
       <div className="learning-course-actions">
-        <Button disabled={disabled} onClick={() => start([course], true)} aria-label={`查询${course.name}资料`}><Search size={13} />查询</Button>
+        <Button disabled={disabled} onClick={() => start([course], true)} aria-label={`查询${course.name}${kinds.map(kind => kindLabels[kind]).join('和')}`}><Search size={13} />查询</Button>
         <Button disabled={disabled} onClick={() => start([course])} aria-label={`下载${course.name}`}><Download size={13} />下载</Button>
       </div>
     </div>
-    {open && <CourseFiles id={id} status={status} course={course} disabled={disabled} submit={submit}
+    {open && <CourseFiles key={scope} scope={scope} id={id} status={status} course={course} disabled={disabled} submit={submit}
       pendingOnly={view === 'pending'} onViewChange={pending => setView(pending ? 'pending' : 'folders')} />}
   </div>;
 }
@@ -111,10 +135,23 @@ const concurrencyOptions = [1, 2, 3, 4, 5, 6].map(count => ({ value: String(coun
 function CourseLibrary({ status, disabled, submit, clearError }: {
   status: LearningStatus; disabled: boolean; submit: Submit; clearError: () => void;
 }) {
-  const [all, setAll] = useState(false);
-  const [query, setQuery] = useState('');
-  const [editing, setEditing] = useState(false);
-  const [concurrency, setConcurrency] = useState(3);
+  const key = 'bjut:learning:' + status.libraryId;
+  const [all, setAll] = useStoredValue(key + ':all', z.boolean(), false);
+  const [query, setQuery] = useStoredValue(key + ':search', z.string(), '');
+  const [editing, setEditing] = useStoredValue(key + ':editing', z.boolean(), false);
+  const [concurrency, setConcurrency] = useStoredValue(key + ':concurrency', z.number().int().min(1).max(6), status.preferences?.concurrency ?? 3);
+  const [scope, setScope] = useStoredValue<LearningScope>(key + ':scope', z.enum(learningScopes), status.preferences?.scope ?? 'materials');
+  const writes = useRef(Promise.resolve());
+  const [saveFailed, setSaveFailed] = useState(false);
+  function remember(nextScope: LearningScope, nextCount: number) {
+    setConcurrency(nextCount);
+    setScope(nextScope);
+    const preferences = { scope: nextScope, concurrency: nextCount, libraryId: status.libraryId };
+    writes.current = writes.current.then(async () => {
+      await learningCall('/preferences', preferences);
+      setSaveFailed(false);
+    }).catch(() => setSaveFailed(true));
+  }
   const selected = status.courses.filter(course => status.selectedCourseIds.includes(course.id));
   const visible = all ? filterCourses(status.courses, query) : selected;
 
@@ -122,57 +159,80 @@ function CourseLibrary({ status, disabled, submit, clearError }: {
     if (await submit('/selection', { courseIds })) {
       setEditing(false);
       setAll(false);
-      setQuery('');
+      clearDraft();
     }
   }
 
-  function start(items: LearningCourse[], checkOnly = false) {
-    if (!items.length) return;
-    void submit('/download', { courseIds: items.map(course => course.id), ...(checkOnly ? { checkOnly: true } : {}), concurrency });
+  function clearDraft() {
+    try {
+      localStorage.removeItem(key + ':draft');
+      localStorage.removeItem(key + ':draftSearch');
+    } catch { /* Storage unavailable. */ }
   }
 
-  if (editing) return <LearningCoursePicker courses={status.courses} selected={status.selectedCourseIds}
-    disabled={disabled} onSave={ids => void save(ids)} onCancel={() => { setEditing(false); clearError(); }} />;
+  function start(items: LearningCourse[], checkOnly = false) {
+    if (!items.length || scope === 'none') return;
+    void submit('/download', { courseIds: items.map(course => course.id), ...(checkOnly ? { checkOnly: true } : {}), concurrency, ...(scope === 'materials' ? {} : { scope }) });
+  }
+
+  if (editing) return <LearningCoursePicker storageKey={key} courses={status.courses} selected={status.selectedCourseIds}
+    disabled={disabled} onSave={ids => void save(ids)} onCancel={() => { setEditing(false); clearDraft(); clearError(); }} />;
 
   return <section className="panel learning-courses" aria-label="课程资料">
     <header className="learning-toolbar">
       <div className="learning-switch" role="group" aria-label="课程列表">
-        <button aria-pressed={!all} onClick={() => setAll(false)}>在学课程 <span>{selected.length}</span></button>
-        <button aria-pressed={all} onClick={() => setAll(true)}>全部课程 <span>{status.courses.length}</span></button>
+        <button disabled={!status.loggedIn} aria-pressed={!all} onClick={() => setAll(false)}>在学课程 <span>{selected.length}</span></button>
+        <button disabled={!status.loggedIn} aria-pressed={all} onClick={() => setAll(true)}>全部课程 <span>{status.courses.length}</span></button>
       </div>
       <button type="button" className="learning-text-action" disabled={disabled} onClick={() => { setEditing(true); clearError(); }}>
         <ListChecks size={16} aria-hidden="true" />选择在学课程
       </button>
       <div className="learning-tools">
         {all ? <CourseSearch query={query} onChange={setQuery} /> : <>
-          <Select aria-label="并发查询数量" value={String(concurrency)} disabled={disabled}
-            onChange={value => setConcurrency(Number(value))} options={concurrencyOptions} />
-          <Button variant="primary" disabled={disabled || !selected.length} onClick={() => start(selected, true)}><Search size={14} />查询在学课程</Button>
-          <Button disabled={disabled || !selected.length} onClick={() => start(selected)}><Download size={14} />下载在学课程</Button>
+          <Button variant="primary" disabled={disabled || scope === 'none' || !selected.length} onClick={() => start(selected, true)}><Search size={14} />查询在学课程</Button>
+          <Button disabled={disabled || scope === 'none' || !selected.length} onClick={() => start(selected)}><Download size={14} />下载在学课程</Button>
         </>}
       </div>
     </header>
+    <div className="learning-options">
+      <div className="learning-kinds" role="group" aria-label="查询与下载内容">
+        {learningKinds.map(kind => <label key={kind}>
+          <input type="checkbox" disabled={disabled} checked={scopeKinds[scope].includes(kind)}
+            onChange={() => remember(toggleKind(scope, kind), concurrency)} />
+          {kindLabels[kind]}
+        </label>)}
+      </div>
+      <Select aria-label="并发查询数量" value={String(concurrency)} disabled={disabled}
+        onChange={value => remember(scope, Number(value))} options={concurrencyOptions} />
+    </div>
 
-    {!visible.length && <div className="learning-empty" role="status">
-      {!status.courses.length ? '当前账号暂无可查询的课程' : all ? '没有匹配的课程' : '尚未选择在学课程，点击上方“选择在学课程”即可添加。'}
+    {saveFailed && <div role="alert">偏好同步失败，<button className="learning-text-action" onClick={() => remember(scope, concurrency)}>重试</button></div>}
+    {!status.loggedIn && <div className="learning-empty" role="status">
+      <p>{status.busy ? '正在读取课程…' : status.loginError || '请在设置中配置学习通账号'}</p>
+      {!status.busy && <a href="/settings">前往账号设置</a>}
     </div>}
-    {visible.map(course => <CourseRow key={course.id} status={status} course={course}
-      disabled={disabled} submit={submit} start={start} clearError={clearError} />)}
+    {status.loggedIn && !visible.length && <div className="learning-empty" role="status">
+      {!status.courses.length ? '当前账号暂无可查询的课程' : all ? '没有匹配的课程' : '尚未选择在学课程'}
+    </div>}
+    {visible.map(course => <CourseRow scope={scope} key={course.id} status={status} course={course}
+      disabled={disabled || scope === 'none'} submit={submit} start={start} clearError={clearError} />)}
   </section>;
 }
 
 export function LearningPage() {
   const { status, disabled, submit, error, pollError, clearError } = useLearningStatus();
+  const library: LearningStatus = status ?? {
+    libraryId: '', loggedIn: false, busy: true, selectedCourseIds: [], courses: [],
+    job: { state: 'idle', phase: 'idle', scannedCourses: 0, totalCourses: 0, total: 0,
+      processed: 0, downloaded: 0, skipped: 0, unavailable: 0, course: '', file: '', errors: [] },
+  };
   return <div className="learning-page">
     {(error || pollError) && <div className="error-banner learning-error" role="alert">
       <span>{error || pollError}</span>
       {pollError && <Button onClick={() => window.dispatchEvent(new Event(LEARNING_REFRESH_EVENT))}><RotateCw size={13} />重试</Button>}
     </div>}
-    {!status && !pollError && <p className="learning-empty" role="status">正在读取课程…</p>}
-    {status && !status.loggedIn && <div className="panel learning-empty" role="status">
-      <p>{status.busy ? '正在连接学习通并读取课程…' : status.loginError || '请在设置中配置学习通账号'}</p>
-      {!status.busy && <a href="/settings">前往账号设置</a>}
-    </div>}
-    {status?.loggedIn && <CourseLibrary key={status.libraryId} status={status} disabled={disabled} submit={submit} clearError={clearError} />}
+    <div aria-hidden={!status || undefined} inert={!status}>
+      <CourseLibrary key={library.libraryId} status={library} disabled={disabled} submit={submit} clearError={clearError} />
+    </div>
   </div>;
 }

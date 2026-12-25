@@ -64,6 +64,8 @@ function BillingDetail({ data }: { data: Billing }) {
 export function NetworkBilling() {
   return (
     <CampusPanel title="网费与订阅" load={getNetworkBilling}
+      placeholder={<><BillingRing data={{ checkedAt: "", source: "my", balance: null, subscriptions: null }} />
+        <dl className="billing-plans"><div><dt>本月</dt><dd>—</dd></div><div><dt>下月</dt><dd>—</dd></div></dl></>}
       portal={{ href: "https://jfself.bjut.edu.cn/", label: "自助服务" }}>
       {data => <BillingDetail data={data} />}
     </CampusPanel>

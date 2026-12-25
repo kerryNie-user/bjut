@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { z } from 'zod';
+import { useStoredValue } from '../hooks/useStoredValue';
 import { Search, X } from 'lucide-react';
 import type { LearningCourse } from '../learning-status';
 import { Button } from './ui/Button';
@@ -16,22 +17,24 @@ export function CourseSearch({ query, onChange }: { query: string; onChange: (va
   </div>;
 }
 
-export function LearningCoursePicker({ courses, selected, disabled, onSave, onCancel }: {
+export function LearningCoursePicker({ storageKey, courses, selected, disabled, onSave, onCancel }: {
+  storageKey: string;
   courses: LearningCourse[];
   selected: string[];
   disabled: boolean;
   onSave: (ids: string[]) => void;
   onCancel: () => void;
 }) {
-  const [query, setQuery] = useState('');
-  const [draft, setDraft] = useState(new Set(selected));
+  const [query, setQuery] = useStoredValue(storageKey + ':draftSearch', z.string(), '');
+  const [ids, setIds] = useStoredValue(storageKey + ':draft', z.array(z.string()), selected);
+  const draft = new Set(ids.filter(id => courses.some(course => course.id === id)));
   const shown = filterCourses(courses, query);
 
   function toggle(id: string) {
     const next = new Set(draft);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    setDraft(next);
+    setIds([...next]);
   }
 
   return <section className="panel learning-picker" aria-label="选择在学课程">
@@ -45,7 +48,7 @@ export function LearningCoursePicker({ courses, selected, disabled, onSave, onCa
     </header>
     <div className="learning-toolbar learning-search-row">
       <CourseSearch query={query} onChange={setQuery} />
-      <button type="button" className="learning-text-action" disabled={disabled || !draft.size} onClick={() => setDraft(new Set())}>清空选择</button>
+      <button type="button" className="learning-text-action" disabled={disabled || !draft.size} onClick={() => setIds([])}>清空选择</button>
     </div>
     <div className="learning-choices">
       {shown.map(course => <label key={course.id}>
