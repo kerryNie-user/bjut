@@ -27,6 +27,8 @@
 .material-list > li + li { border-top: 1px solid var(--border); }
 .material-folder-row {
   display: grid;
+  /* Recompute wrapped titles when WebKit resizes a grid spanning multiple columns. */
+  grid-auto-rows: max-content;
   grid-template-columns: 17px minmax(0, 1fr) auto minmax(84px, max-content);
   align-items: center;
   column-gap: 10px;

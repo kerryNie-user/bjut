@@ -785,7 +785,7 @@ test("章节正文就地展开，空目录不显示，窄屏数量和操作不�
   await heading.hover();
   await expect(heading).toHaveCSS("box-shadow", "none");
   await expect(heading.locator(".material-folder-label")).not.toHaveCSS("box-shadow", "none");
-  for (const width of [1280, 820, 576, 390, 320]) {
+  for (const width of [1280, 820, 576, 390, 375, 350, 320, 350, 410, 820, 1280]) {
     await page.setViewportSize({ width, height: 850 });
     for (const row of await page.locator(".material-folder-row").all()) {
       const controls = await row.locator(":scope > .material-folder, :scope > .chapter-toggle, :scope > .material-count").all();
