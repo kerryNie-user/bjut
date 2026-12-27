@@ -126,7 +126,7 @@ pub async fn serve_domain(router: axum::Router, stop: tokio_util::sync::Cancella
 
 pub async fn install_update(path: &Path) -> Result<()> {
     let script = r#"$ErrorActionPreference='Stop'
-Start-Process -FilePath $env:BJUT_INSTALLER -ArgumentList @('/UPDATE','/NORESTART','/SILENT') -Verb RunAs"#;
+Start-Process -FilePath $env:BJUT_INSTALLER -ArgumentList @('/UPDATE','/NORESTART','/SILENT')"#;
     let result = output(
         command("powershell.exe").env("BJUT_INSTALLER", path).args([
             "-NoProfile",

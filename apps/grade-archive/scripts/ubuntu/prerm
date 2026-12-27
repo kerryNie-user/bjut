@@ -2,6 +2,7 @@
 set -eu
 case "$1" in
     remove|deconfigure)
+        systemctl --global disable bjut.service || true
         if [ -d /run/systemd/system ]; then
             /usr/lib/bjut/sessions stop
             systemctl disable --now bjut-http.socket || true

@@ -20,7 +20,7 @@ test("磁盘映像和命令行安装复用 Rust 升级流程", () => {
   assert.match(program, /Helpers\/bjut-server/);
   assert.match(program, /--install"/);
   assert.doesNotMatch(program, /Helpers\/node|\.mjs/);
-  const script = readFileSync(join(project, "scripts/install-launch-agent.mjs"), "utf8");
+  const script = readFileSync(join(project, "scripts/macos/install-launch-agent.mjs"), "utf8");
   assert.match(script, /--install-no-open/);
   assert.match(script, /buildNativeRuntime/);
 });

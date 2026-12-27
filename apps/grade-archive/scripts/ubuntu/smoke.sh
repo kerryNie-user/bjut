@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+trap 'systemctl --user status bjut.service --no-pager || true; systemctl status bjut-http.socket bjut-http.service --no-pager || true' ERR
 cd "$(dirname "$0")/../.."
 version=$(node -p 'require("./package.json").version')
 package=$(realpath ../../outputs/release/BJUT-*-Ubuntu-*.deb)
@@ -10,6 +11,7 @@ sudo loginctl enable-linger "$USER"
 sudo systemctl start "user@$(id -u).service"
 systemctl --user set-environment GRADE_ARCHIVE_DISABLE_BACKGROUND=1
 sudo apt-get install -y --no-install-recommends "$package" gnome-keyring
+systemctl --global is-enabled bjut.service
 systemctl --user is-enabled bjut.service
 systemctl --user is-active bjut.service
 systemctl is-active bjut-http.socket
@@ -34,5 +36,6 @@ verify_local
 sudo apt-get remove -y bjut
 test "$before" = "$(cat /etc/hosts)"
 test ! -e /usr/lib/bjut/bjut-server
+test ! -e /etc/systemd/user/default.target.wants/bjut.service
 test -d "$HOME/.local/share/GradeArchive"
 echo "Removal retained data and restored hosts"

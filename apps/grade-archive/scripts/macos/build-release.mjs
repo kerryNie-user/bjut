@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { buildNativeRuntime } from "./native-runtime.mjs";
 
-const project = resolve(import.meta.dirname, "..");
+const project = resolve(import.meta.dirname, "../..");
 const output = resolve(project, "../../outputs/release");
 const manifest = JSON.parse(readFileSync(join(project, "package.json")));
 const version = manifest.version;

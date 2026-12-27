@@ -11,5 +11,10 @@ $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
 & $iscc "/DAppVersion=$version" "$PSScriptRoot\BJUT.iss"
 if ($LASTEXITCODE -ne 0) { throw "Failed to package Windows installer" }
 $file = Get-Item "..\..\outputs\release\BJUT-$version-Windows-x64.exe"
-$sha = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
-Set-Content -Encoding ASCII -Path ($file.FullName + ".sha256") -Value ($sha + "  " + $file.Name)
+$hasher = [Security.Cryptography.SHA256]::Create()
+try {
+    $sha = [BitConverter]::ToString($hasher.ComputeHash([IO.File]::ReadAllBytes($file.FullName))).Replace("-", "").ToLowerInvariant()
+    [IO.File]::WriteAllText($file.FullName + ".sha256", $sha + "  " + $file.Name + [Environment]::NewLine)
+} finally {
+    $hasher.Dispose()
+}

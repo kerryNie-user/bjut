@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { domainScript, validatePayload } from "./native-runtime.mjs";
+import { domainScript, validatePayload } from "./macos/native-runtime.mjs";
 
 test("首次安装只配置本机域名和反向代理，不添加免密规则", () => {
   const script = domainScript();

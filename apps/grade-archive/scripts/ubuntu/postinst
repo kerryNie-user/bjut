@@ -2,6 +2,7 @@
 set -eu
 [ "$1" = configure ] || exit 0
 /usr/lib/bjut/bjut-server --apply-domain || echo "Local domain not configured. Use http://127.0.0.1:4319/"
+systemctl --global enable bjut.service
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     systemctl enable --now bjut-http.socket || echo "Port 80 unavailable. Use http://127.0.0.1:4319/"

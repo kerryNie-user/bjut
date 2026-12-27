@@ -70,22 +70,35 @@ pub async fn inbox(login: &Url) -> Result<Value> {
 fn render(root: ElementRef<'_>, out: &mut String) {
     // Email can contain deeply nested tables. Traverse the DOM without growing the thread stack.
     enum Step<'a> {
-        Open(ElementRef<'a>),
-        Close(ElementRef<'a>, bool, bool),
-        Text(&'a str),
+        Open(ElementRef<'a>, bool),
+        Close(ElementRef<'a>, bool),
+        Text(&'a str, bool),
     }
-    let mut stack = vec![Step::Open(root)];
+    let mut stack = vec![Step::Open(root, false)];
     while let Some(step) = stack.pop() {
-        let el = match step {
-            Step::Text(text) => {
-                out.push_str(text);
+        let (el, preserve) = match step {
+            Step::Text(text, preserve) => {
+                if preserve {
+                    out.push_str(text);
+                } else {
+                    // HTML 源码的缩进和换行不是正文换行。
+                    for ch in text.chars() {
+                        if ch.is_ascii_whitespace() {
+                            if !out.is_empty() && !out.ends_with([' ', '\n', '\t']) {
+                                out.push(' ')
+                            }
+                        } else {
+                            out.push(ch)
+                        }
+                    }
+                }
                 continue;
             }
-            Step::Close(el, para, block) => {
-                close_element(el, para, block, out);
+            Step::Close(el, block) => {
+                close_element(el, block, out);
                 continue;
             }
-            Step::Open(el) => el,
+            Step::Open(el, preserve) => (el, preserve),
         };
         let tag = el.value().name();
         if matches!(
@@ -107,15 +120,31 @@ fn render(root: ElementRef<'_>, out: &mut String) {
         {
             continue;
         }
-        let para = matches!(
-            tag,
-            "p" | "blockquote" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "pre"
-        );
+        let preserve = preserve
+            || tag == "pre"
+            || re!(r"(?i)(^|;)\s*white-space\s*:\s*(?:pre|pre-wrap|break-spaces)\b")
+                .is_match(el.attr("style").unwrap_or_default());
         let block = matches!(
             tag,
-            "div" | "section" | "article" | "ul" | "ol" | "li" | "tr" | "table" | "hr"
+            "p" | "blockquote"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "pre"
+                | "div"
+                | "section"
+                | "article"
+                | "ul"
+                | "ol"
+                | "li"
+                | "tr"
+                | "table"
+                | "hr"
         );
-        if block || para || tag == "br" {
+        if tag == "br" || (block && !out.is_empty() && !out.ends_with('\n')) {
             out.push('\n')
         }
         if tag == "li" {
@@ -124,17 +153,17 @@ fn render(root: ElementRef<'_>, out: &mut String) {
         if tag == "img" {
             out.push_str(el.attr("alt").unwrap_or_default())
         }
-        stack.push(Step::Close(el, para, block));
+        stack.push(Step::Close(el, block));
         for child in el.children().rev() {
             if let Some(value) = child.value().as_text() {
-                stack.push(Step::Text(value));
+                stack.push(Step::Text(value, preserve));
             } else if let Some(element) = ElementRef::wrap(child) {
-                stack.push(Step::Open(element));
+                stack.push(Step::Open(element, preserve));
             }
         }
     }
 }
-fn close_element(el: ElementRef<'_>, para: bool, block: bool, out: &mut String) {
+fn close_element(el: ElementRef<'_>, block: bool, out: &mut String) {
     let tag = el.value().name();
     if tag == "a"
         && let Some(raw) = el.attr("href").map(str::trim)
@@ -152,9 +181,7 @@ fn close_element(el: ElementRef<'_>, para: bool, block: bool, out: &mut String) 
     if matches!(tag, "td" | "th") {
         out.push('\t')
     }
-    if para {
-        out.push_str("\n\n")
-    } else if block {
+    if block && !out.ends_with('\n') {
         out.push('\n')
     }
 }
@@ -164,13 +191,55 @@ pub fn plain_text(html: &str) -> String {
     if let Some(body) = source.select(&selector("body")).next() {
         render(body, &mut out)
     }
-    let out = out
-        .replace("\r\n", "\n")
-        .replace('\r', "\n")
-        .replace('\u{a0}', " ");
-    let out = re!(r"[ \t]+\n").replace_all(&out, "\n");
-    re!(r"\n{3,}").replace_all(&out, "\n\n").trim().to_string()
+    clean_lines(&out.replace('\u{a0}', " "), false)
 }
+
+// 部分邮件客户端把 HTML 转成 text/plain 时给每一行都插入固定数量的空行。
+// 只消除重复出现的间隔。普通邮件保留原段落和行首缩进，过长的段间空白缩成一行。
+fn clean_lines(text: &str, detect_spacing: bool) -> String {
+    let text = text
+        .replace("\r\r\n", "\n")
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let mut lines = Vec::new();
+    let mut gap = 0usize;
+    for line in text.lines() {
+        let line = line.trim_end_matches(|ch: char| {
+            ch.is_whitespace() || matches!(ch, '\u{200b}' | '\u{feff}' | '\u{2060}')
+        });
+        if line.is_empty() {
+            gap += 1;
+            continue;
+        }
+        lines.push((gap, line));
+        gap = 0;
+    }
+    let mut baseline = 0;
+    let gaps = lines.len().saturating_sub(1);
+    if detect_spacing && gaps >= 3 {
+        let mut counts = std::collections::BTreeMap::new();
+        for &(n, _) in lines.iter().skip(1) {
+            *counts.entry(n).or_insert(0usize) += 1;
+        }
+        if let Some((&size, &count)) = counts.iter().max_by_key(|(_, n)| **n)
+            && count * 3 >= gaps * 2
+        {
+            baseline = size;
+        }
+    }
+    let mut result = String::new();
+    for (index, &(gap, line)) in lines.iter().enumerate() {
+        if index > 0 {
+            result.push('\n');
+            if gap > baseline {
+                result.push('\n')
+            }
+        }
+        result.push_str(line);
+    }
+    result
+}
+
 async fn body(client: &Client, link: &Url, id: &str) -> Result<String> {
     let meta = post(
         client,
@@ -213,7 +282,7 @@ async fn body(client: &Client, link: &Url, id: &str) -> Result<String> {
         let text = if key == "html" {
             plain_text(&source)
         } else {
-            source.replace("\r\n", "\n").replace('\r', "\n")
+            clean_lines(&source, true)
         };
         if !text.trim().is_empty() {
             return Ok(text);
@@ -266,6 +335,46 @@ mod tests {
         routing::{get, post as handle_post},
     };
     use std::sync::Arc;
+    #[test]
+    fn message_spacing_keeps_paragraphs_and_indentation() {
+        assert_eq!(
+            clean_lines("\r\n开头\r\n    缩进\r\n\r\n结尾\r\n \r\n", true),
+            "开头\n    缩进\n\n结尾"
+        );
+        assert_eq!(clean_lines("甲\r\r\n乙\r\r\n丙", true), "甲\n乙\n丙");
+        assert_eq!(
+            clean_lines("一\n\n二\n \n三\n\u{200b}\n四\n\n\n新段\n\n", true),
+            "一\n二\n三\n四\n\n新段"
+        );
+        assert_eq!(
+            clean_lines(
+                "通知\n\n\n\n\n会议\n\n\n\n\n地点\n\n\n\n\n日期\n\n\n\n\n",
+                true
+            ),
+            "通知\n会议\n地点\n日期"
+        );
+        assert_eq!(
+            clean_lines("a\nb\n\n\n\nc\nd\n\ne\n", true),
+            "a\nb\n\nc\nd\n\ne"
+        );
+        assert_eq!(clean_lines("\n \u{feff}\n\u{200b}\n", true), "");
+    }
+    #[test]
+    fn neighboring_blocks_do_not_add_two_breaks() {
+        assert_eq!(
+            plain_text("<div>甲</div>\n   <div><p>乙</p><p>丙</p></div><div>丁<br>戊</div>"),
+            "甲\n乙\n丙\n丁\n戊"
+        );
+        assert_eq!(
+            plain_text("<div>标题</div><div><br></div><div>正文</div>"),
+            "标题\n\n正文"
+        );
+        assert_eq!(
+            plain_text("<div>Hello \n  <b>world</b>!</div><pre>    one\n  two</pre>"),
+            "Hello world!\n    one\n  two"
+        );
+        assert_eq!(plain_text("<p>甲</p><p>&nbsp;</p><p>乙</p>"), "甲\n\n乙");
+    }
     #[test]
     fn render_html_as_plain_text() {
         let value = plain_text(

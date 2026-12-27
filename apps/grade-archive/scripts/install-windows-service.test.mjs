@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createHiddenLauncher, createStartupCommand, createStopCommand } from "./install-windows-service.mjs";
+import { createHiddenLauncher, createStartupCommand, createStopCommand } from "./windows/install-windows-service.mjs";
 
 test("Windows startup command serves the local production site and restarts it", () => {
   const command = createStartupCommand(

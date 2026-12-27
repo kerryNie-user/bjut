@@ -39,16 +39,16 @@ Name: "{autoprograms}\BJUT"; Filename: "{app}\bjut-server.exe"; Parameters: "--o
 
 [Registry]
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "BJUT"; ValueData: """{app}\bjut-server.exe"" --serve"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "GradeArchive"; Flags: deletevalue
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "BJUTNetworkAutoLogin"; Flags: deletevalue
 
 [Run]
+Filename: "{sys}\reg.exe"; Parameters: "DELETE HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v GradeArchive /f"; Flags: runhidden waituntilterminated runasoriginaluser
+Filename: "{sys}\reg.exe"; Parameters: "DELETE HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BJUTNetworkAutoLogin /f"; Flags: runhidden waituntilterminated runasoriginaluser
 Filename: "{app}\bjut-server.exe"; Parameters: "--apply-domain"; Flags: runhidden waituntilterminated
 Filename: "{app}\bjut-server.exe"; Parameters: "--open"; Flags: nowait runasoriginaluser; Check: OpenAfterInstall
 Filename: "{app}\bjut-server.exe"; Parameters: "--serve"; Flags: nowait runasoriginaluser; Check: StartAfterUpdate
 
 [UninstallRun]
-Filename: "{app}\bjut-server.exe"; Parameters: "--remove-domain"; Flags: runhidden waituntilterminated
+Filename: "{app}\bjut-server.exe"; Parameters: "--remove-domain"; Flags: runhidden waituntilterminated; RunOnceId: "BJUT-domain"
 
 [Code]
 function OpenAfterInstall(): Boolean;

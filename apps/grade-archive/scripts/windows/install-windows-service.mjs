@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { resolve, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { disableWindowsAgent } from "../../../packages/network/src/agent.mjs";
+import { disableWindowsAgent } from "../../../../packages/network/src/agent.mjs";
 
 const taskName = "GradeArchive";
 const runKey = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -59,7 +59,7 @@ export function stopWindowsService(commandPath) {
   ], { stdio: "ignore", windowsHide: true });
 }
 
-export function installWindowsService(projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)))) {
+export function installWindowsService(projectRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)))) {
   if (process.platform !== "win32") throw new Error("Windows 自启动安装仅支持 Windows");
   const support = win32.join(localAppData(), "GradeArchive");
   for (const path of ["dist/index.html", "backend/target/release/bjut-server.exe"]) {

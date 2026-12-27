@@ -8,7 +8,7 @@ test "$(backend/target/release/bjut-server --version)" = "BJUT $version"
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 out=../../outputs/release
-mkdir -p "$out" "$root/DEBIAN" "$root/usr/lib/bjut" "$root/usr/lib/systemd/user/default.target.wants"
+mkdir -p "$out" "$root/DEBIAN" "$root/usr/lib/bjut" "$root/usr/lib/systemd/user"
 chmod 755 "$root"
 install -m755 backend/target/release/bjut-server "$root/usr/lib/bjut/"
 cp -R dist "$root/usr/lib/bjut/dist"
@@ -29,7 +29,6 @@ install -m755 postinst prerm "$root/DEBIAN/"
 install -m755 sessions "$root/usr/lib/bjut/"
 install -Dm755 bjut "$root/usr/bin/bjut"
 install -Dm644 bjut.service "$root/usr/lib/systemd/user/bjut.service"
-ln -s ../bjut.service "$root/usr/lib/systemd/user/default.target.wants/bjut.service"
 install -Dm644 bjut-http.socket "$root/usr/lib/systemd/system/bjut-http.socket"
 install -Dm644 bjut-http.service "$root/usr/lib/systemd/system/bjut-http.service"
 install -Dm644 bjut.desktop "$root/usr/share/applications/bjut.desktop"

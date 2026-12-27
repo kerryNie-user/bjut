@@ -6,8 +6,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import test from "node:test";
 
-import { createHttpdConfig, createLaunchDaemonPlist, createRootInstaller, createSudoersEntry, windowsHostsMapsDomain } from "./install-local-domain.mjs";
-import { createRootUninstaller } from "./uninstall-local-domain.mjs";
+import { createHttpdConfig, createLaunchDaemonPlist, createRootInstaller, createSudoersEntry } from "./macos/install-local-domain.mjs";
+import { windowsHostsMapsDomain } from "./windows/domain.mjs";
+import { createRootUninstaller } from "./macos/uninstall-local-domain.mjs";
 
 const run = promisify(execFile);
 
@@ -97,7 +98,7 @@ test("domain helper replaces only its managed hosts block", { skip: process.plat
   await mkdir(dirname(hosts), { recursive: true });
   await writeFile(hosts, "127.0.0.1 localhost\n# BEGIN BJUT APP\n127.0.0.1 old.local\n# END BJUT APP\n10.0.0.1 intranet\n");
 
-  await run("/bin/sh", [join(import.meta.dirname, "local-domain-helper.sh"), "apply", "bjut.com"], {
+  await run("/bin/sh", [join(import.meta.dirname, "macos/local-domain-helper.sh"), "apply", "bjut.com"], {
     env: { ...process.env, BJUT_HELPER_TEST_ROOT: root },
   });
 
@@ -106,7 +107,7 @@ test("domain helper replaces only its managed hosts block", { skip: process.plat
     "127.0.0.1 localhost\n10.0.0.1 intranet\n# BEGIN BJUT APP\n127.0.0.1 bjut.com\n# END BJUT APP\n",
   );
   await assert.rejects(
-    run("/bin/sh", [join(import.meta.dirname, "local-domain-helper.sh"), "apply", "http://evil.test"], {
+    run("/bin/sh", [join(import.meta.dirname, "macos/local-domain-helper.sh"), "apply", "http://evil.test"], {
       env: { ...process.env, BJUT_HELPER_TEST_ROOT: root },
     }),
   );

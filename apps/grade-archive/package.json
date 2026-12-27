@@ -11,7 +11,7 @@
     "dev:server": "cargo run --locked --manifest-path backend/Cargo.toml",
     "dev:client": "vite",
     "build": "vite build && node scripts/build-server.mjs",
-    "release:mac": "pnpm build && node scripts/build-release.mjs",
+    "release:mac": "pnpm build && node scripts/macos/build-release.mjs",
     "start": "node scripts/start-server.mjs",
     "install-agent": "node scripts/install-launch-agent.mjs",
     "install-domain": "node scripts/install-local-domain.mjs",

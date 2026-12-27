@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildNetworkWatch } from "../../../packages/network/scripts/build-network-watch.mjs";
-import { buildWifiHelper } from "../../../packages/network/scripts/build-wifi-helper.mjs";
-import { project, serverBinary } from "./build-server.mjs";
+import { buildNetworkWatch } from "../../../../packages/network/scripts/build-network-watch.mjs";
+import { buildWifiHelper } from "../../../../packages/network/scripts/build-wifi-helper.mjs";
+import { project, serverBinary } from "../build-server.mjs";
 import { createHttpdConfig, createLaunchDaemonPlist, createRootInstaller } from "./install-local-domain.mjs";
 
 export function validatePayload(payload) {
@@ -18,7 +18,7 @@ export function domainScript(root = project) {
   // The reverse proxy only needs to contact loopback. No access to a user's
   // home directory or passwordless administrator rule is required.
   return createRootInstaller({
-    helper: readFileSync(join(root, "scripts/local-domain-helper.sh"), "utf8"),
+    helper: readFileSync(join(root, "scripts/macos/local-domain-helper.sh"), "utf8"),
     config: createHttpdConfig("_www", "_www"),
     plist: createLaunchDaemonPlist(),
   });
