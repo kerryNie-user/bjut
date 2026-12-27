@@ -283,44 +283,12 @@ fn publish(mut tmp: tempfile::NamedTempFile, target: &Path) -> Result<PathBuf> {
     }
 }
 pub async fn choose() -> Result<Option<PathBuf>> {
-    let mut cmd = if cfg!(target_os = "macos") {
-        let mut c = platform::command("/usr/bin/osascript");
-        c.args([
-            "-e",
-            r#"try
-  activate
-  return POSIX path of (choose file with prompt "选择已下载的学习通资料")
-on error number -128
-  return ""
-end try"#,
-        ]);
-        c
-    } else if cfg!(windows) {
-        let mut c = platform::command("powershell.exe");
-        c.args([
-            "-STA",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            r#"
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-Add-Type -AssemblyName System.Windows.Forms
-$dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Title = '选择已下载的学习通资料'
-if ($dialog.ShowDialog() -eq 'OK') { [Console]::Write($dialog.FileName) }"#,
-        ]);
-        c
-    } else {
-        let mut c = platform::command("zenity");
-        c.args(["--file-selection", "--title=选择已下载的学习通资料"]);
-        c
-    };
+    let mut cmd = platform::file_dialog();
     let failed = || Error::invalid("无法打开文件选择窗口，请检查本机桌面权限");
     let result = platform::output(&mut cmd, 180)
         .await
         .map_err(|_| failed())?;
-    if cfg!(target_os = "linux") && result.status.code() == Some(1) {
+    if platform::dialog_cancelled(result.status) {
         return Ok(None);
     }
     if !result.status.success() {
@@ -340,19 +308,7 @@ pub async fn reveal(path: &Path) -> Result<()> {
     if !path.is_absolute() {
         return Err(Error::invalid("本地文件路径无效"));
     }
-    let name = path.to_string_lossy();
-    let result = if cfg!(target_os = "macos") {
-        platform::run("/usr/bin/open", &["-R", &name], 10).await
-    } else if cfg!(windows) {
-        platform::run("explorer.exe", &["/select,", &name], 10).await
-    } else {
-        platform::run(
-            "xdg-open",
-            &[&path.parent().unwrap_or(path).to_string_lossy()],
-            10,
-        )
-        .await
-    };
+    let result = platform::reveal(path).await;
     result
         .map(|_| ())
         .map_err(|_| Error::invalid("无法在文件夹中显示该文件，请重新查询课程资料"))

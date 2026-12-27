@@ -330,9 +330,6 @@ pub async fn install_update(image: &Path) -> Result<()> {
 }
 
 pub async fn install(resources: &Path, mode: &str) -> Result<()> {
-    if !cfg!(target_os = "macos") {
-        return Err(Error::unsupported());
-    }
     let uid = platform::run("/usr/bin/id", &["-u"], 5).await?;
     if uid == "0" {
         return Err(message("请在当前 Mac 用户下运行安装器"));

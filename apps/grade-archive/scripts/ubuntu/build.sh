@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+arch=$(dpkg --print-architecture)
+case "$arch" in amd64|arm64) ;; *) echo "Unsupported processor $arch"; exit 1;; esac
+version=$(node -p 'require("./package.json").version')
+test "$(backend/target/release/bjut-server --version)" = "BJUT $version"
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+out=../../outputs/release
+mkdir -p "$out" "$root/DEBIAN" "$root/usr/lib/bjut" "$root/usr/lib/systemd/user/default.target.wants"
+chmod 755 "$root"
+install -m755 backend/target/release/bjut-server "$root/usr/lib/bjut/"
+cp -R dist "$root/usr/lib/bjut/dist"
+cd scripts/ubuntu
+cat > "$root/DEBIAN/control" <<EOF
+Package: bjut
+Version: $version
+Architecture: $arch
+Maintainer: kerryNie-user <181686151+kerryNie-user@users.noreply.github.com>
+Section: education
+Priority: optional
+Depends: libc6 (>= 2.39), libssl3t64, ca-certificates, libsecret-tools, iproute2, zenity, xdg-utils, xdg-user-dirs, systemd, dbus-user-session, pkexec
+Recommends: network-manager, gnome-keyring
+Description: BJUT personal campus dashboard
+ Local Rust service and browser interface for grades, schedules and coursework.
+EOF
+install -m755 postinst prerm "$root/DEBIAN/"
+install -m755 sessions "$root/usr/lib/bjut/"
+install -Dm755 bjut "$root/usr/bin/bjut"
+install -Dm644 bjut.service "$root/usr/lib/systemd/user/bjut.service"
+ln -s ../bjut.service "$root/usr/lib/systemd/user/default.target.wants/bjut.service"
+install -Dm644 bjut-http.socket "$root/usr/lib/systemd/system/bjut-http.socket"
+install -Dm644 bjut-http.service "$root/usr/lib/systemd/system/bjut-http.service"
+install -Dm644 bjut.desktop "$root/usr/share/applications/bjut.desktop"
+install -Dm644 bjut.png "$root/usr/share/icons/hicolor/256x256/apps/bjut.png"
+cd ../..
+target="$out/BJUT-$version-Ubuntu-$arch.deb"
+dpkg-deb -Zxz --root-owner-group --build "$root" "$target"
+dpkg-deb --info "$target"
+(cd "$out" && sha256sum "$(basename "$target")" > "$(basename "$target").sha256")

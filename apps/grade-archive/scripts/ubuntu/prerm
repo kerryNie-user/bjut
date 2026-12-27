@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+case "$1" in
+    remove|deconfigure)
+        if [ -d /run/systemd/system ]; then
+            /usr/lib/bjut/sessions stop
+            systemctl disable --now bjut-http.socket || true
+            systemctl stop bjut-http.service || true
+        fi
+        /usr/lib/bjut/bjut-server --remove-domain || echo "Check BJUT entries in /etc/hosts"
+        rmdir /etc/bjut 2>/dev/null || true
+        ;;
+esac

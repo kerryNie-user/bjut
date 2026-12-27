@@ -14,8 +14,16 @@ export function trendTicks(values: number[], floor = 0) {
   if (!values.length) return [floor, floor + 1];
   const low = Math.max(floor, Math.ceil(Math.min(...values)) - 1);
   const high = Math.floor(Math.max(...values)) + 1;
-  const steps = Math.min(5, high - low);
-  return Array.from({ length: steps + 1 }, (_, i) => low + Math.round(i * (high - low) / steps));
+  // 先选择一个固定的整数步长。优先保留两端，不能整除时只向外扩展刻度。
+  const span = high - low;
+  const counts = span < 3 ? [span] : [5, 4, 3].filter(n => n <= span);
+  const choices = counts.map(count => {
+    const step = Math.ceil(span / count);
+    return { count, step, padding: step * count - span };
+  });
+  const { count, step } = choices.sort((a, b) => a.padding - b.padding)[0]!;
+  const start = Math.max(floor, high - step * count);
+  return Array.from({ length: count + 1 }, (_, i) => start + step * i);
 }
 
 export function GradeTrend({ points }: { points: TrendPoint[] }) {
@@ -37,8 +45,8 @@ export function GradeTrend({ points }: { points: TrendPoint[] }) {
             tickFormatter={label => narrow ? String(label).replace(/^\d\d(?=\d\d [春秋]$)/, "") : label}
             tickMargin={10} interval="preserveStartEnd" minTickGap={6} />
           <YAxis domain={[ticks[0]!, ticks.at(-1)!]} tick={tick} axisLine={false} tickLine={false}
-            allowDataOverflow hide={!scores.length} width={30} ticks={ticks} />
-          {ranks.length > 0 && <YAxis yAxisId="rank" orientation="right" reversed allowDataOverflow domain={[rankTicks[0]!, rankTicks.at(-1)!]}
+            interval={0} allowDataOverflow hide={!scores.length} width={30} ticks={ticks} />
+          {ranks.length > 0 && <YAxis yAxisId="rank" orientation="right" reversed interval={0} allowDataOverflow domain={[rankTicks[0]!, rankTicks.at(-1)!]}
             tick={{ ...tick, fill: "var(--ranking)" }} axisLine={false} tickLine={false} width={46}
             ticks={rankTicks} tickFormatter={rank => `第${rank}名`} />}
           <Tooltip formatter={(value, _name, item) => item.dataKey === "majorRank"

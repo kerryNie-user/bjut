@@ -1,4 +1,5 @@
-use crate::{Error, Result, Value, platform::run};
+pub use crate::platform::interface;
+use crate::{Error, Result, Value};
 use dns_parser::{Builder, Packet, QueryClass, QueryType, RData};
 use reqwest::{Client, ClientBuilder, redirect::Policy};
 use scraper::{ElementRef, Html, Selector};
@@ -37,75 +38,10 @@ pub fn client(secs: u64) -> Result<ClientBuilder> {
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(secs))
         .add_root_certificate(cert)
-        .user_agent("Mozilla/5.0 GradeArchive/0.3"))
-}
-pub async fn mac_wifi() -> Result<String> {
-    let ports = run("/usr/sbin/networksetup", &["-listallhardwareports"], 5).await?;
-    re!(r"Hardware Port: (?:Wi-Fi|AirPort)\r?\nDevice: (\S+)")
-        .captures(&ports)
-        .map(|v| v[1].to_string())
-        .ok_or_else(Error::remote)
-}
-async fn default_device() -> Result<String> {
-    let output = run("/sbin/route", &["-n", "get", "default"], 5).await?;
-    re!(r"(?m)^\s*interface:\s*(\S+)\s*$")
-        .captures(&output)
-        .map(|v| v[1].to_string())
-        .ok_or_else(Error::remote)
-}
-pub async fn interface(wifi: bool) -> Result<(Ipv4Addr, Vec<Ipv4Addr>)> {
-    if cfg!(windows) {
-        let raw = run(
-            "powershell.exe",
-            &[
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                include_str!("network.ps1"),
-            ],
-            8,
-        )
-        .await?;
-        let ip: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
-        let local = string(&ip["localAddress"])
-            .parse()
-            .map_err(|_| Error::remote())?;
-        let dns = ip["dnsServers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|v| string(v).parse().ok())
-            .collect();
-        return Ok((local, dns));
-    }
-    if !cfg!(target_os = "macos") {
-        return Err(Error::unsupported());
-    }
-    let device = if wifi {
-        mac_wifi().await?
-    } else {
-        let d = default_device().await?;
-        if d.starts_with("utun") {
-            mac_wifi().await?
-        } else {
-            d
-        }
-    };
-    let local = run("/usr/sbin/ipconfig", &["getifaddr", &device], 5).await?;
-    let dns = run(
-        "/usr/sbin/ipconfig",
-        &["getoption", &device, "domain_name_server"],
-        5,
-    )
-    .await
-    .unwrap_or_default();
-    Ok((
-        local.trim().parse().map_err(|_| Error::remote())?,
-        dns.split_whitespace()
-            .filter_map(|a| a.parse().ok())
-            .collect(),
-    ))
+        .user_agent(concat!(
+            "Mozilla/5.0 GradeArchive/",
+            env!("CARGO_PKG_VERSION")
+        )))
 }
 // Bind DNS and the subsequent HTTPS socket to the same physical interface.
 // Keep the original URL for certificate verification and the Host header.
@@ -168,9 +104,7 @@ pub async fn direct(builder: ClientBuilder, target: &Url, wifi: bool) -> Result<
 
 pub async fn academic(base: &Url) -> Result<Client> {
     let mut builder = client(20)?.cookie_store(true);
-    if cfg!(any(target_os = "macos", windows))
-        && base.host_str().is_some_and(|h| h.ends_with(".bjut.edu.cn"))
-    {
+    if base.host_str().is_some_and(|h| h.ends_with(".bjut.edu.cn")) {
         builder = direct(builder, base, false).await?;
     }
     Ok(builder.build()?)

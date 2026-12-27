@@ -1,6 +1,6 @@
 {
   "name": "local-grade-archive",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -23,7 +23,9 @@
     "test:e2e": "playwright test",
     "check": "pnpm typecheck && pnpm test && pnpm build && pnpm test:compat",
     "test:rust": "cargo test --locked --manifest-path backend/Cargo.toml",
-    "test:compat": "node --import tsx tests/compatibility.mjs"
+    "test:compat": "node --import tsx tests/compatibility.mjs",
+    "release:windows": "pnpm build && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/build.ps1",
+    "release:ubuntu": "pnpm build && bash scripts/ubuntu/build.sh"
   },
   "dependencies": {
     "lucide-react": "^0.545.0",

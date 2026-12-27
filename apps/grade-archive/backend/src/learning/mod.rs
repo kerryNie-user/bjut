@@ -90,7 +90,7 @@ impl Learning {
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
             .and_then(|cfg| cfg["root"].as_str().map(PathBuf::from))
             .filter(|p| p.is_absolute())
-            .unwrap_or_else(|| platform::home().join("Desktop/BJUT"));
+            .unwrap_or_else(|| platform::desktop().join("BJUT"));
         Self {
             dir,
             inner: Mutex::new(Inner {

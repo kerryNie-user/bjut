@@ -96,7 +96,6 @@ pub struct Recovery {
     original: Value,
     token: String,
 }
-#[cfg(unix)]
 async fn controller() -> Result<Client> {
     let uid = platform::run("/usr/bin/id", &["-u"], 5)
         .await?
@@ -111,10 +110,6 @@ async fn controller() -> Result<Client> {
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(4))
         .build()?)
-}
-#[cfg(not(unix))]
-async fn controller() -> Result<Client> {
-    Err(unavailable())
 }
 async fn call(c: &Client, method: Method, path: &str, patch: Option<&Value>) -> Result<Value> {
     let mut req = c.request(method, format!("http://localhost{path}"));

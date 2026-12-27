@@ -1,7 +1,6 @@
 mod dorm;
-mod portal;
-mod recovery;
-mod wifi;
+pub(crate) mod portal;
+pub(crate) mod wifi;
 use crate::{App, Error, Result, Value, json, platform, transport::string};
 use axum::{
     Json, Router,
@@ -16,16 +15,12 @@ use axum::{
 use futures_util::StreamExt;
 use parking_lot::Mutex;
 use portal::{failure, result};
-use recovery::Recovery;
 use std::{
     convert::Infallible,
-    path::PathBuf,
-    process::Stdio,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
     sync::{Notify, broadcast, watch},
     time::{sleep, timeout},
 };
@@ -90,7 +85,7 @@ pub struct Network {
     pending: Mutex<Option<broadcast::Sender<Value>>>,
     monitoring: AtomicBool,
     checking: AtomicBool,
-    monitor_error: AtomicBool,
+    pub(crate) monitor_error: AtomicBool,
     last: Mutex<Option<Instant>>,
 }
 impl Default for Network {
@@ -145,7 +140,10 @@ impl Network {
             }
         });
     }
-    fn change(&self) {
+    pub(crate) fn notify_state(&self) {
+        self.publish(self.snapshot());
+    }
+    pub(crate) fn change(&self) {
         self.revision.fetch_add(1, Ordering::AcqRel);
         self.notify.notify_one();
     }
@@ -268,80 +266,17 @@ async fn worker(app: App) {
         tokio::select! {_=app.shutdown.cancelled()=>break,_=check(&app)=>()}
     }
 }
-async fn watch_once(app: &App) -> Result<()> {
-    let path = std::env::var_os("BJUT_NETWORK_WATCH_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| platform::data_dir("BJUT Network").join("network-watch"));
-    let mut child = platform::command(path.to_str().ok_or_else(Error::internal)?)
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let mut lines = BufReader::new(child.stdout.take().ok_or_else(Error::internal)?).lines();
-    loop {
-        let line = tokio::select! {
-            _ = app.shutdown.cancelled() => {
-                let _ = child.kill().await;
-                return Ok(());
-            }
-            next = lines.next_line() => next?,
-        };
-        let Some(line) = line else {
-            let _ = child.wait().await;
-            return Err(Error::internal());
-        };
-        if line.len() > 65536 {
-            return Err(Error::internal());
-        }
-        let Ok(event) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        match event["event"].as_str() {
-            Some("network-change") => {
-                sleep(Duration::from_millis(50)).await;
-                app.network.change();
-            }
-            Some("ready") if app.network.monitor_error.swap(false, Ordering::AcqRel) => {
-                app.network.change();
-            }
-            _ => {}
-        }
-    }
-}
-async fn watch(app: App) {
-    let mut wait = 3;
-    while !app.shutdown.is_cancelled() {
-        let start = Instant::now();
-        if watch_once(&app).await.is_ok() {
-            break;
-        }
-        app.network.monitor_error.store(true, Ordering::Release);
-        app.network.publish(app.network.snapshot());
-        if start.elapsed().as_secs() > 60 {
-            wait = 3
-        }
-        tokio::select! {_=app.shutdown.cancelled()=>break,_=sleep(Duration::from_secs(wait))=>()}
-        wait = (wait * 2).min(60);
-    }
-}
 pub fn start(app: App, monitor: bool) {
     tokio::spawn(worker(app.clone()));
-    if !monitor || !cfg!(any(target_os = "macos", windows)) {
+    if !monitor {
         return;
     }
     app.network.monitoring.store(true, Ordering::Release);
-    if cfg!(target_os = "macos") {
-        tokio::spawn(watch(app.clone()));
-    }
-    if cfg!(windows) {
-        let other = app.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {_=other.shutdown.cancelled()=>break,_=sleep(Duration::from_secs(30))=>other.network.change()}
-            }
-        });
-    }
+    tokio::spawn(platform::watch(app.clone()));
     tokio::spawn(async move {
-        if Recovery::recover().await.is_err() {
-            app.network.monitor_error.store(true, Ordering::Release)
+        if platform::restore_network().await.is_err() {
+            app.network.monitor_error.store(true, Ordering::Release);
+            app.network.notify_state();
         }
         app.network.mark_check();
     });
@@ -382,9 +317,6 @@ async fn authorize() -> Result<Json<Value>> {
     Ok(Json(json!({"opened":true})))
 }
 async fn login(State(s): State<App>) -> Result<Json<Value>> {
-    if !cfg!(any(windows, target_os = "macos")) {
-        return Err(Error::unsupported());
-    }
     run_login(&s, false)
         .recv()
         .await
@@ -471,51 +403,7 @@ async fn do_login(app: &App, automatic: bool, expected: Option<&str>) -> Result<
         Err(e) if e.code != "REMOTE_REQUEST_FAILED" => return Ok(failure(&env, "request_failed")),
         Err(_) => (),
     }
-    if !cfg!(target_os = "macos") || app.shutdown.is_cancelled() {
-        return Ok(failure(&env, "request_failed"));
-    }
-    let recovery = match Recovery::prepare().await {
-        Ok(r) => r,
-        Err(e) => {
-            return Ok(failure(
-                &env,
-                if e.code.starts_with("clash_") {
-                    e.code
-                } else {
-                    "clash_prepare_failed"
-                },
-            ));
-        }
-    };
-    // Once a controller change is possible, every exit must wait for restoration.
-    let retry = async {
-        let mut last = failure(&env, "request_failed");
-        for wait in [0, 1, 3] {
-            sleep(Duration::from_secs(wait)).await;
-            if app.db.username().ok().as_deref() != Some(&name) {
-                break;
-            }
-            if let Ok(reply) = portal::authenticate(&env, &name, &pw).await {
-                let end = !matches!(
-                    reply["code"].as_str(),
-                    Some("portal_busy" | "portal_timeout")
-                );
-                last = reply;
-                if end {
-                    break;
-                }
-            }
-        }
-        last
-    };
-    let outcome = tokio::select! {
-        _=app.shutdown.cancelled()=>failure(&env,"request_failed"),
-        r=timeout(Duration::from_secs(50),retry)=>r.unwrap_or_else(|_|failure(&env,"request_failed"))
-    };
-    if recovery.restore().await.is_err() {
-        return Ok(failure(&env, "clash_restore_failed"));
-    }
-    Ok(outcome)
+    platform::retry_login(app, &env, &name, &pw).await
 }
 pub async fn shutdown(app: &App) {
     let receiver = app.network.pending.lock().as_ref().map(|tx| tx.subscribe());

@@ -40,9 +40,6 @@ impl Error {
     pub fn internal() -> Self {
         Self::new(500, "INTERNAL_ERROR", "操作暂时无法完成，请稍后重试")
     }
-    pub fn unsupported() -> Self {
-        Self::new(501, "PLATFORM_UNSUPPORTED", "当前系统暂不支持此功能")
-    }
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

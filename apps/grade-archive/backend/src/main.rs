@@ -1,3 +1,4 @@
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -27,8 +28,6 @@ mod campus;
 mod db;
 mod error;
 mod grades;
-#[cfg(target_os = "macos")]
-mod installer;
 mod learning;
 mod network;
 mod platform;
@@ -58,11 +57,7 @@ impl Server {
         Ok(Arc::new(Self {
             db,
             csrf: hex::encode(rand::random::<[u8; 32]>()),
-            domain: if cfg!(windows) {
-                data.join("domain")
-            } else {
-                "/Library/Application Support/BJUTApp/domain".into()
-            },
+            domain: platform::domain_file(&data),
             account: Default::default(),
             reschedule: Default::default(),
             restarting: Default::default(),
@@ -188,8 +183,33 @@ async fn signal(shutdown: CancellationToken) {
 #[tokio::main(worker_threads = 3)]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
+    #[cfg(not(target_os = "macos"))]
+    let mut packaged = false;
     if let Some(arg) = args.next() {
         match arg.to_str() {
+            #[cfg(not(target_os = "macos"))]
+            Some("--apply-domain") => {
+                let domain = args.next();
+                platform::configure_domain(domain.as_deref().and_then(|s| s.to_str()), false)?;
+                return Ok(());
+            }
+            #[cfg(not(target_os = "macos"))]
+            Some("--remove-domain") => {
+                platform::configure_domain(None, true)?;
+                return Ok(());
+            }
+            #[cfg(not(target_os = "macos"))]
+            Some("--open") => {
+                platform::open_local().await?;
+                return Ok(());
+            }
+            #[cfg(not(target_os = "macos"))]
+            Some("--serve") => packaged = true,
+            #[cfg(windows)]
+            Some("--restart") => {
+                packaged = true;
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
             Some("--version") => {
                 println!("BJUT {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
@@ -197,7 +217,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             #[cfg(target_os = "macos")]
             Some(mode @ ("--install" | "--install-no-open" | "--verify-bundle")) => {
                 let resources = PathBuf::from(args.next().ok_or("缺少安装资源")?);
-                if let Err(e) = installer::install(&resources, mode).await {
+                if let Err(e) = platform::install(&resources, mode).await {
                     eprintln!("{}", e.message);
                     std::process::exit(1)
                 }
@@ -215,6 +235,19 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .parse::<std::num::NonZeroU16>()?;
     let dist = (env::var("GRADE_ARCHIVE_SERVE_STATIC").as_deref() == Ok("1"))
         .then(|| PathBuf::from("dist"));
+    #[cfg(not(target_os = "macos"))]
+    let dist = if packaged {
+        let assets = env::current_exe()?
+            .parent()
+            .ok_or("缺少安装目录")?
+            .join("dist");
+        if !assets.join("index.html").is_file() {
+            return Err("缺少网页资源".into());
+        }
+        Some(assets)
+    } else {
+        dist
+    };
     let listener =
         tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port.get())).await?;
     let app = Server::open(db, data)?;
@@ -228,6 +261,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         learning::start(app.clone());
     }
     println!("BJUT {} 127.0.0.1:{port}", env!("CARGO_PKG_VERSION"));
+    #[cfg(windows)]
+    if packaged && port.get() == 4319 {
+        platform::serve_domain(router.clone(), app.shutdown.clone()).await;
+    }
     let stop = app.shutdown.clone();
     axum::serve(listener, router)
         .with_graceful_shutdown(signal(stop))

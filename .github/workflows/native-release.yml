@@ -1,0 +1,71 @@
+name: Native packages
+
+on:
+  push:
+    branches: ['build/bjut-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: ubuntu
+          - os: ubuntu-24.04-arm
+            target: ubuntu
+          - os: windows-2025
+            target: windows
+          - os: macos-15-intel
+            target: mac
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install frontend dependencies
+        run: |
+          npm install -g pnpm@11.9.0
+          pnpm install --frozen-lockfile
+      - name: Install Ubuntu tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+      - name: Install Windows packaging tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path (Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) 'Inno Setup 6\ISCC.exe'))) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Rust version and native tests
+        run: |
+          rustc -V
+          cargo test --locked --manifest-path apps/grade-archive/backend/Cargo.toml
+      - name: Check Windows DPAPI
+        if: runner.os == 'Windows'
+        run: cargo test --locked --manifest-path apps/grade-archive/backend/Cargo.toml disposable_vault_roundtrip -- --ignored
+      - name: Build native installer
+        run: pnpm release:${{ matrix.target }}
+      - name: Verify Ubuntu installation, domain, keyring and removal
+        if: runner.os == 'Linux'
+        run: bash apps/grade-archive/scripts/ubuntu/smoke.sh
+      - name: Verify Windows installation, domain, upgrade and removal
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./apps/grade-archive/scripts/windows/smoke.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BJUT-${{ matrix.os }}
+          path: outputs/release/BJUT-*
+          if-no-files-found: error
+          retention-days: 7

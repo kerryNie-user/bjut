@@ -192,10 +192,8 @@ pub async fn detect(configured: bool, partial: impl FnOnce(Value)) -> Result<Val
             Err(e) if e.code == "REMOTE_REQUEST_FAILED" => ("captive", env, false),
             Err(e) => return Err(e),
         }
-    } else if cfg!(any(target_os = "macos", windows)) {
-        probe().await
     } else {
-        ("unknown", "unknown", false)
+        probe().await
     };
     v["state"] = state.into();
     v["environment"] = env.into();

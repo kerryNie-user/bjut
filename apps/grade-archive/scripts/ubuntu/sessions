@@ -1,0 +1,22 @@
+#!/bin/sh
+# Only restart active users. The systemd user unit also starts at login.
+set -eu
+for runtime in /run/user/[0-9]*; do
+    [ -S "$runtime/bus" ] || continue
+    id=$(basename "$runtime")
+    [ "$id" -ge 1000 ] || continue
+    user=$(getent passwd "$id" | cut -d: -f1)
+    [ -n "$user" ] || continue
+    as_user() {
+        runuser -u "$user" -- env XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
+    }
+    as_user systemctl --user daemon-reload || continue
+    if [ "$1" = stop ]; then
+        as_user systemctl --user stop bjut.service || true
+        continue
+    fi
+    as_user systemctl --user restart bjut.service || continue
+    if [ "$1" = first ] && as_user systemctl --user show-environment | grep -Eq '^(DISPLAY|WAYLAND_DISPLAY)=.'; then
+        as_user systemd-run --user --collect --quiet /usr/bin/bjut || true
+    fi
+done
