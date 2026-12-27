@@ -9,7 +9,13 @@ export interface LearningFile {
   pendingReason?: PendingReason;
 }
 
+export interface LearningReading {
+  key: string;
+  folders: string[];
+}
+
 export interface LearningMaterials {
+  readings?: LearningReading[];
   checkedAt: string;
   folders: string[][];
   files: LearningFile[];

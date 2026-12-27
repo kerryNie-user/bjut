@@ -7,7 +7,7 @@ use crate::{App, Error, Result, Value, db::Db, digest, json, now};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap},
     path::Path,
 };
 use url::Url;
@@ -75,17 +75,31 @@ impl File {
         self.pending_reason = inspection.reason.map(str::to_string);
     }
 }
+// Keep the directory available offline. As with signed download URLs, the page
+// text itself lives only in the current session and is never in the directory JSON.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Reading {
+    pub key: String,
+    pub section: String,
+    pub folders: Vec<String>,
+    #[serde(skip)]
+    pub body: String,
+}
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     checked_at: String,
-    folders: Vec<Vec<String>>,
+    #[serde(default, rename = "folders", skip_serializing)]
+    legacy_folders: Vec<Vec<String>>,
+    #[serde(default)]
+    readings: Vec<Reading>,
     files: Vec<File>,
     pub sources: HashMap<String, Item>,
 }
 #[derive(Serialize, Default, Clone)]
 pub struct Check {
     pub missing: usize,
+    pub readings: usize,
     pub downloaded: usize,
     pub unavailable: usize,
     pub checking: bool,
@@ -94,9 +108,49 @@ pub struct Check {
     pub revision: Option<String>,
 }
 impl Snapshot {
+    fn migrate_chapters(&mut self) {
+        if self.legacy_folders.is_empty() {
+            return;
+        }
+        self.files.retain_mut(|file| {
+            // Only the old chapter scanner created this extra level. An uploaded
+            // file bearing the same name as the old text export remains a file.
+            if file.folders.len() >= 3
+                && file
+                    .folders
+                    .last()
+                    .is_some_and(|v| re!(r"^第[1-9]\d*页(?: |$)").is_match(v))
+            {
+                file.folders.pop();
+            }
+            let Some(item) = self.sources.get(&file.key) else {
+                return true;
+            };
+            if let Some(parts) = re!(r"^chapter:(\d+):\d+:text$").captures(&item.id)
+                && item.name == "正文.txt"
+                && super::valid_key(&item.version)
+            {
+                let section = parts[1].to_owned();
+                if !self.readings.iter().any(|r| r.section == section) {
+                    self.readings.push(Reading {
+                        key: file.key.clone(),
+                        section,
+                        folders: file.folders.clone(),
+                        body: String::new(),
+                    });
+                }
+                self.sources.remove(&file.key);
+                return false;
+            }
+            true
+        });
+        self.legacy_folders.clear();
+    }
+
     fn summarize(&self) -> Check {
         let mut check = Check {
             revision: Some(Uuid::new_v4().to_string()),
+            readings: self.readings.len(),
             ..Default::default()
         };
         for file in &self.files {
@@ -115,7 +169,6 @@ pub struct Directory<'a> {
     pub control: &'a Control,
     pub id: &'a str,
     snapshot: Snapshot,
-    seen: HashSet<Vec<String>>,
     items: Vec<Item>,
 }
 impl<'a> Directory<'a> {
@@ -126,17 +179,21 @@ impl<'a> Directory<'a> {
             control,
             id,
             snapshot: Snapshot::default(),
-            seen: HashSet::new(),
             items: vec![],
+        }
+    }
+    pub fn reading(&mut self, section: String, folders: Vec<String>, body: String) {
+        if !body.is_empty() {
+            self.snapshot.readings.push(Reading {
+                key: hash(&[self.id, &section, &body]),
+                section,
+                folders,
+                body,
+            });
         }
     }
     pub async fn add(&mut self, page: Materials) -> Result<()> {
         self.control.checkpoint().await?;
-        for path in page.folders {
-            if !path.is_empty() && self.seen.insert(path.clone()) {
-                self.snapshot.folders.push(path)
-            }
-        }
         let unavailable = page.unavailable.len();
         for name in page.unavailable {
             let i = self.snapshot.files.len().to_string();
@@ -289,8 +346,12 @@ impl Library {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
         })? {
             let (key, value) = row?;
-            let snapshot: Snapshot = serde_json::from_str(&value)
+            let mut snapshot: Snapshot = serde_json::from_str(&value)
                 .map_err(|_| Error::invalid("学习通资料目录无法读取"))?;
+            if key.ends_with(":chapters") {
+                snapshot.migrate_chapters();
+            }
+            snapshot.legacy_folders.clear();
             checks.insert(key.clone(), snapshot.summarize());
             snapshots.insert(key, snapshot);
         }
@@ -359,9 +420,24 @@ impl Library {
         self.checks.insert(id.to_string(), check);
         Ok(())
     }
+    pub fn reading(&self, course: &str, key: &str) -> Option<&Reading> {
+        self.snapshots
+            .get(&directory(course, "chapters"))?
+            .readings
+            .iter()
+            .find(|r| r.key == key)
+    }
+    pub fn cache_reading(&mut self, course: &str, key: &str, text: String) {
+        if let Some(snapshot) = self.snapshots.get_mut(&directory(course, "chapters"))
+            && let Some(reading) = snapshot.readings.iter_mut().find(|r| r.key == key)
+        {
+            reading.body = text;
+        }
+    }
     pub fn view(&self, course: &str, scope: &str) -> Result<Value> {
         let mut first: Option<&str> = None;
-        let mut folders = Vec::new();
+        let mut folders = BTreeSet::new();
+        let mut readings = Vec::new();
         let mut files = Vec::new();
         for kind in kinds(scope).unwrap_or_default() {
             let Some(view) = self.snapshots.get(&directory(course, kind)) else {
@@ -369,24 +445,22 @@ impl Library {
             };
             let grouped = scope != "materials" && *kind == "materials";
             first = Some(first.map_or(&view.checked_at, |v| v.min(&view.checked_at)));
-            if grouped {
-                folders.push(vec!["资料".to_string()])
-            }
-            for mut path in view.folders.clone() {
-                if grouped {
-                    path.insert(0, "资料".into())
-                }
-                folders.push(path);
+            for reading in &view.readings {
+                folders.insert(reading.folders.clone());
+                readings.push(json!({"key":reading.key, "folders":reading.folders}));
             }
             for mut file in view.files.clone() {
                 if grouped {
                     file.folders.insert(0, "资料".into())
                 }
+                if !file.folders.is_empty() {
+                    folders.insert(file.folders.clone());
+                }
                 files.push(file);
             }
         }
         let at = first.ok_or_else(|| Error::new(404, "NOT_FOUND", "请先查询课程"))?;
-        Ok(json!({"checkedAt":at,"folders":folders,"files":files}))
+        Ok(json!({"checkedAt":at,"folders":folders,"files":files,"readings":readings}))
     }
 }
 pub fn directory(course: &str, kind: &str) -> String {

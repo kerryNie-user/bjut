@@ -108,6 +108,27 @@ impl Store {
         path.extend(item.folders.iter().map(|name| safe_name(name)));
         path
     }
+    fn matches_folder(&self, item: &Item, path: &Path) -> bool {
+        let folder = self.folder(item);
+        if path.parent() == Some(&folder) {
+            return true;
+        }
+        // Accept a pre-0.4 receipt only for that card's original page directory.
+        let Some(page) = re!(r"^chapter:\d+:(\d+):")
+            .captures(&item.id)
+            .and_then(|m| m[1].parse::<usize>().ok())
+            .and_then(|i| i.checked_add(1))
+        else {
+            return false;
+        };
+        path.parent().is_some_and(|dir| {
+            dir.parent() == Some(&folder)
+                && dir
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.split(' ').next() == Some(&format!("第{page}页")))
+        })
+    }
     fn manual(&self, item: &Item) -> PathBuf {
         self.records
             .join("manual")
@@ -132,7 +153,7 @@ impl Store {
             read(&self.account.join(&key)).await?.unwrap_or_default()
         };
         let path = PathBuf::from(receipt["path"].as_str().unwrap_or_default());
-        if !path.is_absolute() || (!linked && path.parent() != Some(&self.folder(item))) {
+        if !path.is_absolute() || (!linked && !self.matches_folder(item, &path)) {
             return Ok(Inspection::pending(None));
         }
         let verify = async {
@@ -338,6 +359,28 @@ mod tests {
         assert_eq!(safe_name("con.txt"), "_con.txt");
         assert_eq!(safe_name(".."), "_file");
         assert_eq!(safe_name("e\u{301}.txt"), "é.txt");
+    }
+    #[tokio::test]
+    async fn chapter_receipts_support_the_old_page_folder_without_moving_the_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path(), &tmp.path().join("root"), "demo");
+        let mut attachment = item();
+        attachment.id = "chapter:17:1:slides".into();
+        attachment.folders = vec!["章节".into(), "1.1 课程简介".into(), "第2页 说明".into()];
+        let session = Session::new(Default::default()).unwrap();
+        let (_, first) = store.download(&attachment, &session).await.unwrap();
+        let path = first.path.unwrap();
+        attachment.folders.pop();
+        assert_eq!(
+            store.inspect(&attachment).await.unwrap().state,
+            "downloaded"
+        );
+        assert!(!store.download(&attachment, &session).await.unwrap().0);
+        assert!(path.is_file());
+        let folder = store.folder(&attachment);
+        assert!(!store.matches_folder(&attachment, &folder.join("第1页/other.txt")));
+        assert!(!store.matches_folder(&attachment, &folder.join("第2页/extra/other.txt")));
+        assert!(!store.matches_folder(&attachment, &folder.join("other/第2页/other.txt")));
     }
     #[tokio::test]
     async fn checksums_survive_restart_and_modified_files_are_never_overwritten() {

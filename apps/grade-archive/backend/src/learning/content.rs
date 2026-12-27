@@ -506,13 +506,27 @@ fn card_content(page: &Page, path: &[String]) -> Result<Content> {
     let mut result = Content::new(&doc, true);
     result.walk(body, &page.url, 0);
     let body = result.take_text();
-    let content = re!(r"【插图\d+\.\w+】|\s").replace_all(&body, "");
-    if !content.is_empty()
-        && !path
-            .iter()
-            .any(|label| re!(r"\s").replace_all(label, "") == content)
-    {
-        result.body = body
+    let normalize = |s: &str| {
+        re!(r"【插图\d+\.\w+】|[\s\u{200b}\u{feff}\u{2060}]")
+            .replace_all(s, "")
+            .into_owned()
+    };
+    let title = |s: &str| {
+        re!(r"^(?:\d+(?:\.\d+)*[.、]?|第\d+页)\s+")
+            .replace(s, "")
+            .into_owned()
+    };
+    let labels = path
+        .iter()
+        .flat_map(|s| [normalize(s), normalize(&title(s))])
+        .chain(result.attachments.iter().map(|a| normalize(&a.name)))
+        .collect::<HashSet<_>>();
+    let meaningful = body.lines().any(|line| {
+        let text = normalize(line);
+        !text.is_empty() && !labels.contains(&text) && !re!(r"^第\d+页$").is_match(&text)
+    });
+    if meaningful {
+        result.body = body;
     }
     Ok(result)
 }
@@ -556,22 +570,14 @@ async fn resolve(
             output.unavailable.push(part.name)
         }
     }
-    if !content.body.is_empty() {
-        let (name, body, version) = if content.chapter {
-            (
-                "正文.txt",
-                format!("{}\n", content.body),
-                digest(&content.body),
-            )
-        } else {
-            let body = format!(
-                "{}\n\n{}\n",
-                output.path.last().map(String::as_str).unwrap_or(""),
-                content.body
-            );
-            let version = digest(&body);
-            ("题目.txt", body, version)
-        };
+    if !content.chapter && !content.body.is_empty() {
+        let body = format!(
+            "{}\n\n{}\n",
+            output.path.last().map(String::as_str).unwrap_or(""),
+            content.body
+        );
+        let version = digest(&body);
+        let name = "题目.txt";
         let mut item = Item::new(
             course,
             &output.path,
@@ -626,58 +632,93 @@ pub async fn homework(session: &Session, c: &Course, dir: &mut Directory<'_>) ->
     }
     Ok(())
 }
+async fn chapter_tabs(
+    session: &Session,
+    host: &Url,
+    c: &Course,
+    id: &str,
+) -> Result<Option<Vec<(Url, String)>>> {
+    let mut address = host.join("/mooc-ans/mycourse/studentstudyAjax")?;
+    address.query_pairs_mut().extend_pairs([
+        ("courseId", c.course_id.as_str()),
+        ("clazzid", &c.class_id),
+        ("chapterId", id),
+        ("cpi", &c.cpi),
+        ("mooc2", "1"),
+        ("microTopicId", "0"),
+        ("editorPreview", "0"),
+        ("cardIndex", "0"),
+    ]);
+    card_links(&session.text(&address, None).await?, id)
+}
+
+// Paginated course cards are presentation details. Keep the page number in
+// source IDs for download receipts, not in the user's directory structure.
+async fn section_content(
+    session: &Session,
+    c: &Course,
+    id: &str,
+    path: &[String],
+    tabs: Vec<(Url, String)>,
+    mut dir: Option<&mut Directory<'_>>,
+) -> Result<String> {
+    let mut text = Vec::new();
+    for (i, (url, label)) in tabs.into_iter().enumerate() {
+        let page = session.text(&url, None).await?;
+        let mut labels = path.to_vec();
+        labels.push(label);
+        let mut content = card_content(&page, &labels)?;
+        if !content.body.is_empty() {
+            text.push(std::mem::take(&mut content.body));
+        }
+        if let Some(target) = &mut dir {
+            let mut output = Materials::folder(path.to_vec());
+            resolve(
+                session,
+                c,
+                &page.url,
+                &format!("chapter:{id}:{i}:"),
+                &mut output,
+                content,
+            )
+            .await?;
+            target.add(output).await?;
+        }
+    }
+    Ok(text.join("\n\n"))
+}
+
+pub async fn read_section(session: &Session, c: &Course, id: &str) -> Result<String> {
+    let changed = || Error::invalid("章节已变化，请重新查询课程");
+    let (url, host) = entry(&session.text(&c.url, None).await?, c, true)?.ok_or_else(changed)?;
+    let section = sections(&session.text(&url, None).await?, c)?
+        .into_iter()
+        .find(|s| s.id.as_deref() == Some(id))
+        .ok_or_else(changed)?;
+    let tabs = chapter_tabs(session, &host, c, id)
+        .await?
+        .ok_or_else(changed)?;
+    section_content(session, c, id, &section.path, tabs, None).await
+}
+
 pub async fn chapters(session: &Session, c: &Course, dir: &mut Directory<'_>) -> Result<()> {
     let start = session.text(&c.url, None).await?;
     let Some((url, host)) = entry(&start, c, true)? else {
         return Ok(());
     };
-    let list = sections(&session.text(&url, None).await?, c)?;
-    for section in list {
-        let mut empty = Materials::folder(section.path.clone());
+    for section in sections(&session.text(&url, None).await?, c)? {
         if let Some(id) = section.id {
-            let mut address = host.join("/mooc-ans/mycourse/studentstudyAjax")?;
-            address.query_pairs_mut().extend_pairs([
-                ("courseId", c.course_id.as_str()),
-                ("clazzid", &c.class_id),
-                ("chapterId", &id),
-                ("cpi", &c.cpi),
-                ("mooc2", "1"),
-                ("microTopicId", "0"),
-                ("editorPreview", "0"),
-                ("cardIndex", "0"),
-            ]);
-            let tabs = card_links(&session.text(&address, None).await?, &id)?;
-            if let Some(tabs) = tabs {
-                let count = tabs.len();
-                for (i, (url, label)) in tabs.into_iter().enumerate() {
-                    let mut path = section.path.clone();
-                    if count > 1 {
-                        path.push(clean(&format!("第{}页 {label}", i + 1)))
-                    }
-                    let page = session.text(&url, None).await?;
-                    let content = card_content(&page, &path)?;
-                    let mut output = Materials::folder(path);
-                    resolve(
-                        session,
-                        c,
-                        &page.url,
-                        &format!("chapter:{id}:{i}:"),
-                        &mut output,
-                        content,
-                    )
-                    .await?;
-                    dir.add(output).await?;
-                }
-                if count > 0 {
-                    continue;
-                }
-            } else {
-                empty.unavailable.push("章节未开放".into())
+            if let Some(tabs) = chapter_tabs(session, &host, c, &id).await? {
+                let text = section_content(session, c, &id, &section.path, tabs, Some(dir)).await?;
+                dir.reading(id, section.path, text);
+                continue;
             }
-        } else if section.locked {
-            empty.unavailable.push("章节未开放".into())
+        } else if !section.locked {
+            continue;
         }
-        dir.add(empty).await?;
+        let mut locked = Materials::folder(section.path);
+        locked.unavailable.push("章节未开放".into());
+        dir.add(locked).await?;
     }
     Ok(())
 }
@@ -738,6 +779,22 @@ mod tests {
         assert_eq!(links.len(), 2);
         assert_eq!(field(&links[1].0, "num"), "1");
         assert!(card_links(&page("章节未解锁"), "41").unwrap().is_none());
+    }
+    #[test]
+    fn card_titles_image_placeholders_and_filenames_are_not_prose() {
+        let path = vec!["章节".into(), "1.2 课程简介".into()];
+        let html = r#"<div id="pageDiv"><p>课程简介</p><div>&nbsp;&#8203;</div>
+            <p>讲义.pdf</p><a download="讲义.pdf" href="/a.pdf">讲义.pdf</a>
+            <p><img src="//p.ananas.chaoxing.com/a.jpg"></p>第2页</div>"#;
+        let data = card_content(&page(html), &path).unwrap();
+        assert!(data.body.is_empty());
+        assert_eq!(data.attachments.len(), 2);
+        assert_eq!(
+            card_content(&page("<div id=pageDiv>请先阅读讲义.pdf。</div>"), &path)
+                .unwrap()
+                .body,
+            "请先阅读讲义.pdf。"
+        );
     }
     #[test]
     fn chapters_export_only_eligible_attachments_and_body() {

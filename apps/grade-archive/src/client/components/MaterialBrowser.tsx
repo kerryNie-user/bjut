@@ -3,11 +3,14 @@ import { useStoredValue } from '../hooks/useStoredValue';
 import { ChevronRight, Download, FileText, Folder, FolderOpen, Link2, Undo2 } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef } from 'react';
 import type { LearningFile, LearningFileAction, LearningMaterials } from '../learning-status';
+import type { LearningReading } from '../../domain/learning-materials';
+import { ChapterReading } from './ChapterReading';
 import { Button } from './ui/Button';
 import '../material-browser.css';
 
 interface MaterialBrowserProps {
   storageKey?: string;
+  onRead?: (key: string) => Promise<string>;
   onDownloadSelected?: (keys: string[]) => void;
   materials: LearningMaterials;
   disabled: boolean;
@@ -30,31 +33,42 @@ const names = new Intl.Collator('zh-CN', { numeric: true });
 interface Branch {
   folders: Map<string, Branch>;
   files: LearningFile[];
+  readings: LearningReading[];
+  readingCount: number;
   total: number;
   pending: string[];
 }
 
 function buildTree(materials: LearningMaterials) {
   function branch(): Branch {
-    return { folders: new Map(), files: [], total: 0, pending: [] };
+    return { folders: new Map(), files: [], readings: [], readingCount: 0, total: 0, pending: [] };
   }
   const root = branch();
-  function enter(path: string[], file?: LearningFile) {
+  function enter(item: LearningFile | LearningReading) {
     let current = root;
-    for (const name of path) {
+    for (const name of item.folders) {
       const next = current.folders.get(name) ?? branch();
       current.folders.set(name, next);
       current = next;
-      if (file) {
+      if ('state' in item) {
         current.total++;
-        if (file.state === 'pending') current.pending.push(file.key);
+        if (item.state === 'pending') current.pending.push(item.key);
+      } else {
+        current.readingCount++;
       }
     }
-    if (file) current.files.push(file);
+    if ('state' in item) current.files.push(item);
+    else current.readings.push(item);
   }
-  for (const path of materials.folders) enter(path);
-  for (const file of materials.files) enter(file.folders, file);
+  for (const file of materials.files) enter(file);
+  for (const reading of materials.readings ?? []) enter(reading);
   return root;
+}
+
+function folderCount({ total, pending, readingCount }: Branch) {
+  if (!total) return readingCount + ' 节正文';
+  if (pending.length === total) return '待下载 ' + total;
+  return total + ' 个文件' + (pending.length ? ' · 待下载 ' + pending.length : '');
 }
 
 function FileActions({ file, disabled, onAction }: Pick<MaterialBrowserProps, 'disabled' | 'onAction'> & { file: LearningFile }) {
@@ -75,7 +89,7 @@ function FileActions({ file, disabled, onAction }: Pick<MaterialBrowserProps, 'd
   </div>;
 }
 
-export function MaterialBrowser({ storageKey, onDownloadSelected, materials, disabled, pendingOnly, onAction, onViewChange }: MaterialBrowserProps) {
+export function MaterialBrowser({ storageKey, onRead, onDownloadSelected, materials, disabled, pendingOnly, onAction, onViewChange }: MaterialBrowserProps) {
   const [paths, setPaths] = useStoredValue(storageKey, z.array(z.string()), []);
   const expanded = new Set(paths);
   const root = useMemo(() => buildTree(materials), [materials]);
@@ -143,11 +157,17 @@ export function MaterialBrowser({ storageKey, onDownloadSelected, materials, dis
   function renderFolder(folder: Branch, path: string[], id: string): React.ReactNode {
     const folders = [...folder.folders].sort(([a], [b]) => names.compare(a, b));
     const files = folder.files.toSorted((a, b) => fileOrder[a.state] - fileOrder[b.state] || names.compare(a.name, b.name));
-    if (!folders.length && !files.length) return <p id={id} className="material-empty" role="status">
-      {path.length ? '此文件夹为空' : '本次查询没有文件'}
+    if (!folders.length && !files.length && !folder.readings.length) return <p id={id} className="material-empty" role="status">
+      本次查询没有可显示的内容
     </p>;
     return <ul id={id} className="material-list" data-depth={path.length} aria-label={path.at(-1) ?? '文件夹内容'}>
+      {onRead && (folder.readings.length > 1 || !path.length) && folder.readings.map(reading =>
+        <ChapterReading key={reading.key} reading={reading} read={onRead} asSection />)}
       {folders.map(([name, child], index) => {
+        if (onRead && !child.total && !child.folders.size && child.readings.length === 1) {
+          const reading = child.readings[0]!;
+          return <ChapterReading key={reading.key} reading={reading} read={onRead} asSection />;
+        }
         const childPath = [...path, name];
         const key = JSON.stringify(childPath);
         const childId = `${id}-${index}`;
@@ -155,17 +175,20 @@ export function MaterialBrowser({ storageKey, onDownloadSelected, materials, dis
         const Icon = open ? FolderOpen : Folder;
         const count = child.pending.filter(fileKey => checked.has(fileKey)).length;
         return <li key={key} className="material-folder-row">
-          {onDownloadSelected && <input type="checkbox" aria-label={`选择文件夹 ${name}`}
+          {onDownloadSelected && child.total > 0 && <input type="checkbox" aria-label={`选择文件夹 ${name}`}
             disabled={disabled || !child.pending.length} checked={count > 0 && count === child.pending.length}
             ref={input => { if (input) input.indeterminate = count > 0 && count < child.pending.length; }}
             onChange={event => choose(child.pending, event.target.checked)} />}
           <button type="button" className="material-folder" onClick={() => toggle(key)} aria-expanded={open}
             aria-label={`${open ? '收起' : '打开'}文件夹 ${name}`} aria-controls={open ? childId : undefined}>
-            <ChevronRight className="learning-chevron" size={14} aria-hidden="true" />
-            <Icon className="learning-folder-icon" size={17} aria-hidden="true" />
-            <span>{name}</span>
-            <small>{child.total} 个文件{child.pending.length > 0 && ` · 待下载 ${child.pending.length}`}</small>
+            <span className="material-folder-label">
+              <ChevronRight className="learning-chevron" size={14} aria-hidden="true" />
+              <Icon className="learning-folder-icon" size={17} aria-hidden="true" />
+              <span>{name}</span>
+            </span>
           </button>
+          {onRead && child.readings.length === 1 && <ChapterReading key={child.readings[0]!.key} reading={child.readings[0]!} read={onRead} />}
+          <small className="material-count">{folderCount(child)}</small>
           {open && renderFolder(child, childPath, childId)}
         </li>;
       })}
@@ -181,7 +204,7 @@ export function MaterialBrowser({ storageKey, onDownloadSelected, materials, dis
       </div>
       {onDownloadSelected && <Button className="download-selected" disabled={disabled || !selected.length}
         onClick={() => onDownloadSelected(selected)}><Download size={13} />下载所选 ({selected.length})</Button>}
-      <small>共 {materials.files.length} 个文件 · 上次查询 {new Date(materials.checkedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>
+      <small>{materials.files.length > 0 && <>{materials.files.length} 个文件 · </>}上次查询 {new Date(materials.checkedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>
     </header>
     {pendingOnly
       ? pending.length

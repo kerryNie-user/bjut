@@ -20,6 +20,7 @@ import {
 import '../learning.css';
 
 const directorySchema = z.object({
+  readings: z.array(z.object({ key: z.string(), folders: z.array(z.string()) })).default([]),
   checkedAt: z.string(), folders: z.array(z.array(z.string())), files: z.array(z.object({
     key: z.string(), name: z.string(), folders: z.array(z.string()),
     state: z.enum(['pending', 'downloaded', 'linked', 'marked', 'unavailable']),
@@ -28,7 +29,10 @@ const directorySchema = z.object({
     ...file, ...(localName && { localName }), ...(pendingReason && { pendingReason }),
   }))),
 });
+// Prior browser snapshots lacked source metadata for generated text files.
+// Rebuild chapter views from the local service, keeping other saved directories.
 const directoryCache = pageCache('directory', directorySchema, 'learning');
+const chapterCache = pageCache('directory-with-readings', directorySchema, 'learning');
 
 type Submit = ReturnType<typeof useLearningStatus>['submit'];
 
@@ -36,6 +40,10 @@ function CourseCounts({ course, check, job, pendingOpen, togglePending, incomple
   course: LearningCourse; check?: LearningCheck | undefined; job: LearningJob; incomplete: string; pendingOpen: boolean; togglePending: () => void;
 }) {
   if (!check) return <span className="course-check">尚未查询</span>;
+  if (check.revision && !check.checking && !check.failed && !incomplete &&
+    !check.missing && !check.downloaded && !check.unavailable) {
+    return <span className="course-check">{check.readings ? check.readings + ' 节正文' : '暂无内容'}</span>;
+  }
   const progress = job.state === 'paused' ? '已暂停' : job.state === 'pausing' ? '正在暂停' : job.state === 'cancelling' ? '正在取消' : '查询中';
   return <span className={check.checking ? 'course-check checking' : 'course-check'} aria-live="polite">
     {check.checking ? progress + ' · ' : check.failed ? '查询未完成，可重试 · ' : incomplete}
@@ -51,6 +59,7 @@ function scopeCheck(status: LearningStatus, courseId: string, scope: LearningSco
   const checks = ids.flatMap(id => status.checks?.[id] ?? []);
   if (checks.length < 2) return checks[0];
   return {
+    readings: checks.reduce((n, item) => n + (item.readings ?? 0), 0),
     missing: checks.reduce((n, item) => n + item.missing, 0),
     downloaded: checks.reduce((n, item) => n + item.downloaded, 0),
     unavailable: checks.reduce((n, item) => n + item.unavailable, 0),
@@ -66,7 +75,8 @@ function CourseFiles({ scope, status, course, pendingOnly, disabled, onViewChang
   pendingOnly: boolean; onViewChange: (pendingOnly: boolean) => void; id: string;
 }) {
   const cacheKey = [status.libraryId, course.id, scope].join(':');
-  const [materials, setMaterials] = useState<LearningMaterials | null>(() => directoryCache.read(cacheKey));
+  const cache = scopeKinds[scope].includes('chapters') ? chapterCache : directoryCache;
+  const [materials, setMaterials] = useState<LearningMaterials | null>(() => cache.read(cacheKey));
   const { notify } = useToast();
   const [readError, setReadError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -82,7 +92,7 @@ function CourseFiles({ scope, status, course, pendingOnly, disabled, onViewChang
     void learningCall('/materials?' + new URLSearchParams({ courseId, libraryId, scope })).then(data => {
       if (!alive) return;
       const listing = directorySchema.parse(data);
-      directoryCache.write(listing, cacheKey);
+      cache.write(listing, cacheKey);
       setMaterials(listing);
     }).catch(error => {
       if (!alive) return;
@@ -90,7 +100,17 @@ function CourseFiles({ scope, status, course, pendingOnly, disabled, onViewChang
       notify({ kind: 'error', message: error instanceof Error ? error.message : '无法读取资料目录' });
     });
     return () => { alive = false; };
-  }, [revision, libraryId, courseId, reload, scope, cacheKey, notify, status.busy]);
+  }, [revision, libraryId, courseId, reload, scope, cache, cacheKey, notify, status.busy]);
+
+  async function readChapter(key: string) {
+    try {
+      const data = await learningCall('/reading', { libraryId, courseId, key });
+      return z.object({ text: z.string() }).parse(data).text;
+    } catch (error) {
+      notify({ kind: 'error', message: error instanceof Error ? error.message : '无法读取章节正文' });
+      throw error;
+    }
+  }
 
   async function fileAction(file: LearningFile, action: LearningFileAction) {
     if (action === 'download') return void submit('/download', { courseIds: [courseId], itemKey: file.key, ...(scope === 'materials' ? {} : { scope }) });
@@ -102,7 +122,7 @@ function CourseFiles({ scope, status, course, pendingOnly, disabled, onViewChang
     {readError && <Button onClick={() => setReload(value => value + 1)}>重新读取目录</Button>}
     {materials
       ? <MaterialBrowser storageKey={`bjut:learning:${libraryId}:${courseId}:${scope}:folders`} materials={materials} disabled={disabled || readError} pendingOnly={pendingOnly}
-          onDownloadSelected={itemKeys => void submit('/download', { courseIds: [courseId], itemKeys, scope })}
+          onRead={readChapter} onDownloadSelected={itemKeys => void submit('/download', { courseIds: [courseId], itemKeys, scope })}
           onAction={(item, action) => void fileAction(item, action)} onViewChange={onViewChange} />
       : !readError && <p className="learning-empty" role="status">{revision || check?.checking ? '正在读取目录…' : disabled ? '暂无目录，可在当前任务结束后查询' : '尚未查询'}</p>}
   </section>;

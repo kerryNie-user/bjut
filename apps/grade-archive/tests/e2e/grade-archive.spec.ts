@@ -737,3 +737,66 @@ test("检查、下载与安装可独立操作，刷新后仍能离线安装上�
   await expect(panel).toContainText("当前版本 v0.4.0");
   await expect(install).toBeDisabled();
 });
+
+test("章节正文就地展开，空目录不显示，窄屏数量和操作不相交", async ({ page }) => {
+  const chapter = ["章节", "第一章 课程概览"];
+  const folder = [...chapter, "1.1 课程简介"];
+  const long = [...chapter, "1.2 本学期需要阅读的参考资料与课程安排".repeat(2)];
+  await page.route("**/api/learning", route => route.fulfill({ json: {
+    loggedIn: true, busy: false, job: { state: "idle" }, libraryId: "example", courses: [{ id: "a", name: "示例课" }],
+    preferences: { scope: "chapters", concurrency: "auto" }, selectedCourseIds: ["a"],
+    checks: { "a:chapters": { revision: "1", readings: 3, missing: 14, unavailable: 0, downloaded: 1, failed: false } },
+  } }));
+  await page.route("**/api/learning/materials?*", route => route.fulfill({ json: {
+    checkedAt: "2026-12-16T01:00:00Z", folders: [folder, long, [...folder, "第2页"], [...chapter, "空目录"]],
+    readings: [{ key: "intro", folders: folder }, { key: "long", folders: long }, { key: "text", folders: [...chapter, "1.3 目标"] }],
+    files: Array.from({ length: 15 }, (_, i) => ({
+      name: i ? "文件" + i + ".pdf" : "这是一个较长的附件名称用于验证文件名正常换行.docx",
+      key: String(i), state: i === 14 ? "downloaded" : "pending", folders: i < 2 ? folder : long,
+    })),
+  } }));
+  const reads: string[] = [];
+  await page.route("**/api/learning/reading", route => {
+    const { key } = route.request().postDataJSON();
+    reads.push(key);
+    return route.fulfill({ json: { text: "第一段\n\n第二段 <b>示例</b>" } });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/learning");
+  await button("打开示例课文件夹").click();
+  for (const label of folder) await button("打开文件夹 " + label).click();
+  await expect(page.getByText(/正文.txt|空目录|第2页|0 个文件/)).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "选择文件夹 1.3 目标" })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "选择文件夹 章节" }).check();
+  await expect(button("下载所选 (14)")).toBeEnabled();
+  await expect(button("全课待下载 14")).toBeVisible();
+  expect(reads).toEqual([]);
+  await button("查看正文 1.1 课程简介").click();
+  await expect(page.locator(".chapter-copy p")).toContainText("第二段 <b>示例</b>");
+  await expect(page.locator(".chapter-copy b")).toHaveCount(0);
+  const save = page.waitForEvent("download");
+  await button("保存为文本").click();
+  expect((await save).suggestedFilename()).toBe("1.1 课程简介.txt");
+  await button("收起正文 1.1 课程简介").click();
+  await button("查看正文 1.3 目标").click();
+  await expect(page.locator(".chapter-copy p")).toBeVisible();
+  expect(reads).toEqual(["intro", "text"]);
+  const heading = button("收起文件夹 1.1 课程简介");
+  await heading.hover();
+  await expect(heading).toHaveCSS("box-shadow", "none");
+  await expect(heading.locator(".material-folder-label")).not.toHaveCSS("box-shadow", "none");
+  for (const width of [1280, 820, 576, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    const clean = await page.locator(".material-folder-row").evaluateAll(rows => rows.every(row => {
+      const elements = Array.from(row.querySelectorAll(":scope > .material-folder, :scope > .chapter-toggle, :scope > .material-count"));
+      const count = elements.at(-1)!;
+      const boxes = elements.map(node => node.getBoundingClientRect());
+      return elements.every(node => node.scrollWidth <= node.clientWidth + 1)
+        && parseFloat(getComputedStyle(count).paddingRight) >= 8
+        && boxes.every((a, i) => boxes.slice(i + 1).every(b =>
+          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+    }));
+    expect(clean, "目录按钮与数量间距 " + width).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});

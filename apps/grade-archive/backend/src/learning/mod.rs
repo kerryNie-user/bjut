@@ -381,6 +381,52 @@ async fn materials(
     }
     Ok(Json(lib.view(id, scope)?))
 }
+async fn reading(State(app): State<App>, Input(v): Input) -> Result<Json<Value>> {
+    let invalid = || Error::invalid("请选择有效的章节");
+    if !strict(&v, &["key", "courseId", "libraryId"]) {
+        return Err(invalid());
+    }
+    let key = v["key"]
+        .as_str()
+        .filter(|s| valid_key(s))
+        .ok_or_else(invalid)?;
+    let id = v["courseId"].as_str().ok_or_else(invalid)?;
+    let library = v["libraryId"].as_str().ok_or_else(invalid)?;
+    let l = &app.learning;
+    let (session, course, section) = {
+        let state = l.inner.lock();
+        let course = state
+            .courses
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(invalid)?;
+        let entry = state
+            .library(library)?
+            .reading(id, key)
+            .ok_or_else(invalid)?;
+        if !entry.body.is_empty() {
+            return Ok(Json(json!({"text":entry.body})));
+        }
+        let session = state
+            .session
+            .clone()
+            .ok_or_else(|| Error::invalid("请先登录学习通"))?;
+        (session, course.clone(), entry.section.clone())
+    };
+    let _guard = l.begin()?;
+    let body = content::read_section(&session, &course, &section).await?;
+    let mut state = l.inner.lock();
+    let lib = state
+        .library
+        .as_mut()
+        .filter(|lib| lib.id == library)
+        .ok_or_else(invalid)?;
+    if lib.reading(id, key).is_none() {
+        return Err(invalid());
+    }
+    lib.cache_reading(id, key, body.clone());
+    Ok(Json(json!({"text":body})))
+}
 async fn action(State(app): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let invalid = || Error::invalid("请选择有效的资料和操作");
     let key = v["key"]
@@ -473,6 +519,7 @@ pub fn routes() -> Router<App> {
         .route("/api/learning/preferences", post(preferences))
         .route("/api/learning/selection", post(selection))
         .route("/api/learning/materials", get(materials).post(action))
+        .route("/api/learning/reading", post(reading))
         .route("/api/learning/login", post(login))
         .route("/api/learning/restore", post(restore))
         .route("/api/learning/download", post(job::download))

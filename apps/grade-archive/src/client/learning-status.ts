@@ -7,6 +7,7 @@ export interface LearningCourse {
 
 export interface LearningCheck {
   missing: number;
+  readings?: number;
   downloaded: number;
   unavailable: number;
   failed: boolean;

@@ -23,14 +23,12 @@ pub struct Course {
 #[derive(Default)]
 pub struct Materials {
     pub path: Vec<String>,
-    pub folders: Vec<Vec<String>>,
     pub items: Vec<Item>,
     pub unavailable: Vec<String>,
 }
 impl Materials {
     pub fn folder(path: Vec<String>) -> Self {
         Self {
-            folders: vec![path.clone()],
             path,
             ..Default::default()
         }
@@ -255,7 +253,7 @@ struct Entry {
 }
 fn expand(
     mut entry: Entry,
-    mut listing: Listing,
+    listing: Listing,
     seen: &mut HashSet<String>,
     queue: &mut VecDeque<Entry>,
 ) -> Result<Materials> {
@@ -301,7 +299,6 @@ fn expand(
         set(&mut url, "pages", "1");
         let mut path = entry.path.clone();
         path.push(name);
-        listing.page.folders.push(path.clone());
         queue.push_back(Entry {
             url,
             path,

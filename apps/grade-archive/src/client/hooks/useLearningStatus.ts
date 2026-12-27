@@ -11,7 +11,7 @@ const libraryCache = pageCache('library', z.object({
   courses: z.array(z.object({ id: z.string(), name: z.string() })),
   preferences: z.object({ concurrency: z.union([z.literal('auto'), z.number().int().positive()]), scope: z.enum(learningScopes) }).optional(),
   checks: z.record(z.string(), z.object({
-    missing: z.number(), downloaded: z.number(), unavailable: z.number(),
+    missing: z.number(), readings: z.number().optional(), downloaded: z.number(), unavailable: z.number(),
     failed: z.boolean(), revision: z.string().optional(),
   })).optional(),
 }), 'learning');
@@ -24,7 +24,7 @@ function initialLibrary(): LearningStatus | null {
     loggedIn: last.loggedIn, libraryId: last.libraryId, courses: last.courses, selectedCourseIds: last.selectedCourseIds,
     ...(last.preferences && { preferences: last.preferences }),
     ...(last.checks && { checks: Object.fromEntries(Object.entries(last.checks).map(([id, check]) =>
-      [id, { ...check, revision: check.revision ?? '' }])) }),
+      [id, { ...check, readings: check.readings ?? 0, revision: check.revision ?? '' }])) }),
   };
 }
 

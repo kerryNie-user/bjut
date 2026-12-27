@@ -228,3 +228,106 @@ fn scope_combinations_match_the_browser() {
     assert_eq!(directory("abc", "materials"), "abc");
     assert_eq!(directory("abc", "chapters"), "abc:chapters")
 }
+#[tokio::test]
+async fn chapter_text_is_readable_but_never_queued_or_persisted() {
+    let (tmp, app) = fixture();
+    let library = prepare(&app, tmp.path());
+    let store = app.learning.inner.lock().store(&app.learning);
+    let control = Control::default();
+    let mut dir = Directory::new(&app, &store, &control, "1-2:chapters");
+    let path = vec!["章节".to_owned(), "1.1 课程简介".to_owned()];
+    dir.reading("17".into(), path.clone(), "第一页\n\n第二页".to_owned());
+    dir.reading("18".into(), vec!["章节".into(), "空".into()], String::new());
+    assert!(dir.save().await.unwrap().is_empty());
+    let listing =
+        format!("/api/learning/materials?libraryId={library}&courseId=1-2&scope=chapters");
+    let v = call(&app, &listing, "GET", Value::Null).await.1;
+    assert_eq!(v["folders"], json!([path]));
+    assert_eq!(v["files"], json!([]));
+    assert_eq!(v["readings"].as_array().unwrap().len(), 1);
+    assert!(!v.to_string().contains("第一页"));
+    let key = &v["readings"][0]["key"];
+    let mut req = json!({"key":key,"courseId":"1-2","libraryId":library});
+    let answer = call(&app, "/api/learning/reading", "POST", req.clone()).await;
+    assert_eq!(answer, (200, json!({"text":"第一页\n\n第二页"})));
+    let download =
+        json!({"itemKey":key,"libraryId":library,"courseIds":["1-2"],"scope":"chapters"});
+    assert_eq!(
+        call(&app, "/api/learning/download", "POST", download)
+            .await
+            .0,
+        409
+    );
+    req["url"] = "https://example.com".into();
+    assert_eq!(
+        call(&app, "/api/learning/reading", "POST", req.clone())
+            .await
+            .0,
+        400
+    );
+    req.as_object_mut().unwrap().remove("url");
+    req["libraryId"] = "stale".into();
+    assert_eq!(
+        call(&app, "/api/learning/reading", "POST", req).await.0,
+        409
+    );
+    let saved = Library::open(&app.db, "example", tmp.path()).unwrap();
+    assert!(
+        saved
+            .reading("1-2", key.as_str().unwrap())
+            .unwrap()
+            .body
+            .is_empty()
+    );
+    assert_eq!(saved.checks["1-2:chapters"].missing, 0);
+    assert_eq!(saved.checks["1-2:chapters"].readings, 1);
+}
+
+#[tokio::test]
+async fn legacy_chapter_snapshots_hide_only_generated_files_and_keep_real_uploads() {
+    let (tmp, app) = fixture();
+    let library = prepare(&app, tmp.path());
+    let mut files = vec![];
+    let mut sources = serde_json::Map::new();
+    let mut uploaded = String::new();
+    for (id, version) in [
+        ("chapter:17:0:text", crate::digest("第一段")),
+        ("chapter:17:1:text", crate::digest("第二段")),
+        ("chapter:17:0:real", crate::digest("附件")),
+    ] {
+        let path = vec![
+            "章节".to_string(),
+            "1.1 课程简介".into(),
+            if id.contains(":1:") {
+                "第2页 说明".into()
+            } else {
+                "第1页".into()
+            },
+        ];
+        let item = Item::new(&course(), &path, id, "正文.txt".into(), version, None);
+        let key = item.key();
+        if id.ends_with(":real") {
+            uploaded = key.clone();
+        }
+        files.push(json!({"name":item.name,"key":key,"folders":path,"state":"pending"}));
+        sources.insert(key, json!(item));
+    }
+    let snap = json!({"checkedAt":crate::now(),"folders":[["章节","1.1 课程简介","第1页"],["章节","1.2 空"]],"files":files,"sources":sources});
+    app.db
+        .lock()
+        .execute(
+            "INSERT INTO learning_directories(library,course_id,directory) VALUES(?,?,?)",
+            [&library, "1-2:chapters", &snap.to_string()],
+        )
+        .unwrap();
+    let saved = Library::open(&app.db, "example", tmp.path()).unwrap();
+    let v = saved.view("1-2", "chapters").unwrap();
+    assert_eq!(v["folders"], json!([["章节", "1.1 课程简介"]]));
+    assert_eq!(v["readings"].as_array().unwrap().len(), 1);
+    assert_eq!(v["files"].as_array().unwrap().len(), 1);
+    assert_eq!(v["files"][0]["key"], uploaded);
+    assert_eq!(v["files"][0]["name"], "正文.txt");
+    assert_eq!(v["files"][0]["folders"], json!(["章节", "1.1 课程简介"]));
+    assert_eq!(saved.checks["1-2:chapters"].missing, 1);
+    assert!(saved.find("1-2:chapters", &uploaded).is_some());
+}
