@@ -7,11 +7,11 @@
   cursor: pointer;
   list-style: none;
   display: grid;
-  grid-template-columns: auto auto 1fr auto auto auto;
+  grid-template-columns: auto 1fr auto auto auto;
   align-items: center;
   gap: 12px 20px;
   min-height: 62px;
-  padding: 14px 0;
+  padding: 10px 0;
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -20,7 +20,21 @@
 .rank-title, .rank-open { display: flex; align-items: center; gap: 8px; }
 .rank-title { color: var(--text); font-size: 14px; font-weight: 600; }
 .rank-open, .rank-title svg, .rank-position { color: var(--accent); }
-.rank-open { justify-self: end; gap: 5px; }
+.rank-open {
+  justify-self: end;
+  padding: 9px 10px;
+  margin-inline-end: -10px;
+  gap: 5px;
+  border-radius: 11px;
+  transition: box-shadow 260ms var(--relief-ease), color 180ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .rank-summary:hover .rank-open { box-shadow: var(--relief-low); }
+}
+.rank-summary:active .rank-open,
+.grade-rankings details[open] .rank-open { box-shadow: var(--relief-down); }
+.rank-summary:focus-visible { outline: none; }
+.rank-summary:focus-visible .rank-open { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rank-open svg { transition: transform .24s ease; }
 .grade-rankings details[open] .rank-open svg { transform: rotate(180deg); }
 .grade-rankings details[open] { padding-bottom: 16px; }
@@ -36,9 +50,7 @@
 .grade-rankings td:nth-child(3) b { color: var(--accent); }
 .grade-rankings b { font-size: 15px; font-weight: 650; }
 .grade-rankings small { color: var(--muted); font-size: 12px; }
-.grade-rankings td:nth-child(4), .grade-rankings td:last-child { color: var(--muted); font-size: 12px; }
-.rank-rise { color: var(--success); }
-.rank-fall { color: var(--warning); }
+.grade-rankings td:last-child { color: var(--muted); font-size: 12px; }
 @container rankings (max-width: 735px) {
   .grade-rankings .panel-heading { grid-template-columns: 1fr auto; }
   .rank-filters { grid-area: 2 / 1 / 3 / -1; grid-template-columns: 1fr 1fr 1.4fr; }
@@ -49,7 +61,7 @@
   .grade-rankings thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .grade-rankings tr {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0,1fr));
+    grid-template-columns: repeat(4, minmax(0,1fr));
     align-items: baseline;
     gap: 12px 4px;
     padding: 15px 0;
@@ -57,29 +69,28 @@
   .grade-rankings tr + tr { border-top: 1px solid var(--border); }
   .grade-rankings tr:first-child { padding-top: 0; }
   .grade-rankings tr:last-child { padding-bottom: 0; }
-  .grade-rankings .table-wrap tbody tr td { border: none; text-align: left; padding: 0; grid-column: span 2; }
-  .grade-rankings .table-wrap tbody tr td:first-child { grid-column: span 4; }
-  .grade-rankings .table-wrap tbody tr td:last-child { grid-area: 1 / 5 / 2 / 7; text-align: right; }
-  .grade-rankings td:nth-child(2) { order: 2; }
-  .grade-rankings td:nth-child(6) { order: 1; }
+  .grade-rankings .table-wrap tbody tr td { border: none; text-align: left; padding: 0; grid-column: span 1; }
+  .grade-rankings .table-wrap tbody tr td:first-child { grid-column: span 2; }
+  .grade-rankings .table-wrap tbody tr td:last-child { grid-area: 1 / 3 / 2 / 5; text-align: right; }
   .grade-rankings td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; margin-bottom: 4px; }
 }
 @container rankings (max-width: 420px) {
+  .grade-rankings tr { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .grade-rankings .table-wrap tbody tr td:first-child { grid-column: 1; }
+  .grade-rankings .table-wrap tbody tr td:last-child { grid-column: 2; }
   .rank-filters { grid-template-columns: 1fr 1fr; gap: 9px; }
   .rank-filters .choice-select:last-child { grid-column: 1 / -1; }
-  .grade-rankings .table-wrap tbody tr td:last-child { grid-column: 4 / 7; font-size: 11px; }
-  .grade-rankings .table-wrap tbody tr td:first-child { grid-column: span 3; font-size: 12px; }
+  .grade-rankings .table-wrap tbody tr td:last-child { font-size: 11px; }
+  .grade-rankings .table-wrap tbody tr td:first-child { font-size: 12px; }
 }
 
 @container rankings (max-width: 660px) {
-  .grade-rankings .rank-summary { grid-template-columns: auto auto 1fr auto; gap: 8px 12px; }
+  .grade-rankings .rank-summary { grid-template-columns: auto 1fr auto; gap: 8px 12px; }
   .rank-through { grid-area: 2 / 1 / 3 / 3; }
-  .rank-weighted { grid-area: 2 / 3 / 3 / 5; text-align: right; }
+  .rank-weighted { grid-area: 2 / 3 / 3 / 4; text-align: right; }
 }
 @container rankings (max-width: 365px) {
   .grade-rankings .rank-summary { grid-template-columns: auto 1fr auto; gap: 6px 8px; font-size: 11px; }
   .rank-title { gap: 4px; font-size: 13px; }
-  .rank-change { display: none; }
-  .rank-weighted { grid-column: 3; }
   .grade-rankings .rank-weighted b { font-size: 12px; margin: 0; }
 }

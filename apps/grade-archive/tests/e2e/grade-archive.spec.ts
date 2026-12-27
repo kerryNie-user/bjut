@@ -625,7 +625,11 @@ test("排名曲线和明细均截至开学前一学期，离线重开保留筛�
   await page.goto("/");
   const rows = page.locator(".grade-rankings tbody tr");
   const summary = page.locator(".rank-summary");
-  await expect(summary).toContainText("上升 2 名");
+  await expect(summary).toContainText("7 / 100");
+  await expect(page.locator(".grade-rankings")).not.toContainText(/上升|下降|持平|较上次/);
+  await summary.hover();
+  await expect(summary).toHaveCSS("box-shadow", "none");
+  await expect(summary.locator(".rank-open")).not.toHaveCSS("box-shadow", "none");
   expect((await page.locator(".grade-rankings").boundingBox())!.height).toBeLessThan(80);
   await expect(rows.first()).not.toBeVisible();
   await summary.click();
@@ -656,7 +660,7 @@ test("排名曲线和明细均截至开学前一学期，离线重开保留筛�
   await expect(type).toHaveAttribute("aria-expanded", "false");
   await choose("截至学期", "2025–2026 秋季");
   await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText("上升 2 名");
+  await expect(rows.locator("td")).toHaveCount(6);
   await expect(rows).toContainText("7 / 100");
   await expect(rows).toContainText("2 / 29");
   await choose("排名指标", "加权绩点");
