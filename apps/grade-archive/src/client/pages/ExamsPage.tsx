@@ -1,9 +1,12 @@
+import { usePageLoading } from "../hooks/usePageLoading";
+import type { ExamView } from "../../domain/exams.js";
 import { CalendarDays, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import type { ExamView } from "../../domain/exams.js";
+import { useTermData } from "../hooks/useTermData";
+import { useToast } from "../components/ToastProvider";
 import { describeSemester } from "../../domain/semester.js";
-import { ApiError, getExams, syncExams } from "../api";
+import { snapshots, ApiError, getExams, syncExams } from "../api";
 import { Button } from "../components/ui/Button";
 import { Select } from "../components/ui/Select";
 import { startupReady } from "../startup";
@@ -72,23 +75,25 @@ function ExamTable({ exams }: Pick<ExamView, "exams">) {
 
 export function ExamsPage() {
   const [request, setRequest] = useState<{ term?: string; automatic: boolean }>({ automatic: true });
-  const [data, setData] = useState<ExamView | null>(null);
+  const { data, accept, select } = useTermData(snapshots.exams);
+  const { notify } = useToast();
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
+  usePageLoading(busy && !data);
+  const [failed, setFailed] = useState(false);
   const { term, automatic } = request;
   const view = term && term !== data?.termCode ? null : data;
 
   useEffect(() => {
     let active = true;
     setBusy(true);
-    setError("");
+    setFailed(false);
     const resume = () => setRequest({ ...request });
     async function refresh() {
       try {
         if (automatic) {
           const cached = await getExams(term);
           if (!active) return;
-          setData(cached);
+          accept(cached, term);
           await startupReady;
           if (!active) return;
           if (document.visibilityState === "hidden") {
@@ -99,13 +104,17 @@ export function ExamsPage() {
         await syncExams(term, { automatic });
         if (!active) return;
         const latest = await getExams(term);
-        if (active) setData(latest);
+        if (active) {
+          accept(latest, term);
+          if (!automatic) notify({ kind: "success", message: "考试安排已更新" });
+        }
       } catch (cause) {
         if (!active) return;
         const detail = cause instanceof ApiError && cause.code !== "INVALID_RESPONSE"
           ? cause.message
           : "请稍后重试。";
-        setError(`考试安排更新失败，${detail}`);
+        setFailed(true);
+        notify({ kind: "error", message: `考试安排更新失败，${detail}` });
       } finally {
         if (active) setBusy(false);
       }
@@ -115,7 +124,7 @@ export function ExamsPage() {
       active = false;
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [request]);
+  }, [request, notify, accept]);
 
   return (
     <section className="exams-page" aria-label="考试安排">
@@ -125,9 +134,11 @@ export function ExamsPage() {
           <Select
             aria-label="学期"
             value={term ?? data?.termCode ?? ""}
-            onChange={value => setRequest(value === data?.currentTerm
-              ? { automatic: true }
-              : { term: value, automatic: true })}
+            onChange={value => {
+              const current = value === data?.currentTerm;
+              select(current ? undefined : value);
+              setRequest(current ? { automatic: true } : { term: value, automatic: true });
+            }}
             options={data?.terms.length
               ? data.terms.map(code => ({ value: code, label: termLabel(code) }))
               : [{ value: "", label: "当前学期" }]}
@@ -142,18 +153,17 @@ export function ExamsPage() {
           {busy ? "同步中" : "立即同步"}
         </Button>
       </div>
-      {error && <div role="alert" className="error-banner">{error}</div>}
       <div className="exam-meta">{view?.checkedAt ? <>
           <span>共 {view.exams.length} 场考试</span>
           <span>上次同步 {checkedTime(view.checkedAt)}</span>
-      </> : <span>尚未同步</span>}</div>
+      </> : <span>{!busy && "尚未同步"}</span>}</div>
       {view?.exams.length ? (
         <div className="panel exam-list"><ExamTable exams={view.exams} /></div>
-      ) : !error ? (
+      ) : (
         <div className="panel loading" role="status">
-          {busy ? "正在读取考试安排…" : view?.checkedAt ? "该学期暂无考试安排" : "尚未同步该学期的考试安排"}
+          {failed && !view ? "无法读取考试安排" : busy && !view ? "正在读取考试安排…" : view?.checkedAt ? "该学期暂无考试安排" : "尚未同步该学期的考试安排"}
         </div>
-      ) : null}
+      )}
     </section>
   );
 }

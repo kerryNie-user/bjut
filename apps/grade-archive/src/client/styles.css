@@ -43,10 +43,8 @@ button, input, textarea, select {
   min-width: 0;
 }
 button, a, input { -webkit-tap-highlight-color: transparent; }
-button, a, summary {
-  cursor: pointer;
-  transition: box-shadow .16s ease, color .16s ease, background-color .16s ease, opacity .16s ease;
-}
+button, a, summary { cursor: pointer; }
+a { transition: color .18s ease; }
 button:disabled, input:disabled { cursor: not-allowed; }
 button:disabled { opacity: .55; }
 input { caret-color: var(--accent); }
@@ -66,10 +64,10 @@ input[type=checkbox] {
   border-radius: 6px;
   cursor: pointer;
   background: var(--surface);
-  box-shadow: var(--inset-sm);
+  box-shadow: var(--relief-down);
 }
 input[type=checkbox]:checked { background: var(--accent-fill); box-shadow: var(--accent-raised); }
-input[type=checkbox]:checked::after {
+input[type=checkbox]:checked:not(:where(.settings-check input))::after {
   content: "";
   width: 6px;
   height: 10px;
@@ -102,7 +100,7 @@ input[type=checkbox]:disabled { cursor: not-allowed; opacity: .6; }
   color: var(--muted);
   font-size: 13px;
 }
-.error-state, .notice, .error-banner, .success-banner {
+.error-state, .notice {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -115,14 +113,13 @@ input[type=checkbox]:disabled { cursor: not-allowed; opacity: .6; }
 .error-state svg, .notice svg { flex: none; }
 .error-state strong { font-size: 15px; }
 .error-state p { margin: 5px 0 15px; }
-.notice, .error-banner, .success-banner {
+.notice {
+  color: var(--warning);
   padding: 11px 15px;
   margin: 0 0 14px;
   border-radius: var(--control-radius);
   box-shadow: var(--inset-sm);
 }
-.notice { color: var(--warning); }
-.success-banner { color: var(--success); }
 .primary-button, .secondary-button, .danger-button, .icon-button, .error-state button {
   display: inline-flex;
   align-items: center;
@@ -133,7 +130,7 @@ input[type=checkbox]:disabled { cursor: not-allowed; opacity: .6; }
   border-radius: var(--control-radius);
   color: var(--text);
   background: var(--surface);
-  box-shadow: var(--raised-sm);
+  box-shadow: var(--relief-low);
   font-weight: 550;
   font-size: 13px;
   line-height: 1.4;
@@ -147,14 +144,11 @@ input[type=checkbox]:disabled { cursor: not-allowed; opacity: .6; }
 .icon-button { width: var(--control-height); padding: 0; color: var(--accent); }
 .danger-button { color: var(--danger); }
 :is(.secondary-button, .icon-button, .error-state button):hover:not(:disabled) { color: var(--accent); }
-.primary-button:hover:not(:disabled) { background: var(--accent-dark); }
-:is(.secondary-button, .icon-button, .danger-button, .error-state button):active:not(:disabled),
-.secondary-button[aria-pressed=true] { box-shadow: var(--inset-sm); color: var(--accent); }
-.primary-button:active:not(:disabled) { box-shadow: inset 3px 3px 7px #243898, inset -2px -2px 5px #8190ee; }
+.secondary-button[aria-pressed=true] { box-shadow: var(--relief-down); color: var(--accent); }
 :is(.primary-button, .secondary-button, .danger-button, .icon-button):disabled {
   opacity: 1;
   color: #7687a1;
-  box-shadow: var(--inset-sm);
+  box-shadow: var(--relief-down);
   background: var(--surface);
 }
 .spin { animation: spin .85s linear infinite; }
@@ -188,7 +182,7 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 @media (forced-colors: active) {
   button, a, input, .panel { outline: 1px solid ButtonText; }
-  input[type=checkbox]:checked::after { border-color: Highlight; }
+  input[type=checkbox]:checked:not(:where(.settings-check input))::after { border-color: Highlight; }
 }
 [data-tip] { position: relative; }
 @media (hover: hover) {

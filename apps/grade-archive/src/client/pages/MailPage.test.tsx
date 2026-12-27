@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { renderWithToast as render } from "../test-render";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { MailOverview } from "../../domain/campus";
@@ -175,12 +176,46 @@ it("弹窗被拦截时不请求短效入口，入口失败时关闭窗口", asyn
   expect(tab.location.replace).not.toHaveBeenCalled();
 });
 
-it("登录失败时隐藏先前邮箱数据并提示检查教务凭据", async () => {
+it("同一账号刷新登录失败时保留上次结果并提示检查教务凭据", async () => {
   vi.mocked(getMailOverview).mockResolvedValueOnce(overview).mockRejectedValueOnce(new ApiError("AUTHENTICATION_FAILED", "登录失败"));
   render(<MailPage />);
   expect(await screen.findByText(address)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "刷新邮箱" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("登录失败");
   expect(screen.getByRole("link", { name: "检查教务凭据" })).toHaveAttribute("href", "/settings");
-  expect(screen.queryByText(address)).toBeNull();
+  expect(screen.getByText(address)).toBeVisible();
+});
+
+it("恢复邮箱列表时不保存摘要和正文，后台刷新也不打断阅读", async () => {
+  vi.mocked(getMailOverview).mockResolvedValueOnce(overview);
+  const first = render(<MailPage />);
+  await screen.findByText(address);
+  first.unmount();
+  expect(JSON.stringify(localStorage)).not.toContain("已读摘要");
+  let finish!: (data: MailOverview) => void;
+  vi.mocked(getMailOverview).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  vi.mocked(getMailMessage).mockResolvedValueOnce({ text: "只在阅读时获取", readSynced: true });
+  render(<MailPage />);
+  fireEvent.click(screen.getByRole("button", { name: /考试安排/ }));
+  await screen.findByText("只在阅读时获取");
+  await act(async () => finish({ ...overview, checkedAt: "2026-12-16T09:01:00Z" }));
+  expect(screen.getByText("只在阅读时获取")).toBeVisible();
+  expect(screen.queryByRole("img", { name: "未读" })).toBeNull();
+  expect(JSON.stringify(localStorage)).not.toContain("只在阅读时获取");
+  expect(getMailMessage).toHaveBeenCalledOnce();
+});
+
+it("只获取到未读数时保留同一邮箱的上次来信，确认空收件箱后再清空", async () => {
+  vi.mocked(getMailOverview).mockResolvedValueOnce(overview).mockResolvedValueOnce({
+    ...overview, mailboxes: [{ id: box.id, address, unread: 0, notice: "暂时无法读取最近来信" }], unread: 0,
+  }).mockResolvedValueOnce({ ...overview, unread: 0, mailboxes: [{ ...box, unread: 0, inbox: { total: 0, messages: [] } }] });
+  render(<MailPage />);
+  await screen.findByText("考试安排");
+  const refresh = screen.getByRole("button", { name: "刷新邮箱" });
+  fireEvent.click(refresh);
+  await screen.findByText("暂时无法读取最近来信");
+  expect(screen.getByText("考试安排")).toBeVisible();
+  fireEvent.click(refresh);
+  await screen.findByText("收件箱暂无邮件");
+  expect(screen.queryByText("考试安排")).toBeNull();
 });

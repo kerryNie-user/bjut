@@ -1,31 +1,46 @@
+import { PageLink } from "../components/PageLink";
+import { usePageLoading } from "../hooks/usePageLoading";
+import { useToast } from '../components/ToastProvider';
+import { pageCache } from '../page-cache';
 import { z } from 'zod';
 import { directoryId, directoryIds, kindLabels, learningKinds, learningScopes, scopeKinds, toggleKind, type LearningScope } from '../../domain/learning-materials';
 import { useStoredValue } from '../hooks/useStoredValue';
-import { ChevronRight, Download, Folder, FolderOpen, ListChecks, RotateCw, Search } from 'lucide-react';
+import { ChevronRight, Download, Folder, FolderOpen, ListChecks, Search } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Select } from '../components/ui/Select';
+import { CheckList, Select } from '../components/ui/Select';
 import { Button } from '../components/ui/Button';
 import { LearningCoursePicker, CourseSearch, filterCourses } from '../components/LearningCoursePicker';
 import { MaterialBrowser } from '../components/MaterialBrowser';
 import { useLearningStatus } from '../hooks/useLearningStatus';
 import { learningCall } from '../learning-api';
 import {
-  LEARNING_REFRESH_EVENT, type LearningCheck, type LearningCourse, type LearningFile,
+  LEARNING_REFRESH_EVENT, loadingLibrary, type LearningCheck, type LearningCourse, type LearningFile,
   type LearningFileAction, type LearningJob, type LearningMaterials, type LearningStatus,
 } from '../learning-status';
 import '../learning.css';
 
+const directorySchema = z.object({
+  checkedAt: z.string(), folders: z.array(z.array(z.string())), files: z.array(z.object({
+    key: z.string(), name: z.string(), folders: z.array(z.string()),
+    state: z.enum(['pending', 'downloaded', 'linked', 'marked', 'unavailable']),
+    localName: z.string().optional(), pendingReason: z.enum(['missing', 'modified', 'unreadable']).optional(),
+  }).transform(({ localName, pendingReason, ...file }) => ({
+    ...file, ...(localName && { localName }), ...(pendingReason && { pendingReason }),
+  }))),
+});
+const directoryCache = pageCache('directory', directorySchema, 'learning');
+
 type Submit = ReturnType<typeof useLearningStatus>['submit'];
 
-function CourseCounts({ course, check, job, openPending, incomplete }: {
-  course: LearningCourse; check?: LearningCheck | undefined; job: LearningJob; incomplete: string; openPending: () => void;
+function CourseCounts({ course, check, job, pendingOpen, togglePending, incomplete }: {
+  course: LearningCourse; check?: LearningCheck | undefined; job: LearningJob; incomplete: string; pendingOpen: boolean; togglePending: () => void;
 }) {
   if (!check) return <span className="course-check">尚未查询</span>;
   const progress = job.state === 'paused' ? '已暂停' : job.state === 'pausing' ? '正在暂停' : job.state === 'cancelling' ? '正在取消' : '查询中';
   return <span className={check.checking ? 'course-check checking' : 'course-check'} aria-live="polite">
     {check.checking ? progress + ' · ' : check.failed ? '查询未完成，可重试 · ' : incomplete}
     {check.missing && check.revision && !check.checking
-      ? <button className="learning-text-action" onClick={openPending} aria-label={`查看${course.name}待下载的 ${check.missing} 项`}>待下载 {check.missing}</button>
+      ? <button className="learning-text-action" aria-expanded={pendingOpen} onClick={togglePending} aria-label={`查看${course.name}待下载的 ${check.missing} 项`}>待下载 {check.missing}</button>
       : <>待下载 {check.missing}</>}
     {' · '}已下载 {check.downloaded}{check.unavailable ? ` · 不可下载 ${check.unavailable}` : ''}
   </span>;
@@ -50,48 +65,51 @@ type CourseProps = { scope: LearningScope; status: LearningStatus; course: Learn
 function CourseFiles({ scope, status, course, pendingOnly, disabled, onViewChange, submit, id }: CourseProps & {
   pendingOnly: boolean; onViewChange: (pendingOnly: boolean) => void; id: string;
 }) {
-  const [materials, setMaterials] = useState<LearningMaterials | null>(null);
-  const [readError, setReadError] = useState('');
+  const cacheKey = [status.libraryId, course.id, scope].join(':');
+  const [materials, setMaterials] = useState<LearningMaterials | null>(() => directoryCache.read(cacheKey));
+  const { notify } = useToast();
+  const [readError, setReadError] = useState(false);
   const [reload, setReload] = useState(0);
-  const [selecting, setSelecting] = useState(false);
   const check = scopeCheck(status, course.id, scope);
   const revision = check?.revision;
   const { libraryId } = status;
   const courseId = course.id;
 
   useEffect(() => {
-    if (!revision) return;
+    if (!revision || status.busy) return;
     let alive = true;
-    setReadError('');
+    setReadError(false);
     void learningCall('/materials?' + new URLSearchParams({ courseId, libraryId, scope })).then(data => {
-      if (alive) setMaterials(data);
+      if (!alive) return;
+      const listing = directorySchema.parse(data);
+      directoryCache.write(listing, cacheKey);
+      setMaterials(listing);
     }).catch(error => {
-      if (alive) setReadError(error instanceof Error ? error.message : '无法读取资料目录');
+      if (!alive) return;
+      setReadError(true);
+      notify({ kind: 'error', message: error instanceof Error ? error.message : '无法读取资料目录' });
     });
     return () => { alive = false; };
-  }, [revision, libraryId, courseId, reload, scope]);
+  }, [revision, libraryId, courseId, reload, scope, cacheKey, notify, status.busy]);
 
   async function fileAction(file: LearningFile, action: LearningFileAction) {
     if (action === 'download') return void submit('/download', { courseIds: [courseId], itemKey: file.key, ...(scope === 'materials' ? {} : { scope }) });
-    if (action === 'link') setSelecting(true);
-    try { await submit('/materials', { courseId, key: file.key, action }); }
-    finally { setSelecting(false); }
+    if (action === 'link') notify({ kind: 'info', message: '请选择已有文件' });
+    await submit('/materials', { courseId, key: file.key, action });
   }
 
   return <section id={id} className="learning-files" aria-label={`${course.name}资料`}>
-    {readError && <div className="error-banner" role="alert">{readError}<Button onClick={() => setReload(value => value + 1)}>重试</Button></div>}
-    {selecting && <p role="status" className="notice">请选择已有文件</p>}
-    {check?.failed && materials && <p className="notice">查询未完成，显示上次结果</p>}
+    {readError && <Button onClick={() => setReload(value => value + 1)}>重新读取目录</Button>}
     {materials
-      ? <MaterialBrowser storageKey={`bjut:learning:${libraryId}:${courseId}:${scope}:folders`} materials={materials} disabled={disabled || !!readError} pendingOnly={pendingOnly}
+      ? <MaterialBrowser storageKey={`bjut:learning:${libraryId}:${courseId}:${scope}:folders`} materials={materials} disabled={disabled || readError} pendingOnly={pendingOnly}
           onDownloadSelected={itemKeys => void submit('/download', { courseIds: [courseId], itemKeys, scope })}
           onAction={(item, action) => void fileAction(item, action)} onViewChange={onViewChange} />
       : !readError && <p className="learning-empty" role="status">{revision || check?.checking ? '正在读取目录…' : disabled ? '暂无目录，可在当前任务结束后查询' : '尚未查询'}</p>}
   </section>;
 }
 
-function CourseRow({ scope, course, status, disabled, submit, start, clearError }: CourseProps & {
-  start: (courses: LearningCourse[], checkOnly?: boolean) => void; clearError: () => void;
+function CourseRow({ scope, course, status, disabled, submit, start }: CourseProps & {
+  start: (courses: LearningCourse[], checkOnly?: boolean) => void;
 }) {
   const [view, setView] = useStoredValue(`bjut:learning:${status.libraryId}:${course.id}:view`,
     z.enum(['folders', 'pending']).nullable(), null);
@@ -103,7 +121,6 @@ function CourseRow({ scope, course, status, disabled, submit, start, clearError 
   const check = scopeCheck(status, course.id, scope);
 
   function toggle() {
-    clearError();
     setView(open ? null : 'folders');
     if (!open && !disabled && directoryIds(course.id, scope).some(key => !status.checks?.[key]?.revision)) start([course], true);
   }
@@ -118,7 +135,8 @@ function CourseRow({ scope, course, status, disabled, submit, start, clearError 
       </button>
       {kinds.length
         ? <CourseCounts incomplete={missing.length ? missing.map(kind => kindLabels[kind]).join('、') + '未查 · ' : ''}
-            course={course} check={check} job={status.job} openPending={() => { clearError(); setView('pending'); }} />
+            course={course} check={check} job={status.job} pendingOpen={view === 'pending'}
+            togglePending={() => setView(view === 'pending' ? null : 'pending')} />
         : <span className="course-check">—</span>}
       <div className="learning-course-actions">
         <Button disabled={disabled} onClick={() => start([course], true)} aria-label={`查询${course.name}${kinds.map(kind => kindLabels[kind]).join('和')}`}><Search size={13} />查询</Button>
@@ -130,10 +148,11 @@ function CourseRow({ scope, course, status, disabled, submit, start, clearError 
   </div>;
 }
 
+const contentOptions = learningKinds.map(value => ({ value, label: kindLabels[value] }));
 const concurrencyOptions = [1, 2, 3, 4, 5, 6].map(count => ({ value: String(count), label: `${count} 门并发` }));
 
-function CourseLibrary({ status, disabled, submit, clearError }: {
-  status: LearningStatus; disabled: boolean; submit: Submit; clearError: () => void;
+function CourseLibrary({ status, disabled, submit }: {
+  status: LearningStatus; disabled: boolean; submit: Submit;
 }) {
   const key = 'bjut:learning:' + status.libraryId;
   const [all, setAll] = useStoredValue(key + ':all', z.boolean(), false);
@@ -142,15 +161,15 @@ function CourseLibrary({ status, disabled, submit, clearError }: {
   const [concurrency, setConcurrency] = useStoredValue(key + ':concurrency', z.number().int().min(1).max(6), status.preferences?.concurrency ?? 3);
   const [scope, setScope] = useStoredValue<LearningScope>(key + ':scope', z.enum(learningScopes), status.preferences?.scope ?? 'materials');
   const writes = useRef(Promise.resolve());
-  const [saveFailed, setSaveFailed] = useState(false);
+  const { notify } = useToast();
   function remember(nextScope: LearningScope, nextCount: number) {
     setConcurrency(nextCount);
     setScope(nextScope);
     const preferences = { scope: nextScope, concurrency: nextCount, libraryId: status.libraryId };
     writes.current = writes.current.then(async () => {
       await learningCall('/preferences', preferences);
-      setSaveFailed(false);
-    }).catch(() => setSaveFailed(true));
+    }).catch(() => notify({ kind: 'error', message: '偏好同步失败',
+      action: { label: '重试', run: () => remember(nextScope, nextCount) } }));
   }
   const selected = status.courses.filter(course => status.selectedCourseIds.includes(course.id));
   const visible = all ? filterCourses(status.courses, query) : selected;
@@ -176,7 +195,7 @@ function CourseLibrary({ status, disabled, submit, clearError }: {
   }
 
   if (editing) return <LearningCoursePicker storageKey={key} courses={status.courses} selected={status.selectedCourseIds}
-    disabled={disabled} onSave={ids => void save(ids)} onCancel={() => { setEditing(false); clearDraft(); clearError(); }} />;
+    disabled={disabled} onSave={ids => void save(ids)} onCancel={() => { setEditing(false); clearDraft(); }} />;
 
   return <section className="panel learning-courses" aria-label="课程资料">
     <header className="learning-toolbar">
@@ -184,7 +203,7 @@ function CourseLibrary({ status, disabled, submit, clearError }: {
         <button disabled={!status.loggedIn} aria-pressed={!all} onClick={() => setAll(false)}>在学课程 <span>{selected.length}</span></button>
         <button disabled={!status.loggedIn} aria-pressed={all} onClick={() => setAll(true)}>全部课程 <span>{status.courses.length}</span></button>
       </div>
-      <button type="button" className="learning-text-action" disabled={disabled} onClick={() => { setEditing(true); clearError(); }}>
+      <button type="button" className="learning-text-action" disabled={disabled} onClick={() => { setEditing(true); }}>
         <ListChecks size={16} aria-hidden="true" />选择在学课程
       </button>
       <div className="learning-tools">
@@ -195,44 +214,37 @@ function CourseLibrary({ status, disabled, submit, clearError }: {
       </div>
     </header>
     <div className="learning-options">
-      <div className="learning-kinds" role="group" aria-label="查询与下载内容">
-        {learningKinds.map(kind => <label key={kind}>
-          <input type="checkbox" disabled={disabled} checked={scopeKinds[scope].includes(kind)}
-            onChange={() => remember(toggleKind(scope, kind), concurrency)} />
-          {kindLabels[kind]}
-        </label>)}
-      </div>
+      <CheckList aria-label="查询与下载内容" options={contentOptions} selected={scopeKinds[scope]} disabled={disabled}
+        summary={scope === 'all' ? '全部内容' : scopeKinds[scope].map(kind => kindLabels[kind]).join('、') || '选择内容'}
+        onToggle={kind => remember(toggleKind(scope, kind), concurrency)} />
       <Select aria-label="并发查询数量" value={String(concurrency)} disabled={disabled}
         onChange={value => remember(scope, Number(value))} options={concurrencyOptions} />
     </div>
 
-    {saveFailed && <div role="alert">偏好同步失败，<button className="learning-text-action" onClick={() => remember(scope, concurrency)}>重试</button></div>}
     {!status.loggedIn && <div className="learning-empty" role="status">
       <p>{status.busy ? '正在读取课程…' : status.loginError || '请在设置中配置学习通账号'}</p>
-      {!status.busy && <a href="/settings">前往账号设置</a>}
+      {!status.busy && <PageLink href="/settings">前往账号设置</PageLink>}
     </div>}
     {status.loggedIn && !visible.length && <div className="learning-empty" role="status">
       {!status.courses.length ? '当前账号暂无可查询的课程' : all ? '没有匹配的课程' : '尚未选择在学课程'}
     </div>}
     {visible.map(course => <CourseRow scope={scope} key={course.id} status={status} course={course}
-      disabled={disabled || scope === 'none'} submit={submit} start={start} clearError={clearError} />)}
+      disabled={disabled || scope === 'none'} submit={submit} start={start} />)}
   </section>;
 }
 
 export function LearningPage() {
-  const { status, disabled, submit, error, pollError, clearError } = useLearningStatus();
-  const library: LearningStatus = status ?? {
-    libraryId: '', loggedIn: false, busy: true, selectedCourseIds: [], courses: [],
-    job: { state: 'idle', phase: 'idle', scannedCourses: 0, totalCourses: 0, total: 0,
-      processed: 0, downloaded: 0, skipped: 0, unavailable: 0, course: '', file: '', errors: [] },
-  };
+  const { status, disabled, submit, pollError } = useLearningStatus();
+  const { notify } = useToast();
+  useEffect(() => {
+    if (pollError) notify({ kind: 'error', message: pollError,
+      action: { label: '重试', run: () => window.dispatchEvent(new Event(LEARNING_REFRESH_EVENT)) } });
+  }, [notify, pollError]);
+  usePageLoading(!status && !pollError);
+  const library = status ?? loadingLibrary;
   return <div className="learning-page">
-    {(error || pollError) && <div className="error-banner learning-error" role="alert">
-      <span>{error || pollError}</span>
-      {pollError && <Button onClick={() => window.dispatchEvent(new Event(LEARNING_REFRESH_EVENT))}><RotateCw size={13} />重试</Button>}
-    </div>}
     <div aria-hidden={!status || undefined} inert={!status}>
-      <CourseLibrary key={library.libraryId} status={library} disabled={disabled} submit={submit} clearError={clearError} />
+      <CourseLibrary key={library.libraryId} status={library} disabled={disabled} submit={submit} />
     </div>
   </div>;
 }

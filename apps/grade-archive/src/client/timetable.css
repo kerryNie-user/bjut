@@ -69,12 +69,10 @@
 
 .tt-toolbar button:not(.choice-select):hover:enabled {
   color: var(--accent);
-  box-shadow: var(--raised);
 }
 
-.tt-toolbar button:not(.choice-select):active:enabled,
 .tt-toolbar button:not(.choice-select):disabled {
-  box-shadow: var(--inset-sm);
+  box-shadow: var(--relief-down);
 }
 
 .tt-toolbar button:disabled {
@@ -107,13 +105,23 @@
 }
 
 .tt-board {
-  --period-height: 88px;
+  --period-height: 51px;
+  --heading-height: 50px;
   display: grid;
   grid-template-columns: 54px repeat(7, minmax(min-content, 1fr));
+  grid-template-rows: var(--heading-height) repeat(var(--periods), var(--period-height));
   min-width: min-content;
 }
 
+.tt-axis,
+.tt-day {
+  display: grid;
+  grid-row: 1 / -1;
+  grid-template-rows: var(--heading-height) repeat(var(--periods), var(--period-height));
+}
+
 .tt-axis {
+  grid-column: 1;
   position: sticky;
   left: 0;
   z-index: 1;
@@ -137,7 +145,6 @@
 }
 
 .tt-day-heading {
-  height: 56px;
   gap: 1px;
 }
 
@@ -148,7 +155,7 @@
 }
 
 .tt-day.is-today {
-  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
   box-shadow: var(--inset-sm);
 }
 
@@ -158,24 +165,29 @@
   font-weight: 650;
 }
 
-.tt-period {
-  height: var(--period-height);
+.tt-period,
+.tt-divider {
   border-top: 1px solid var(--border);
+}
+
+.tt-divider {
+  grid-column: 2 / -1;
+  pointer-events: none;
 }
 
 .tt-day-slots {
   display: grid;
+  grid-row: 2 / -1;
   grid-template-rows: repeat(var(--periods), var(--period-height));
-  background: linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 100% var(--period-height);
 }
 
 .tt-lesson {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
-  margin: 5px;
-  padding: 9px 8px;
+  margin: 4px;
+  padding: 8px;
   overflow: auto;
   overflow-wrap: anywhere;
   line-height: 1.4;
@@ -183,6 +195,23 @@
   box-shadow: var(--raised-sm);
   font-size: 12px;
   scrollbar-width: thin;
+}
+
+/* 长课名和备注只撑开所在行，整周的分隔线和节次同步对齐。 */
+@supports (grid-template-rows: subgrid) {
+  .tt-board {
+    grid-template-rows: var(--heading-height) repeat(var(--periods), minmax(var(--period-height), auto));
+  }
+
+  .tt-axis,
+  .tt-day,
+  .tt-day-slots {
+    grid-template-rows: subgrid;
+  }
+
+  .tt-day-slots .tt-lesson {
+    min-height: min-content;
+  }
 }
 
 .tt-lesson strong {
@@ -197,16 +226,6 @@
 .tt-lesson small {
   font-size: 11px;
   color: color-mix(in srgb, var(--text) 30%, var(--muted));
-}
-
-.tt-lesson-period {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 8px;
-}
-
-.tt-lesson-period span {
-  white-space: nowrap;
 }
 
 .tt-empty,

@@ -1,43 +1,45 @@
-import { UpdateButton } from '../components/ui/Button';
+import { Button } from '../components/ui/Button';
+import { AccountForm, SettingsSection } from '../components/SettingsSection';
 import { TimeField } from '../components/ui/TimeField';
 import { LearningAccountSettings } from '../components/LearningAccountSettings';
-import { Eye, EyeOff, Globe2, KeyRound, RefreshCw, RotateCw, Save } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Globe2, KeyRound, RefreshCw, RotateCw, Clock3 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { getSettings, getSyncRuns, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, startSync, type SyncRunDto } from "../api";
+import { getSettings, snapshots, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, startSync } from "../api";
 import { useToast } from "../components/ToastProvider";
 import { useApiQuery } from "../hooks/useApiQuery";
 import "../settings.css";
 
 export function SettingsPage() {
-  const [savedAction,setSavedAction]=useState("");
-  const [saveVersion,setSaveVersion]=useState(0);
-  const { state, reload } = useApiQuery(getSettings);
-  const syncRuns = useApiQuery(getSyncRuns);
+  const { state, reload } = useApiQuery(getSettings, snapshots.settings);
   const { notify } = useToast();
-  const [username, setUsername] = useState("");
+  const initial = state.status === "success" ? state.data : null;
+  const [username, setUsername] = useState(initial?.username ?? "");
   const [password, setPassword] = useState("");
-  const [syncTime, setSyncTime] = useState("08:30");
-  const [baseUrl, setBaseUrl] = useState("https://jwglxt.bjut.edu.cn/");
-  const [weightedOnly, setWeightedOnly] = useState(false);
-  const [localDomain, setLocalDomain] = useState("bjut.com");
+  const [syncTime, setSyncTime] = useState(initial?.syncTime ?? "");
+  const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? "");
+  const [weightedOnly, setWeightedOnly] = useState(initial?.weightedOnly ?? false);
+  const [localDomain, setLocalDomain] = useState(initial?.localDomain ?? "");
   const [busy, setBusy] = useState<string | null>(null);
-  const [showPassword, setShowPassword] = useState(false);
-  const initialized = useRef(false);
+  const edited = useRef(new Set<"username" | "sync" | "weightedOnly" | "domain">());
   const savedSyncSettings = useRef<{ syncTime: string; baseUrl: string } | null>(null);
   const savedLocalDomain = useRef<string | null>(null);
 
-  useEffect(() => {
+  // An incoming refresh may update untouched fields, never an edit in progress.
+  useLayoutEffect(() => {
     if (state.status !== "success") return;
-    if (initialized.current) return;
-    initialized.current = true;
-    setUsername(state.data.username);
-    setSyncTime(state.data.syncTime);
-    setBaseUrl(state.data.baseUrl);
-    setWeightedOnly(state.data.weightedOnly);
-    setLocalDomain(state.data.localDomain);
-    savedSyncSettings.current = { syncTime: state.data.syncTime, baseUrl: state.data.baseUrl };
-    savedLocalDomain.current = state.data.localDomain;
+    const data = state.data;
+    if (!edited.current.has("username")) setUsername(data.username);
+    if (!edited.current.has("weightedOnly")) setWeightedOnly(data.weightedOnly);
+    if (!edited.current.has("sync")) {
+      setSyncTime(data.syncTime);
+      setBaseUrl(data.baseUrl);
+      savedSyncSettings.current = { syncTime: data.syncTime, baseUrl: data.baseUrl };
+    }
+    if (!edited.current.has("domain")) {
+      setLocalDomain(data.localDomain);
+      savedLocalDomain.current = data.localDomain;
+    }
   }, [state]);
 
   async function action(name: string, operation: () => Promise<string>, refresh = true) {
@@ -45,17 +47,24 @@ export function SettingsPage() {
     try {
       const message = await operation();
       notify({ kind: "success", message });
-      setSavedAction(name);setSaveVersion(value=>value+1);
       if (refresh) reload();
     }
     catch (caught) { notify({ kind: "error", message: caught instanceof Error ? caught.message : String(caught) }); }
     finally { setBusy(null); }
   }
 
+  function updateCache(patch: Partial<Awaited<ReturnType<typeof getSettings>>>) {
+    const previous = snapshots.settings.read();
+    if (previous) snapshots.settings.write({ ...previous, ...patch });
+  }
+
   function changeWeightedOnly(next: boolean) {
+    edited.current.add("weightedOnly");
     setWeightedOnly(next);
     void action("weightedOnly", async () => {
-      await saveWeightedOnly(next);
+      try { await saveWeightedOnly(next); }
+      catch (error) { setWeightedOnly(!next); throw error; }
+      updateCache({ weightedOnly: next });
       return next ? "已只显示最终加权课程" : "已显示全部课程";
     }, false);
   }
@@ -63,7 +72,6 @@ export function SettingsPage() {
   function synchronizeNow() {
     void action("connect", async () => {
       const result = await startSync();
-      await syncRuns.reload();
       return `联网成功，已同步 ${result.fetchedCount} 门课程`;
     }, false);
   }
@@ -74,19 +82,19 @@ export function SettingsPage() {
     void action("credentials", async () => {
       await saveCredentials(next.username, next.password);
       setPassword((current) => current === next.password ? "" : current);
-      setShowPassword(false);
       return "凭据已安全保存，后台正在尝试连接教务系统";
     });
   }
 
   useEffect(() => {
     const saved = savedSyncSettings.current;
-    if (saved === null || (saved.syncTime === syncTime && saved.baseUrl === baseUrl)) return;
+    if (!edited.current.has("sync") || saved === null || (saved.syncTime === syncTime && saved.baseUrl === baseUrl)) return;
     const timeout = window.setTimeout(() => {
       const next = { syncTime, baseUrl };
       void action("sync", async () => {
         await saveSyncSettings(next.syncTime, next.baseUrl);
         savedSyncSettings.current = next;
+        updateCache(next);
         return "同步设置已保存";
       }, false);
     }, 600);
@@ -95,11 +103,12 @@ export function SettingsPage() {
 
   useEffect(() => {
     const next = localDomain.trim().toLowerCase();
-    if (savedLocalDomain.current === null || next.length === 0 || savedLocalDomain.current === next) return;
+    if (!edited.current.has("domain") || savedLocalDomain.current === null || next.length === 0 || savedLocalDomain.current === next) return;
     const timeout = window.setTimeout(() => {
       void action("localDomain", async () => {
         await saveLocalDomain(next);
         savedLocalDomain.current = next;
+        updateCache({ localDomain: next });
         setLocalDomain((current) => current.trim().toLowerCase() === next ? next : current);
         return "本地域名已保存，重启服务后生效";
       }, false);
@@ -114,6 +123,7 @@ export function SettingsPage() {
       if (savedLocalDomain.current !== domain) {
         await saveLocalDomain(domain);
         savedLocalDomain.current = domain;
+        updateCache({ localDomain: domain });
         setLocalDomain(domain);
       }
       const result = await restartService();
@@ -130,31 +140,48 @@ export function SettingsPage() {
     }
   }
 
-  useEffect(() => {
-    const timer = window.setInterval(syncRuns.reload, 5000);
-    return () => window.clearInterval(timer);
-  }, [syncRuns.reload]);
-
-  const latestSync: SyncRunDto | null = syncRuns.state.status === "success" ? syncRuns.state.data[0] ?? null : null;
-
   const hasPassword = state.status === "success" && state.data.hasPassword;
-  if (state.status === "error") return <div className="error-banner" role="alert">{state.error.message}</div>;
+  if (state.status === "error") return <div className="error-state" role="alert">
+    {state.error.message}<Button onClick={reload}>重试</Button>
+  </div>;
 
   return <div className="settings-stack" inert={state.status === "loading"} aria-busy={state.status === "loading"}>
-    <section className="panel settings-section"><div className="settings-heading"><KeyRound size={18} /><div>
-      <h3>教务凭据</h3>
+    <SettingsSection title="教务凭据" icon={KeyRound} detail={<>
       <span>{hasPassword ? "密码已配置" : "尚未配置密码"}</span>
       <span>与 MY 邮箱、校园网共用</span>
-    </div></div>
-      <form noValidate className="settings-form credentials-form" onSubmit={(event) => { event.preventDefault(); submitCredentials(); }}><label><span>教务账号</span><input aria-label="教务账号" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required /></label><label><span>教务密码</span><span className="password-input"><input aria-label="教务密码" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder={hasPassword ? "输入新密码以更新" : "输入密码"} required /><button className="password-toggle" type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <Eye size={17} /> : <EyeOff size={17} />}</button></span></label><div className="form-actions"><UpdateButton variant="primary" type="submit" busy={busy === "credentials"} success={savedAction === "credentials" ? saveVersion : 0} disabled={busy !== null || !username.trim() || !password}>保存凭据</UpdateButton></div></form>
-    </section>
+    </>}>
+      <AccountForm name="教务账号" username={username} onUsername={value => { edited.current.add("username"); setUsername(value); }} password={password}
+        onPassword={setPassword} saved={hasPassword} busy={busy === "credentials"}
+        disabled={busy !== null} onSubmit={submitCredentials} />
+    </SettingsSection>
     <LearningAccountSettings />
-    <section className="panel settings-section"><div className="settings-heading"><Save size={18} /><div><h3>自动同步</h3></div></div>
-      <div className="sync-status-row"><span data-tip={latestSync?.status !== "succeeded" ? "教务未连接" : undefined}><button className="primary-button" type="button" disabled={busy !== null || !hasPassword} onClick={synchronizeNow}><RefreshCw size={15} className={busy === "connect" ? "spin" : ""} />{busy === "connect" ? "正在联网" : "立即联网同步"}</button></span></div>
-      <div className="settings-form"><label><span>每日同步时间</span><TimeField value={syncTime} onChange={setSyncTime} /></label><label className="wide-field"><span>教务系统地址</span><input type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required /></label><label className="settings-check"><input type="checkbox" checked={weightedOnly} disabled={busy !== null} onChange={(event) => changeWeightedOnly(event.target.checked)} />只看计入最终加权</label></div>
-    </section>
-    <section className="panel settings-section"><div className="settings-heading"><Globe2 size={18} /><div><h3>本地访问</h3><span>重启后访问 http://{localDomain.trim().toLowerCase()}</span></div></div>
-      <div className="settings-form local-domain-form"><label><span>本地域名</span><input aria-label="本地域名" type="text" value={localDomain} disabled={busy === "localDomain"} onChange={(event) => setLocalDomain(event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} required /></label><div className="form-actions"><button className="secondary-button" type="button" disabled={busy !== null || localDomain.trim().length === 0} onClick={() => void restartLocalService()}><RotateCw className={busy === "restart" ? "spin" : undefined} size={15} />重启服务</button></div></div>
-    </section>
+    <SettingsSection title="自动同步" icon={Clock3}>
+      <div className="settings-form">
+        <label><span>每日同步时间</span><TimeField value={syncTime} onChange={value => { edited.current.add("sync"); setSyncTime(value); }} /></label>
+        <label><span>教务系统地址</span>
+          <input type="url" value={baseUrl} onChange={event => { edited.current.add("sync"); setBaseUrl(event.target.value); }} required />
+        </label>
+        <Button variant="primary" disabled={busy !== null || !hasPassword} onClick={synchronizeNow}>
+          <RefreshCw size={15} className={busy === "connect" ? "spin" : ""} />
+          {busy === "connect" ? "正在联网" : "立即联网同步"}
+        </Button>
+      </div>
+      <label className="settings-check">
+        <input type="checkbox" checked={weightedOnly} disabled={busy !== null}
+          onChange={event => changeWeightedOnly(event.target.checked)} />只看计入最终加权
+      </label>
+    </SettingsSection>
+    <SettingsSection title="本地访问" icon={Globe2}
+      detail={<span>{localDomain.trim() && `重启后访问 http://${localDomain.trim().toLowerCase()}`}</span>}>
+      <div className="settings-form">
+        <label className="wide-field"><span>本地域名</span>
+          <input aria-label="本地域名" type="text" value={localDomain} disabled={busy === "localDomain"}
+            onChange={event => { edited.current.add("domain"); setLocalDomain(event.target.value); }} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+        </label>
+        <Button disabled={busy !== null || !localDomain.trim()} onClick={() => void restartLocalService()}>
+          <RotateCw className={busy === "restart" ? "spin" : undefined} size={15} />重启服务
+        </Button>
+      </div>
+    </SettingsSection>
   </div>;
 }

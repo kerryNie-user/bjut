@@ -44,6 +44,12 @@ export interface LearningStatus {
   job: LearningJob;
 }
 
+export const loadingLibrary: LearningStatus = {
+  libraryId: '', loggedIn: false, busy: true, selectedCourseIds: [], courses: [],
+  job: { state: 'idle', phase: 'idle', scannedCourses: 0, totalCourses: 0, total: 0,
+    processed: 0, downloaded: 0, skipped: 0, unavailable: 0, course: '', file: '', errors: [] },
+};
+
 export const LEARNING_REFRESH_EVENT = 'bjut:learning-refresh';
 
 export function isLearningJobActive(job: LearningJob | undefined | null): boolean {

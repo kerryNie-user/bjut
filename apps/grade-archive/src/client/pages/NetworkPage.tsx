@@ -47,7 +47,13 @@ function ConnectionPanel() {
   const portalVerification = network.environment === 'dorm'
     ? network.state === 'online' ? '已核验宿舍认证会话' : '已识别宿舍认证入口'
     : '已核验校园认证会话';
-  const source = network.authenticating ? '正在使用已保存的账号认证' : network.error ? '本次检查失败，请重试' : network.verification === 'portal' ? portalVerification : network.verification === 'internet' ? '已通过互联网连通性检查' : '等待完成网络检查';
+  const verification = network.verification === 'portal' ? portalVerification
+    : network.verification === 'internet' ? '已通过互联网连通性检查' : '等待完成网络检查';
+  const source = network.authenticating ? '正在使用已保存的账号认证'
+    : network.cached ? (network.error ? '检查失败，显示上次结果' : '上次检查结果')
+    : network.error ? '本次检查失败，请重试'
+    : network.monitorError ? '网络监控暂不可用'
+    : network.lastLoginError ? '可重新尝试联网' : verification;
   const Icon = network.state === 'online' ? CheckCircle2 : network.state === 'captive' ? Wifi : WifiOff;
   const wifiConnection = network.wifiConnected === true || network.ssid ? '已连接' : network.wifiConnected === false ? '未连接' : '尚未确认';
   return <section className="panel network-panel">
@@ -61,8 +67,5 @@ function ConnectionPanel() {
     </dl>
     <div className="network-actions"><button className="primary-button" type="button" disabled={loggingIn || network.authenticating} onClick={() => void login()}><LogIn size={15} />{loggingIn || network.authenticating ? "正在联网" : "立即联网"}</button></div>
     {network.ssidStatus === 'restricted' ? <div className="network-note"><p>显示 Wi-Fi 名称需要定位权限。</p><button type="button" className="secondary-button" onClick={() => void authorizeName()}>设置名称读取权限</button></div> : null}
-    {network.error ? <p role="alert">{network.error}</p> : null}
-    {network.lastLoginError ? <p role="alert">{network.lastLoginError}</p> : null}
-    {network.monitorError ? <p role="alert">{network.monitorError}</p> : null}
   </section>;
 }

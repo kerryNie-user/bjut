@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/ToastProvider";
 import { NetworkPage } from "./NetworkPage";
@@ -16,8 +16,7 @@ function json(value: unknown, status = 200) {
 }
 
 describe("NetworkPage", () => {
-  beforeEach(() => { const target = document.createElement("div"); target.id = "operation-status"; document.body.append(target); });
-  afterEach(() => { cleanup(); document.getElementById("operation-status")?.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it("shows the exact Wi-Fi name and recognized environment while online", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ configured: true, state: "online", environment: "dorm", ssid: "bjut-sushe-5G-pFp4" })));

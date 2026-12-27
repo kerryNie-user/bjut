@@ -1,5 +1,7 @@
+import { usePageLoading } from "./usePageLoading";
 import { useCallback, useEffect, useState } from "react";
 
+import type { PageCache } from "../page-cache";
 import { APP_REFRESH_EVENT } from "../startup";
 
 export type QueryState<T> =
@@ -7,9 +9,13 @@ export type QueryState<T> =
   | { readonly status: "error"; readonly error: Error }
   | { readonly status: "success"; readonly data: T };
 
-export function useApiQuery<T>(loader: () => Promise<T>) {
+export function useApiQuery<T>(loader: () => Promise<T>, cache?: PageCache<T>) {
   const [version, setVersion] = useState(0);
-  const [state, setState] = useState<QueryState<T>>({ status: "loading" });
+  const [state, setState] = useState<QueryState<T>>(() => {
+    const data = cache?.read();
+    return data == null ? { status: "loading" } : { status: "success", data };
+  });
+  usePageLoading(state.status === "loading");
   const reload = useCallback(() => setVersion((current) => current + 1), []);
 
   useEffect(() => {
@@ -21,7 +27,11 @@ export function useApiQuery<T>(loader: () => Promise<T>) {
     let active = true;
     setState((current) => current.status === "success" ? current : { status: "loading" });
     loader().then(
-      (data) => { if (active) setState({ status: "success", data }); },
+      (data) => {
+        if (!active) return;
+        cache?.write(data);
+        setState({ status: "success", data });
+      },
       (error: unknown) => {
         if (active) setState((current) => current.status === "success" ? current : {
           status: "error",
@@ -30,7 +40,7 @@ export function useApiQuery<T>(loader: () => Promise<T>) {
       },
     );
     return () => { active = false; };
-  }, [loader, version]);
+  }, [loader, version, cache]);
 
   return { state, reload };
 }

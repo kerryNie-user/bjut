@@ -25,7 +25,12 @@ export class TimetableRepository {
   constructor(private readonly db: DatabaseSync) {
     db.exec(schema);
   }
-  save(batch: TimetableData[], currentTerm: string): void {
+  latestTerm(): string | undefined {
+    const row = this.db.prepare("SELECT code FROM timetable_terms ORDER BY code DESC LIMIT 1").get();
+    return row ? String(row.code) : undefined;
+  }
+
+  save(batch: TimetableData[], currentTerm?: string): void {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       for (const item of batch) {
@@ -126,11 +131,15 @@ export class TimetableRepository {
         for (const p of periods)
           period.run(id, p.campusId, p.period, p.startTime, p.endTime);
       }
-      this.db
-        .prepare(
-          "INSERT INTO settings(key,value) VALUES('timetable_current_term',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        )
-        .run(currentTerm);
+      // 某学期偶尔查不到时，保留已经成功同步的较新课表。
+      const newest = currentTerm ?? batch.map(item => item.term.code).sort().at(-1);
+      if (newest) {
+        this.db.prepare(`
+          INSERT INTO settings(key,value) VALUES('timetable_current_term',?)
+          ON CONFLICT(key) DO UPDATE SET value=excluded.value
+          WHERE excluded.value > settings.value
+        `).run(newest);
+      }
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");

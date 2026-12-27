@@ -3,6 +3,7 @@ import { load } from "cheerio";
 import { z } from "zod";
 import {
   lessonSchema,
+  shanghaiDate,
   type Lesson,
   type Period,
 } from "../../domain/timetable.js";
@@ -110,11 +111,27 @@ export function parseTimetablePage(html: string) {
   const $ = load(html);
   const year = Number($("#xnm option[selected]").attr("value"));
   const semesterCode = $("#xqm option[selected]").attr("value");
-  if (year < 2000 || year > 2100 || !["3", "12"].includes(semesterCode ?? ""))
+  if (!Number.isInteger(year) || year < 2000 || year > 2100 || !["3", "12"].includes(semesterCode ?? ""))
     throw new ParserChangedError("无法读取教务当前学期");
   const semester = semesterCode === "3" ? 1 : 2;
   return { year, semester, code: `${year}-${year + 1}-${semester}` };
 }
+// The timetable selector can still point to last semester while the school calendar has rolled over.
+export function calendarTerm(html: string, today = shanghaiDate()): string | undefined {
+  const $ = load(html);
+  const candidates: string[] = [];
+  for (const header of $("table thead").toArray()) {
+    const text = $(header).text().replace(/\s/g, "");
+    const match = /(20\d{2})-(20\d{2})学年([12])学期/.exec(text);
+    if (!match || Number(match[2]) !== Number(match[1]) + 1) continue;
+    const code = match.slice(1).join("-");
+    const [start, end] = text.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+    if (start && end && start <= today && today <= end) return code;
+    if (!start || start <= today) candidates.push(code);
+  }
+  return candidates.sort().at(-1);
+}
+
 export function parseCalendar(
   html: string,
   termCode: string,

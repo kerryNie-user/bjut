@@ -1,3 +1,4 @@
+import { usePageLoading } from "../hooks/usePageLoading";
 import {
   CalendarDays,
   ChevronLeft,
@@ -14,13 +15,17 @@ import {
 import {
   lessonLanes,
   shanghaiDate,
+  teachingTermOn,
   teachingWeek,
+  timetableTermChoices,
+  termCodeSchema,
   weekDate,
   type Lesson,
-  type TimetableView,
   type Period,
 } from "../../domain/timetable.js";
-import { getTimetable, syncTimetable } from "../api";
+import { useToast } from "../components/ToastProvider";
+import { useTermData } from "../hooks/useTermData";
+import { ApiError, snapshots, getTimetable, syncTimetable } from "../api";
 import { Select } from "../components/ui/Select";
 import "../timetable.css";
 
@@ -39,49 +44,64 @@ function tone(value: string) {
   for (const c of value) n = (n * 31 + c.charCodeAt(0)) >>> 0;
   return n % 360;
 }
-function LessonContent({
-  lesson,
-  periods,
-}: {
-  lesson: Lesson;
-  periods: Period[];
-}) {
+function periodLabel(start: number | null, end: number | null) {
+  return start === end ? String(start) : `${start}–${end}`;
+}
+
+function lessonTime(lesson: Lesson, periods: Period[]) {
   const first = periods.find(
     (p) => p.campusId === lesson.campusId && p.period === lesson.startPeriod,
   );
   const last = periods.find(
     (p) => p.campusId === lesson.campusId && p.period === lesson.endPeriod,
   );
+  const label = periodLabel(lesson.startPeriod, lesson.endPeriod) + " 节";
+  return first && last ? `${label} ${first.startTime}–${last.endTime}` : label;
+}
+
+function LessonContent({ lesson, time }: { lesson: Lesson; time?: string }) {
   return (
     <>
       <strong>{lesson.name}</strong>
       <span>{lesson.location || "教室待定"}</span>
       <span>{lesson.teacher || "教师待定"}</span>
-      <small className="tt-lesson-period">
-        {lesson.startPeriod}-{lesson.endPeriod} 节{" "}
-        {first && last && <span>{first.startTime}–{last.endTime}</span>}
-      </small>
+      {time && <small className="tt-lesson-period">{time}</small>}
       <small>{lesson.weekText}</small>
       {lesson.note ? <small>{lesson.note}</small> : null}
     </>
   );
 }
 export function TimetablePage() {
-  const [data, setData] = useState<TimetableView | null>(null);
-  const [term, setTerm] = useState("");
+  const [term, setTerm] = useState(() =>
+    termCodeSchema.safeParse(new URLSearchParams(location.search).get("term")).data ?? "");
+  const { data, accept, select } = useTermData(snapshots.timetable, term);
+  const { notify } = useToast();
   const [weekOverride, setWeek] = useState<number | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [syncing, setSyncing] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  usePageLoading(loading && !data);
+  const [failure, setFailure] = useState("");
   const [day, setDay] = useState(
     () => ((new Date(`${shanghaiDate()}T00:00:00Z`).getUTCDay() + 6) % 7) + 1,
   );
   const requestNumber = useRef(0);
-  const busy = useRef(new Set<string>());
-  const report = useCallback((_error: unknown) => {
+  const busy = useRef<number | null>(null);
+  const report = useCallback((error: unknown) => {
+    if (error instanceof ApiError && error.code === "TIMETABLE_NOT_OPEN") {
+      setFailure("本次未获取到该学期课表");
+      return;
+    }
+    setFailure("课表读取失败");
     window.dispatchEvent(new CustomEvent('bjut:academic-status', {detail:'failed'}));
   }, []);
+
+  const read = useCallback(async (id: number) => {
+    const result = await getTimetable(term || undefined);
+    if (id !== requestNumber.current) return;
+    accept(result, term);
+    setFailure("");
+  }, [term, accept]);
   useEffect(() => {
     const clock = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(clock);
@@ -90,38 +110,29 @@ export function TimetablePage() {
     let active = true;
     const id = ++requestNumber.current;
     setLoading(true);
-    setSyncing(busy.current.has(term));
-    setFailed(false);
-    const read = async () => {
-      const result = await getTimetable(term || undefined);
-      if (active && id === requestNumber.current) setData(result);
-    };
+    setSyncing(false);
+    setFailure("");
     const refresh = async () => {
       if (
         !active ||
-        busy.current.has(term) ||
+        busy.current === id ||
         document.visibilityState === "hidden"
       )
         return;
-      busy.current.add(term);
+      busy.current = id;
       setSyncing(true);
       try {
         await syncTimetable(term || undefined, { automatic: true });
-        await read();
+        if (active) await read(id);
       } catch (error) {
         if (active) report(error);
       } finally {
-        busy.current.delete(term);
+        if (busy.current === id) busy.current = null;
         if (active) setSyncing(false);
       }
     };
-    void read()
-      .catch((error) => {
-        if (active) {
-          report(error);
-          setFailed(true);
-        }
-      })
+    void read(id)
+      .catch(error => { if (active) report(error); })
       .finally(() => {
         if (active) {
           setLoading(false);
@@ -135,20 +146,29 @@ export function TimetablePage() {
     document.addEventListener("visibilitychange", visible);
     return () => {
       active = false;
+      ++requestNumber.current;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [term, report]);
+  }, [term, report, read]);
 
   const snapshot = data?.snapshot;
   const activeTerm = term || data?.currentTerm || data?.terms[0]?.code || "";
   const selected = data?.terms.find((t) => t.code === activeTerm);
+  const today = shanghaiDate(now);
+  const codes = timetableTermChoices(data ?? snapshots.timetable.read(), today);
+  if (!codes.includes(activeTerm)) codes.unshift(activeTerm);
+  const termOptions = codes.map(value => ({
+    value, label: value ? `${value.slice(0, 9)} · 第 ${value.at(-1)} 学期` : "当前学期",
+  }));
+  const checkedAt = selected?.checkedAt;
   const currentWeek = snapshot?.term.startDate
     ? teachingWeek(snapshot.term.startDate, now)
     : 1;
   const weeks = [...new Set(snapshot?.lessons.filter((l) => l.day !== null)
     .flatMap((l) => l.weeks).filter((w) => Number.isInteger(w) && w > 0) ?? [])].sort((a, b) => a - b);
-  const desiredWeek = weekOverride ?? (activeTerm === data?.currentTerm ? currentWeek : 1);
+  const todayTerm = teachingTermOn(data, today);
+  const desiredWeek = weekOverride ?? (activeTerm === todayTerm ? currentWeek : 1);
   const week = weeks.find((w) => w >= desiredWeek) ?? weeks.at(-1) ?? 1;
   const weekIndex = weeks.indexOf(week);
   const lessons =
@@ -160,35 +180,52 @@ export function TimetablePage() {
     ...(snapshot?.periods.map((p) => p.period) ?? []),
     ...(snapshot?.lessons.map((l) => l.endPeriod ?? 0) ?? []),
   );
-  const today = shanghaiDate(now);
+  // 左侧两节一组，课程仍逐节定位，兼容单节和跨组连堂。
+  const pairs = Array.from({ length: Math.ceil(maxPeriod / 2) }, (_, index) => {
+    const start = index * 2 + 1;
+    const end = Math.min(start + 1, maxPeriod);
+    const first = snapshot?.periods.find(p => p.period === start);
+    const last = snapshot?.periods.find(p => p.period === end && p.campusId === first?.campusId);
+    return { start, end, first, last };
+  });
   const dateFor = (d: number) =>
     snapshot?.term.startDate
       ? weekDate(snapshot.term.startDate, week, d)
       : null;
   async function manualSync() {
-    if (busy.current.has(term)) return;
-    busy.current.add(term);
-    setSyncing(true);
     const id = requestNumber.current;
+    if (busy.current === id) return;
+    busy.current = id;
+    setSyncing(true);
     try {
-      await syncTimetable(term || undefined);
-      const result = await getTimetable(term || undefined);
-      if (id === requestNumber.current) {
-        setData(result);
-        setFailed(false);
-      }
+      await syncTimetable(activeTerm || undefined);
+      if (id !== requestNumber.current) return;
+      await read(id);
+      if (id !== requestNumber.current) return;
+      notify({ kind: "success", message: "课表已更新" });
       window.dispatchEvent(new CustomEvent('bjut:academic-status', {detail:'succeeded'}));
     } catch (error) {
+      if (id !== requestNumber.current) return;
       report(error);
+      if (!(error instanceof ApiError && error.code === "TIMETABLE_NOT_OPEN")) {
+        notify({ kind: "error", message: error instanceof Error ? error.message : "课表更新失败" });
+      }
     } finally {
-      busy.current.delete(term);
+      if (busy.current === id) busy.current = null;
       if (id === requestNumber.current) setSyncing(false);
     }
   }
-  function selectTerm(value: string) {
-    setTerm(value);
+  function selectTerm(next: string) {
+    if (term === next) return;
+    setTerm(next);
+    const url = new URL(location.href);
+    if (next) url.searchParams.set("term", next);
+    else url.searchParams.delete("term");
+    history.replaceState(history.state, "", url);
+    setLoading(true);
+    setFailure("");
     setWeek(null);
-    setData(null);
+    select(next);
   }
   return (
     <section className="timetable-page" aria-label="课表">
@@ -199,9 +236,7 @@ export function TimetablePage() {
             aria-label="学期"
             value={activeTerm}
             onChange={selectTerm}
-            options={data?.terms.length
-              ? data.terms.map(t => ({ value: t.code, label: `${t.year}-${t.year + 1} · 第 ${t.semester} 学期` }))
-              : [{ value: "", label: "当前学期" }]}
+            options={termOptions}
           />
         </div>
         <div className="tt-week-controls">
@@ -221,7 +256,7 @@ export function TimetablePage() {
             onChange={value => setWeek(Number(value))}
             options={weeks.length
               ? weeks.map(i => ({ value: String(i), label: `第 ${i} 周` }))
-              : [{ value: "", label: "暂无排课周" }]}
+              : [{ value: "", label: snapshot ? "暂无排课周" : "教学周" }]}
           />
           <button
             type="button"
@@ -236,7 +271,7 @@ export function TimetablePage() {
             type="button"
             className="tt-today"
             onClick={() => {
-              setTerm("");
+              selectTerm(todayTerm === data?.currentTerm ? "" : todayTerm ?? "");
               setWeek(null);
               setDay(((new Date(`${shanghaiDate()}T00:00:00Z`).getUTCDay() + 6) % 7) + 1);
             }}
@@ -249,7 +284,7 @@ export function TimetablePage() {
             type="button"
             data-tip="同步课表"
             aria-label="同步课表"
-            disabled={syncing}
+            disabled={syncing || (loading && !snapshot)}
             onClick={() => void manualSync()}
           >
             <RefreshCw size={17} className={syncing ? "spin" : ""} />
@@ -258,28 +293,27 @@ export function TimetablePage() {
       </div>
       <div className="tt-meta">
         <span>
-          {dateFor(1) ? `${dateFor(1)} 至 ${dateFor(7)} · ` : ""}{lessons.length} 条安排
+          {snapshot && <>{dateFor(1) ? `${dateFor(1)} 至 ${dateFor(7)} · ` : ""}{lessons.length} 条安排</>}
         </span>
         <span>
           {syncing
             ? "检查更新中"
-            : selected?.checkedAt
-              ? `已检查 ${timestamp(selected.checkedAt)}`
-              : "尚未同步"}
+            : failure && snapshot ? "本次未更新，显示上次课表"
+            : checkedAt
+              ? `已检查 ${timestamp(checkedAt)}`
+              : loading ? "" : "尚未同步"}
         </span>
       </div>
-      {loading && !snapshot ? (
-        <div className="loading">正在读取课表...</div>
-      ) : !snapshot ? (
-        <div className="tt-empty">
-          {failed ? "课表读取失败" : "尚无本地课表"}
+      {!snapshot ? (
+        <div className="tt-empty panel" role="status">
+          {loading || syncing ? "正在查询课表…" : failure || "尚未获取该学期课表"}
           <button
             type="button"
             className="secondary-button"
-            disabled={syncing}
+            disabled={syncing || loading}
             onClick={() => void manualSync()}
           >
-            重新同步
+            重新查询
           </button>
         </div>
       ) : (
@@ -291,22 +325,16 @@ export function TimetablePage() {
             >
               <div className="tt-axis">
                 <div className="tt-day-heading">节次</div>
-                {Array.from({ length: maxPeriod }, (_, i) => {
-                  const p = snapshot.periods.find((p) => p.period === i + 1);
-                  return (
-                    <div className="tt-period" key={i}>
-                      <b>{i + 1}</b>
-                      {p ? (
-                        <small>
-                          {p.startTime}
-                          <br />
-                          {p.endTime}
-                        </small>
-                      ) : null}
-                    </div>
-                  );
-                })}
+                {pairs.map(({ start, end, first, last }) => (
+                  <div className="tt-period" key={start} style={{ gridRow: `span ${end - start + 1}` }}>
+                    <b>{periodLabel(start, end)}</b>
+                    {first && last && <small>{first.startTime}<br />{last.endTime}</small>}
+                  </div>
+                ))}
               </div>
+              {pairs.map(({ start }) => (
+                <div key={start} className="tt-divider" aria-hidden="true" style={{ gridRow: start + 1 }} />
+              ))}
               {weekdays.map((name, index) => {
                 const dayLessons = lessons.filter((l) => l.day === index + 1);
                 const layout = lessonLanes(dayLessons);
@@ -314,6 +342,7 @@ export function TimetablePage() {
                 return (
                   <div
                     key={name}
+                    style={{ gridColumn: index + 2 }}
                     className={`tt-day ${date === today ? "is-today" : ""}`}
                   >
                     <div className="tt-day-heading">
@@ -329,6 +358,7 @@ export function TimetablePage() {
                       {dayLessons.map((l) => (
                         <article
                           key={l.key}
+                          aria-label={`${l.name}，${lessonTime(l, snapshot.periods)}`}
                           className="tt-lesson"
                           style={{
                             background: `hsl(${tone(l.courseCode || l.name)} 24% 91%)`, borderColor: `hsl(${tone(l.courseCode || l.name)} 20% 70%)`,
@@ -336,10 +366,7 @@ export function TimetablePage() {
                             gridColumn: layout.lanes[l.key],
                           }}
                         >
-                          <LessonContent
-                            lesson={l}
-                            periods={snapshot.periods}
-                          />
+                          <LessonContent lesson={l} />
                         </article>
                       ))}
                     </div>
@@ -374,7 +401,7 @@ export function TimetablePage() {
                     className="tt-lesson"
                     style={{background: `hsl(${tone(l.courseCode || l.name)} 24% 91%)`, borderColor: `hsl(${tone(l.courseCode || l.name)} 20% 70%)`}}
                   >
-                    <LessonContent lesson={l} periods={snapshot.periods} />
+                    <LessonContent lesson={l} time={lessonTime(l, snapshot.periods)} />
                   </article>
                 ))}
               {!lessons.some((l) => l.day === day) ? (

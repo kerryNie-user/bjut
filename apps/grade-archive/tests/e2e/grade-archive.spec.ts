@@ -151,6 +151,7 @@ test("测试成绩区分空白和零分，刷新后恢复，重置回到实际�
   const results = page.locator(".trial-stats dd");
   const input = page.getByLabel("程序设计测试分");
   await expect(results).toHaveText(["90.0000", "90.0000", "0.0000", "2"]);
+  await expect(page.locator('[data-view="trial"]')).toHaveAttribute("data-phase", "current");
   const before = await input.boundingBox();
   await input.fill("101");
   await expect(input).toHaveAttribute("aria-invalid", "true");
@@ -191,10 +192,16 @@ test("学习通跨刷新记住下载范围、并发和勾选，只提交所选�
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/learning");
   const option = (name: string) => page.getByRole("checkbox", { name, exact: true });
+  const content = button("查询与下载内容");
+  await expect(option("资料")).toHaveCount(0);
+  await content.click();
   await option("资料").uncheck();
   await expect(button("下载在学课程")).toBeDisabled();
   await option("作业").check();
   await option("章节").check();
+  await expect(content).toHaveText("作业、章节");
+  await content.click();
+  await expect(content).toHaveAttribute("aria-expanded", "false");
   const count = page.getByRole("combobox", { name: "并发查询数量" });
   await count.click();
   await page.getByRole("option", { name: "5 门并发" }).click();
@@ -208,9 +215,13 @@ test("学习通跨刷新记住下载范围、并发和勾选，只提交所选�
   await expect(option("选择文件夹 章节")).toHaveJSProperty("indeterminate", true);
   await page.reload();
   await expect(count).toHaveText("5 门并发");
+  await expect(content).toHaveText("作业、章节");
+  await content.click();
   await expect(option("作业")).toBeChecked();
   await expect(option("章节")).toBeChecked();
   await expect(option("资料")).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(content).toHaveAttribute("aria-expanded", "false");
   await expect(option("选择 课件.ppt")).toBeChecked();
   await expect(option("选择 正文.txt")).not.toBeChecked();
   await expect(page.getByLabel("选择 题目.txt")).toBeChecked();
@@ -220,4 +231,344 @@ test("学习通跨刷新记住下载范围、并发和勾选，只提交所选�
   expect({ ...download, itemKeys: download!.itemKeys.toSorted() }).toEqual({
     scope: "homework-chapters", itemKeys: ["0", "3"], courseIds: ["a"], libraryId: "demo",
   });
+});
+
+test("学期加权与按学分累计值分开，断网刷新保留上次的数字", async ({ page }) => {
+  let offline = false;
+  const semester = (termCode: string, credits: number, score: number) => ({
+    termCode, termName: termCode, includedCredits: credits, weightedPoints: credits * score,
+    weightedAverage: score, completedCourseCount: 1, totalCourseCount: 1, pendingCount: 0,
+  });
+  await page.route("**/api/dashboard", route => offline ? route.abort() : route.fulfill({ json: {
+    weightedOnly: true, weightedAverage: 82, includedCredits: 5, weightedPoints: 410, pendingCount: 0,
+    completedCourseCount: 2, totalCourseCount: 2, recentCourses: [],
+    semesters: [semester("2025-2026-1", 4, 80), semester("2025-2026-2", 1, 90)],
+  } }));
+  await page.goto("/");
+  const score = page.locator(".score-face strong");
+  await expect(score).toHaveText("82.00");
+  await expect(page.locator(".dashboard-stats dd")).toHaveText(["5", "2 门"]);
+  await expect(page.locator(".chart-area circle")).toHaveCount(4);
+  await page.locator(".chart-area circle").last().hover({ force: true });
+  const tooltip = page.locator(".recharts-tooltip-wrapper");
+  await expect(tooltip).toContainText(/本学期\s*:\s*90\.00/);
+  await expect(tooltip).toContainText(/累计至本学期\s*:\s*82\.00/);
+  await page.mouse.move(0, 0);
+  offline = true;
+  await page.evaluate("sessionStorage.clear()");
+  await page.reload();
+  await expect(score).toHaveText("82.00");
+  await expect(page.locator(".recharts-line-curve")).toHaveCount(2);
+});
+
+test("设置在滚动时保持栏位对齐，旧值恢复和后台更新不会触发保存", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 540 });
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (request.method() !== "GET" && request.url().includes("/api/settings/")) writes.push(request.url());
+  });
+  const settings = { username: "test", hasPassword: true, weightedOnly: true, syncTime: "06:40",
+    localDomain: "school.local", baseUrl: "https://example.org/" };
+  await page.route("**/api/settings", route => route.fulfill({ json: settings }));
+  await page.goto("/settings");
+  const time = page.getByLabel("每日同步时间");
+  await expect(time).toHaveValue("06:40");
+  settings.syncTime = "07:10";
+  await page.reload();
+  await expect(time).toHaveValue("07:10");
+  const columns = async (selector: string) => Promise.all(
+    (await page.locator(selector).all()).map(async item => (await item.boundingBox())!.x),
+  );
+  const positions = async () => ({
+    title: await page.locator(".topbar h2").boundingBox(),
+    sidebar: await page.locator(".brand").boundingBox(),
+    icons: await columns(".settings-heading svg"),
+    actions: await columns(".settings-form > button"),
+  });
+  const before = await positions();
+  expect(before.actions).toHaveLength(5);
+  expect(new Set(before.icons).size).toBe(1);
+  expect(new Set(before.actions).size).toBe(1);
+  const restart = page.getByRole("button", { name: "重启服务" });
+  await expect(restart).not.toBeInViewport();
+  await restart.scrollIntoViewIfNeeded();
+  await expect(restart).toBeInViewport();
+  expect(await positions()).toEqual(before);
+  await page.waitForTimeout(700);
+  expect(writes).toEqual([]);
+});
+
+test("按钮悬停浮起、按下凹进、移开复原，减少动态效果时停用过渡", async ({ page }) => {
+  await page.goto("/courses");
+  const button = page.getByRole("button", { name: "测试成绩", exact: true });
+  await expect(button).toBeEnabled();
+  const box = await button.boundingBox();
+  const shadow = () => page.evaluate<string>('getComputedStyle(document.querySelector(".courses-main .secondary-button")).boxShadow');
+  const initial = await shadow();
+  expect(initial).toContain("rgb");
+  await button.hover();
+  await expect.poll(shadow).not.toBe(initial);
+  await page.waitForTimeout(340);
+  const raised = await shadow();
+  await page.mouse.down();
+  await expect.poll(shadow).not.toBe(raised);
+  await page.mouse.move(2, 2);
+  await page.mouse.up();
+  await expect.poll(shadow).toBe(initial);
+  expect(await button.boundingBox()).toEqual(box);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(button).toHaveCSS("transition-duration", "0s");
+});
+
+test("首次取数时保留原页，转场中侧栏静止，连点和后退只留下目标页面", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/settings", async route => {
+    await pending;
+    await route.fulfill({ json: { username: "test", hasPassword: true, weightedOnly: true,
+      localDomain: "school.local", baseUrl: "https://example.org/", syncTime: "08:30" } });
+  });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/courses");
+  const previous = page.getByRole("button", { name: "测试成绩" });
+  await expect(previous).toBeVisible();
+  const sidebar = page.locator(".sidebar");
+  const before = await sidebar.boundingBox();
+  const layers = page.locator("main > .view-stack > .view-layer");
+  const phase = (name: string) => page.locator('main > .view-stack > [data-phase="' + name + '"]');
+  const navigate = (name: string) => page.getByRole("link", { name, exact: true }).click();
+  const request = page.waitForRequest("**/api/settings");
+  await navigate("设置");
+  await request;
+  try {
+    await expect(phase("preparing")).toHaveAttribute("data-view", "/settings");
+    await expect(phase("preparing")).toBeHidden();
+    // Simulate a first visit with a slow response, well past the animation duration.
+    await page.waitForTimeout(1100);
+    await expect(previous).toBeVisible();
+    expect(await sidebar.boundingBox()).toEqual(before);
+  } finally { release(); }
+  await expect(phase("entering")).toHaveAttribute("data-view", "/settings");
+  await expect(phase("leaving")).toHaveAttribute("inert", "");
+  expect(await sidebar.boundingBox()).toEqual(before);
+  await navigate("成绩明细");
+  await navigate("设置");
+  await navigate("课表");
+  await expect(phase("current")).toHaveAttribute("data-view", "/timetable");
+  await expect(layers).toHaveCount(1);
+  expect(await sidebar.boundingBox()).toEqual(before);
+  await page.goBack();
+  await expect(phase("current")).toHaveAttribute("data-view", "/settings");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await navigate("成绩明细");
+  await expect(phase("current")).toHaveAttribute("data-view", "/courses");
+  await expect(layers).toHaveCount(1);
+  expect(await sidebar.boundingBox()).toEqual(before);
+});
+
+test("重新打开后直接恢复上次页面，第一次导航和回到总览都生效", async ({ page }) => {
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "设置" })).toBeVisible();
+  let dashboards = 0;
+  page.on("request", request => { if (request.url().endsWith("/api/dashboard")) dashboards++; });
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/settings$/);
+  const active = page.locator('main > .view-stack > [data-phase="current"]');
+  await expect(active).toHaveAttribute("data-view", "/settings");
+  expect(dashboards).toBe(0);
+  await page.getByRole("link", { name: "成绩明细" }).click();
+  await expect(active).toHaveAttribute("data-view", "/courses");
+  await page.getByRole("link", { name: "总览", exact: true }).click();
+  await expect(active).toHaveAttribute("data-view", "/");
+  await expect(page.getByRole("heading", { name: "成绩总览" })).toBeVisible();
+});
+
+test("课表合并每两节的起止时间，单节课和跨组连堂仍按实际节次排列", async ({ page }) => {
+  const term = { code: "2026-2027-2", year: 2026, semester: 2, startDate: null, maxWeek: 16 };
+  const periods = [
+    ["08:00", "08:45"], ["08:50", "09:35"], ["09:55", "10:40"],
+    ["10:45", "11:30"], ["13:30", "14:15"],
+  ].map(([startTime, endTime], i) => ({ campusId: "1", period: i + 1, startTime, endTime }));
+  const lesson = {
+    teacher: "教师", courseCode: "", location: "教室", campusId: "1", campus: "本部",
+    weeks: [1], weekText: "1周", note: "", startPeriod: 1,
+  };
+  const lessons = [
+    { ...lesson, key: "a", name: "单节课", day: 1, endPeriod: 1 },
+    { ...lesson, key: "b", name: "连堂课", day: 2, endPeriod: 4 },
+  ];
+  const revision = { id: 1, termCode: term.code, observedAt: "2026-12-27T04:30:00Z", lessonCount: 2, added: 2, removed: 0 };
+  await page.route("**/api/timetable**", route => route.fulfill({ json: {
+    currentTerm: term.code, terms: [{ ...term, checkedAt: revision.observedAt }],
+    snapshot: { term, revision, periods, lessons }, revisions: [revision],
+  } }));
+  await page.goto("/timetable");
+  const axis = page.locator(".tt-period");
+  await expect(axis.locator("b")).toHaveText(["1–2", "3–4", "5"]);
+  await expect(axis.first().locator("small")).toHaveText("08:00 09:35", { useInnerText: true });
+  const single = page.locator(".tt-desktop article").filter({ hasText: "单节课" });
+  const block = page.locator(".tt-desktop article").filter({ hasText: "连堂课" });
+  await expect(page.locator(".tt-desktop .tt-lesson-period")).toHaveCount(0);
+  await expect(single).toHaveAccessibleName("单节课，1 节 08:00–08:45");
+  await expect(block).toHaveAccessibleName("连堂课，1–4 节 08:00–11:30");
+  await expect(single).toHaveCSS("grid-row", "1 / 2");
+  await expect(block).toHaveCSS("grid-row", "1 / 5");
+  const first = (await axis.first().boundingBox())!;
+  const last = (await axis.last().boundingBox())!;
+  const span = (await block.boundingBox())!;
+  expect((await single.boundingBox())!.height).toBeLessThan(first.height);
+  expect(Math.abs(span.y - first.y)).toBeLessThan(8);
+  expect(Math.abs(span.y + span.height - last.y)).toBeLessThan(8);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByRole("tab", { name: "周二" }).click();
+  await expect(page.locator(".tt-agenda .tt-lesson-period")).toHaveText("1–4 节 08:00–11:30");
+});
+
+test("第二学期查询结果不稳定时可立即重试，直接链接和缓存都保留正确学期", async ({ page }) => {
+  const autumn = "2026-2027-1";
+  const spring = "2026-2027-2";
+  const checkedAt = "2026-12-27T04:30:00Z";
+  const term = (code: string) => ({
+    code, year: 2026, semester: code === autumn ? 1 : 2, startDate: null, maxWeek: 16, checkedAt,
+  });
+  let released = false;
+  let synced = false;
+  let queries = 0;
+  await page.route("**/api/sync-runs", route => route.fulfill({ json: [] }));
+  await page.route("**/api/timetable**", async route => {
+    const url = new URL(route.request().url());
+    const code = url.searchParams.get("term") ?? autumn;
+    if (url.pathname.endsWith("/sync")) {
+      if (code === spring) {
+        queries++;
+        if (!released) return route.fulfill({ status: 409, json: {
+          code: "TIMETABLE_NOT_OPEN", message: "该学期课表尚未开放查询，请稍后再试。",
+        } });
+        synced = true;
+      }
+      return route.fulfill({ json: { termCount: 1, lessonCount: 1 } });
+    }
+    const revision = { id: 1, termCode: code, observedAt: checkedAt, lessonCount: 1, added: 1, removed: 0 };
+    const available = code === autumn || synced;
+    return route.fulfill({ json: {
+      currentTerm: autumn, terms: synced ? [term(spring), term(autumn)] : [term(autumn)],
+      snapshot: available ? { term: term(code), revision, periods: [], lessons: [{
+        key: code, name: code === autumn ? "秋季示例课程" : "春季示例课程", teacher: "", courseCode: "",
+        location: "", campusId: "", campus: "", day: 1, startPeriod: 1, endPeriod: 2, weeks: [1], weekText: "1周", note: "",
+      }] } : null, revisions: available ? [revision] : [],
+    } });
+  });
+  await page.goto("/timetable");
+  const menu = page.getByRole("combobox", { name: "学期" });
+  const second = async () => {
+    await menu.click();
+    await page.getByRole("option", { name: "2026-2027 · 第 2 学期" }).click();
+  };
+  await expect(page.locator(".tt-desktop")).toContainText("秋季示例课程");
+  await page.evaluate("sessionStorage.removeItem('bjut:academic-auto-blocked')");
+  await second();
+  await expect(menu).toContainText("第 2 学期");
+  await expect(page.locator(".tt-empty.panel")).toContainText("本次未获取到该学期课表");
+  await expect(page.locator(".tt-meta")).not.toContainText("0 条安排");
+  await expect(page.locator(".academic-status")).not.toContainText("失败");
+  await page.getByRole("button", { name: "今天" }).click();
+  await expect(menu).toContainText("第 1 学期");
+  await expect(page.locator(".tt-desktop")).toContainText("秋季示例课程");
+  await second();
+  await expect(page.locator(".tt-empty.panel")).toContainText("本次未获取到该学期课表");
+  const retry = page.getByRole("button", { name: "重新查询" });
+  await expect(retry).toBeEnabled();
+  expect(queries).toBe(2);
+  released = true;
+  await retry.click();
+  await expect(page.locator(".tt-desktop")).toContainText("春季示例课程");
+  await expect(page.locator(".tt-empty.panel")).toHaveCount(0);
+  expect(queries).toBe(3);
+  await expect(page).toHaveURL(/timetable\?term=2026-2027-2$/);
+  released = false;
+  await page.getByRole("button", { name: "同步课表" }).click();
+  await expect(page.locator(".tt-meta")).toContainText("显示上次课表");
+  await expect(page.locator(".tt-desktop")).toContainText("春季示例课程");
+  await page.reload();
+  await expect(menu).toContainText("第 2 学期");
+  await expect(page.locator(".tt-desktop")).toContainText("春季示例课程");
+  await expect(page.getByText(/尚未开放/)).toHaveCount(0);
+});
+
+test("排名曲线和明细均截至开学前一学期，离线重开保留筛选和记录", async ({ page }) => {
+  const metric = { value: 89.9, majorRank: 7, majorPercent: "7.00%", classRank: 2 };
+  const row = {
+    termCode: "2025-2026-2", recordedAt: "2026-03-20 12:00:00", majorSize: 100, classSize: 29,
+    weighted: metric, average: metric, weightedGpa: { ...metric, value: 3.88, majorRank: 4 }, averageGpa: metric,
+  };
+  const earlier = { ...row, termCode: "2025-2026-1", recordedAt: "2025-10-08 08:00:00",
+    weighted: { ...metric, majorRank: 9 } };
+  let offline = false;
+  await page.route("**/api/dashboard", route => offline ? route.abort() : route.fulfill({ json: {
+    weightedOnly: true, weightedAverage: 89, includedCredits: 2, weightedPoints: 178, pendingCount: 0,
+    completedCourseCount: 2, totalCourseCount: 2, recentCourses: [],
+    semesters: [earlier, row].map(({ termCode }, i) => ({
+      termCode, termName: termCode, weightedPoints: 88 + i * 2, includedCredits: 1, weightedAverage: 88 + i * 2,
+      completedCourseCount: 1, totalCourseCount: 1, pendingCount: 0,
+    })),
+    rankings: {
+      preview: { stale: false, rows: [row, earlier] },
+      result: { stale: false, rows: [{ ...row, recordedAt: "2026-03-30 12:00:00" }] },
+    },
+  } }));
+  const choose = async (control: string, name: string) => {
+    await page.getByRole("combobox", { name: control }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  await page.goto("/");
+  const rows = page.locator(".grade-rankings tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.locator("td:first-child")).toHaveText(["2025–2026 秋季", "2024–2025 春季"]);
+  const chart = page.locator(".chart-area");
+  await expect(page.locator(".legend-rank")).toContainText("专业排名（累计加权，含通识）");
+  await expect(chart.locator(".recharts-line-curve")).toHaveCount(3);
+  const dots = chart.locator("circle.recharts-line-dot");
+  await expect(dots).toHaveCount(6);
+  const rankY = async (i: number) => Number(await dots.nth(i).getAttribute("cy"));
+  expect(await rankY(5)).toBeLessThan(await rankY(4));
+  await dots.last().hover({ force: true });
+  const tooltip = chart.locator(".recharts-tooltip-wrapper");
+  await expect(tooltip).toContainText("第 7 名");
+  await expect(tooltip).toContainText("2026-03-30 统计");
+  await expect(tooltip).toContainText("2025 秋");
+  await expect(tooltip).toContainText("88.00");
+  await dots.nth(1).hover({ force: true });
+  await expect(tooltip).toContainText("2026 春");
+  await expect(tooltip).toContainText("89.00");
+  await expect(tooltip).not.toContainText("专业排名");
+  const type = page.getByRole("combobox", { name: "统计类型" });
+  await type.click();
+  await expect(type).toHaveAttribute("aria-expanded", "true");
+  await type.click();
+  await expect(type).toHaveAttribute("aria-expanded", "false");
+  await choose("截至学期", "2025–2026 秋季");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("上升 2 名");
+  await expect(rows).toContainText("7 / 100");
+  await expect(rows).toContainText("2 / 29");
+  await choose("排名指标", "加权绩点");
+  await expect(rows).toContainText("4 / 100");
+  await dots.last().hover({ force: true });
+  await expect(tooltip).toContainText("第 7 名");
+  await choose("统计类型", "结果查询");
+  await expect(rows).toContainText("2026-03-30");
+  await choose("截至学期", "2025–2026 秋季");
+  offline = true;
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.reload();
+  await expect(rows).toContainText("2026-03-30");
+  await expect(rows).toContainText("3.88");
+  const through = page.getByRole("combobox", { name: "截至学期" });
+  await expect(through).toContainText("2025–2026 秋季");
+  await expect(page.getByRole("combobox", { name: "统计类型" })).toContainText("结果查询");
+  expect(await page.evaluate("document.body.scrollWidth <= window.innerWidth")).toBe(true);
+  await page.evaluate(() => localStorage.setItem("bjut:rank:term", JSON.stringify("2025-2026-2")));
+  await page.reload();
+  await expect(through).toContainText("2025–2026 秋季");
+  await expect(rows).toContainText("2026-03-30");
 });

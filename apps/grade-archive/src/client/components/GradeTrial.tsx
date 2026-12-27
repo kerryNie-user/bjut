@@ -1,11 +1,12 @@
 import { ArrowLeft, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { z } from "zod";
 import { useStoredValue } from "../hooks/useStoredValue";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { trialRows, trialTotals, type TrialDraft } from "../../domain/grade-trial";
 import { describeSemester } from "../../domain/semester";
-import { getGradeTrial, saveGradeTrial } from "../api";
+import { snapshots, getGradeTrial, saveGradeTrial } from "../api";
 import { useApiQuery } from "../hooks/useApiQuery";
+import { useToast } from "./ToastProvider";
 import { Button } from "./ui/Button";
 import { Select } from "./ui/Select";
 import "../grade-trial.css";
@@ -29,10 +30,14 @@ function average(value: number | null) {
 type Data = Awaited<ReturnType<typeof getGradeTrial>>;
 
 function TrialSheet({ data }: { data: Data }) {
+  const { notify } = useToast();
   const [draft, setDraft] = useState(data.draft);
   const [term, setTerm] = useStoredValue("bjut:trial:" + data.owner + ":term", z.string(), "");
-  const [saving, setSaving] = useState("");
+  const [saving, setSaving] = useState<"idle" | "saving" | "failed">("idle");
   const latest = useRef(0);
+  useEffect(() => {
+    if (!latest.current) setDraft(data.draft);
+  }, [data.draft]);
   const [name, setName] = useState("");
   const [credits, setCredits] = useState("");
   const [inputs, setInputs] = useState<Record<string, string>>({});
@@ -50,12 +55,14 @@ function TrialSheet({ data }: { data: Data }) {
   async function change(next: TrialDraft) {
     const version = ++latest.current;
     setDraft(next);
-    setSaving("保存中…");
+    setSaving("saving");
     try {
       await saveGradeTrial(data.owner, next);
-      if (latest.current === version) setSaving("");
+      if (latest.current === version) setSaving("idle");
     } catch {
-      if (latest.current === version) setSaving("保存失败");
+      if (latest.current !== version) return;
+      setSaving("failed");
+      notify({ kind: "error", message: "测试成绩保存失败，请重试" });
     }
   }
 
@@ -92,8 +99,8 @@ function TrialSheet({ data }: { data: Data }) {
     <div className="trial-bar">
       <Select aria-label="测试学期" value={selected} options={terms.map(value => ({ value, label: termLabel(value) }))}
         onChange={setTerm} />
-      <span role="status">{badInput ? "分数范围为 0–100" : saving}</span>
-      {saving === "保存失败" && <Button onClick={() => void change(draft)}>重试</Button>}
+      <span role="status">{badInput ? "分数范围为 0–100" : saving === "saving" ? "保存中…" : ""}</span>
+      {saving === "failed" && <Button onClick={() => void change(draft)}>重新保存</Button>}
       <Button onClick={() => { setInputs({}); void change({ ...draft, scores: {} }); }}
         disabled={!Object.keys(draft.scores).length && !Object.keys(inputs).length}><RotateCcw size={14} />重置分数</Button>
     </div>
@@ -129,7 +136,7 @@ function TrialSheet({ data }: { data: Data }) {
 }
 
 export function GradeTrial({ onClose }: { onClose: () => void }) {
-  const { state, reload } = useApiQuery(getGradeTrial);
+  const { state, reload } = useApiQuery(getGradeTrial, snapshots.trial);
   return <section className="panel grade-trial">
     <div className="panel-heading"><h3>测试成绩</h3><Button onClick={onClose}><ArrowLeft size={15} />返回明细</Button></div>
     {state.status === "success" ? <TrialSheet key={state.data.owner} data={state.data} />

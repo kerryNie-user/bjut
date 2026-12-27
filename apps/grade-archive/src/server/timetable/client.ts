@@ -1,13 +1,15 @@
 import { z } from "zod";
 import {
   ParserChangedError,
-  RequestRejectedError,
+  RemoteRequestError,
   TimetableNotOpenError,
 } from "../../domain/errors.js";
+import { sortTermCodesNewestFirst } from "../../domain/semester.js";
 import type { TimetableData } from "../../domain/timetable.js";
 import { ZhengfangClient } from "../jwgl/client.js";
 import type { SyncCredentials } from "../sync/sync-service.js";
 import {
+  calendarTerm,
   parseCalendar,
   parseLessons,
   parsePeriods,
@@ -18,6 +20,7 @@ export interface TimetableAdapter {
   fetch(
     credentials: SyncCredentials,
     termCode?: string,
+    latestCached?: string,
   ): Promise<{ currentTerm: string; schedules: TimetableData[] }>;
 }
 export class ZhengfangTimetableClient implements TimetableAdapter {
@@ -27,12 +30,40 @@ export class ZhengfangTimetableClient implements TimetableAdapter {
       "withSession"
     > = new ZhengfangClient(),
   ) {}
-  fetch(credentials: SyncCredentials, termCode?: string) {
+  fetch(credentials: SyncCredentials, termCode?: string, latestCached?: string) {
     return this.client.withSession(credentials, async (session, base) => {
-      const page = await session.request(
-        new URL("/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151", base).href,
-      );
-      const current = parseTimetablePage(await page.text());
+      const indexUrl = new URL("/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151", base).href;
+      const queryHeaders = {
+        "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "x-requested-with": "XMLHttpRequest",
+        referer: indexUrl,
+      };
+      let calendarHtml = "";
+      try {
+        const response = await session.request(new URL("/xtgl/index_cxAreaFive.html", base).href);
+        calendarHtml = await response.text();
+      } catch (error) {
+        if (!(error instanceof RemoteRequestError)) throw error;
+      }
+
+      // 指定学期直接查询，页面默认值和入学年份只用于发现学期。
+      const candidates = new Set<string>();
+      if (termCode) {
+        candidates.add(termCode);
+      } else {
+        const calendarCode = calendarTerm(calendarHtml);
+        if (calendarCode) candidates.add(calendarCode);
+        if (latestCached) candidates.add(latestCached);
+        try {
+          const page = await session.request(indexUrl);
+          candidates.add(parseTimetablePage(await page.text()).code);
+        } catch (error) {
+          if (!candidates.size || !(error instanceof ParserChangedError || error instanceof RemoteRequestError)) throw error;
+        }
+      }
+      const [first] = sortTermCodesNewestFirst([...candidates]);
+      if (!first) throw new ParserChangedError("无法确定课表学期");
+
       const query = async (year: number, semester: number) => {
         const body = new URLSearchParams({
           xnm: String(year),
@@ -47,7 +78,7 @@ export class ZhengfangTimetableClient implements TimetableAdapter {
           {
             method: "POST",
             body,
-            headers: { "content-type": "application/x-www-form-urlencoded" },
+            headers: queryHeaders,
           },
         );
         const payload: unknown = await response.json();
@@ -56,7 +87,7 @@ export class ZhengfangTimetableClient implements TimetableAdapter {
             xsxx: z.object({
               XNM: z.coerce.number(),
               XQM: z.string(),
-              NJDM_ID: z.coerce.number().int().min(2000).max(current.year),
+              NJDM_ID: z.coerce.number().int().min(2000).optional().catch(undefined),
             }),
           })
           .safeParse(payload);
@@ -68,35 +99,21 @@ export class ZhengfangTimetableClient implements TimetableAdapter {
           throw new ParserChangedError("课表返回学期与请求不一致");
         return { payload, admissionYear: identity.data.xsxx.NJDM_ID };
       };
-      const initial = await query(current.year, current.semester);
-      const available = [];
-      for (let year = current.year; year >= initial.admissionYear; year--)
-        for (const semester of [2, 1]) {
-          if (year === current.year && semester > current.semester) continue;
-          available.push({
-            year,
-            semester,
-            code: `${year}-${year + 1}-${semester}`,
-          });
+      const firstYear = Number(first.slice(0, 4));
+      const firstSemester = Number(first.at(-1));
+      const initial = await query(firstYear, firstSemester);
+      if (!termCode && initial.admissionYear) {
+        for (let year = firstYear; year >= initial.admissionYear; year--) {
+          for (const semester of [2, 1]) {
+            if (year === firstYear && semester >= firstSemester) continue;
+            candidates.add(`${year}-${year + 1}-${semester}`);
+          }
         }
-      if (termCode && !available.some((t) => t.code === termCode))
-        throw new RequestRejectedError(
-          "INVALID_REQUEST",
-          "该学期不在入学至当前学期范围内",
-        );
-      const calendarResponse = await session.request(
-        new URL("/xtgl/index_cxAreaFive.html", base).href,
-      );
-      const calendarHtml = await calendarResponse.text();
+      }
       const schedules: TimetableData[] = [];
-      let currentTerm: string | undefined;
-      for (const term of available) {
-        // A historical refresh must still preserve the newest available default.
-        if (termCode && currentTerm && term.code !== termCode) continue;
-        const raw =
-          term.code === current.code
-            ? initial
-            : await query(term.year, term.semester);
+      for (const code of sortTermCodesNewestFirst([...candidates])) {
+        const term = { code, year: Number(code.slice(0, 4)), semester: Number(code.at(-1)) };
+        const raw = term.code === first ? initial : await query(term.year, term.semester);
         let lessons;
         try {
           lessons = parseLessons(raw.payload);
@@ -105,8 +122,6 @@ export class ZhengfangTimetableClient implements TimetableAdapter {
           // Do not turn an unavailable term into an empty, destructive revision.
           continue;
         }
-        currentTerm ??= term.code;
-        if (termCode && term.code !== termCode) continue;
         const periods = [];
         for (const campusId of new Set(
           lessons.filter((l) => l.day !== null).map((l) => l.campusId),
@@ -115,7 +130,7 @@ export class ZhengfangTimetableClient implements TimetableAdapter {
             new URL("/kbcx/xskbcx_cxRjc.html", base).href,
             {
               method: "POST",
-              headers: { "content-type": "application/x-www-form-urlencoded" },
+              headers: queryHeaders,
               body: new URLSearchParams({
                 xnm: String(term.year),
                 xqm: term.semester === 1 ? "3" : "12",
@@ -125,7 +140,13 @@ export class ZhengfangTimetableClient implements TimetableAdapter {
           );
           periods.push(...parsePeriods(await response.json(), campusId));
         }
-        const calendar = parseCalendar(calendarHtml, term.code);
+        // 校历缺失时保留原有开学日期，已核实的课程仍可更新。
+        let calendar;
+        try {
+          calendar = parseCalendar(calendarHtml, term.code);
+        } catch (error) {
+          if (!(error instanceof ParserChangedError)) throw error;
+        }
         schedules.push({
           term: {
             ...term,
@@ -139,7 +160,8 @@ export class ZhengfangTimetableClient implements TimetableAdapter {
           periods,
         });
       }
-      if (!currentTerm || schedules.length === 0) throw new TimetableNotOpenError("暂无已开放的课表学期，请稍后再试。");
+      const currentTerm = schedules[0]?.term.code;
+      if (!currentTerm) throw new TimetableNotOpenError("本次未获取到课表，请稍后重试。");
       return { currentTerm, schedules };
     });
   }

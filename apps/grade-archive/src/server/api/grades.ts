@@ -8,6 +8,7 @@ import { calculateGradeSummary, calculateSemesterSummaries } from "../../domain/
 import { RequestRejectedError } from "../../domain/errors.js";
 import type { CourseRepository } from "../db/course-repository.js";
 import type { SettingsRepository } from "../db/settings-repository.js";
+import { readRankings } from "../db/ranking-history.js";
 
 interface GradeRouteServices {
   readonly courses: CourseRepository;
@@ -41,6 +42,7 @@ export function registerGradeRoutes(app: FastifyInstance, services: GradeRouteSe
       completedCourseCount: courses.filter((course) => course.scoreNumeric !== null).length,
       totalCourseCount: courses.length,
       semesters: calculateSemesterSummaries(courses, scope),
+      rankings: readRankings(services.settings, services.settings.get("username") ?? ""),
       recentCourses: courses.filter((course) => course.scoreNumeric !== null).toReversed().slice(0, 5),
     };
   });

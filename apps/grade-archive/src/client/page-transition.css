@@ -1,0 +1,102 @@
+.view-stack {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  isolation: isolate;
+}
+.view-layer {
+  min-width: 0;
+  display: flow-root;
+  transform-origin: 50% min(34vh, 50%);
+}
+.view-layer:is([data-phase="preparing"], [data-phase="leaving"]) {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.view-layer[data-phase="preparing"] { visibility: hidden; }
+.view-layer[data-phase="entering"] { position: relative; }
+.view-layer[data-phase="leaving"] { opacity: 0; }
+
+@media (min-width: 821px) {
+  .page > .view-stack, .page > .view-stack > .view-layer { height: 100%; }
+  .page > .view-stack > .view-layer {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    padding: 20px var(--gutter) var(--gutter) 18px;
+    scroll-padding: 20px;
+  }
+}
+@media (max-width: 820px) {
+  .page { overflow: clip; overflow-clip-margin: 14px; }
+  .page > .view-stack { min-height: 60dvh; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .view-layer[data-phase="leaving"] { animation: view-sink 264ms both; }
+  .view-layer[data-phase="entering"] {
+    animation: view-rise 480ms both;
+    background: var(--surface);
+  }
+  @supports (mask-image: linear-gradient(black, transparent)) {
+    .page > .view-stack > .view-layer[data-phase="entering"] {
+      mask-image: linear-gradient(#000 48%, transparent 52%);
+      mask-size: 100% 360%;
+      mask-repeat: no-repeat;
+    }
+  }
+  .view-layer[data-phase="leaving"] :where(.panel, .tt-desktop, .tt-mobile, .error-state) {
+    animation: soften-edge 245ms ease-in both;
+  }
+  .view-layer[data-phase="entering"] :where(.panel, .tt-desktop, .tt-mobile, .error-state) {
+    animation: form-edge 450ms var(--relief-ease) both;
+  }
+}
+
+/* The outgoing surface remains solid until the incoming one starts covering it. */
+@keyframes view-sink {
+  0% { opacity: 1; transform: none; animation-timing-function: ease-in; }
+  44% { opacity: .96; transform: translateY(3px) scale(.982); }
+  80% { opacity: .72; transform: translateY(7px) scale(.959); }
+  100% { opacity: 0; transform: translateY(8px) scale(.95); }
+}
+@keyframes view-rise {
+  0%, 13% { opacity: 0; mask-position: 0 80%; transform: translateY(8px) scale(.95); }
+  27% { opacity: 1; mask-position: 0 62%; transform: translateY(5px) scale(.974); animation-timing-function: ease-in-out; }
+  48% { opacity: 1; mask-position: 0 20%; transform: translateY(1px) scale(.992); }
+  74% { opacity: 1; mask-position: 0 20%; transform: translateY(-1px) scale(1.006); }
+  100% { opacity: 1; mask-position: 0 20%; transform: none; }
+}
+@keyframes soften-edge {
+  from { box-shadow: var(--raised); }
+  60% { box-shadow: var(--relief-flat); }
+  to { box-shadow: var(--relief-down); }
+}
+@keyframes form-edge {
+  0%, 16% { box-shadow: var(--relief-down); }
+  35% { box-shadow: var(--relief-flat); }
+  77% { box-shadow: -9px -9px 19px #ffffffed, 10px 11px 20px #a6b8d082, inset 1px 1px 2px #fff9; }
+  100% { box-shadow: var(--raised); }
+}
+
+/* Only a slow first visit needs a progress cue. Keep it outside the page flow. */
+.view-stack[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0 18px auto;
+  height: 2px;
+  border-radius: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 25%, var(--accent), transparent 75%) 50% 0 / 70% 100% no-repeat;
+  opacity: .55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .view-stack[aria-busy="true"]::after { animation: view-wait 1.3s ease-in-out 300ms infinite both; }
+}
+@keyframes view-wait {
+  0% { opacity: 0; background-position-x: -125%; }
+  45% { opacity: .65; }
+  100% { opacity: 0; background-position-x: 225%; }
+}

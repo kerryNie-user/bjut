@@ -209,7 +209,8 @@ describe("Zhengfang session", () => {
         username: "student",
         password: "secret",
       };
-      const grades = await client.fetchGrades(credentials);
+      const { courses: grades, rankings } = await client.fetchGrades(credentials);
+      expect(rankings).toEqual({ preview: null, result: null });
       expect(grades).toHaveLength(2);
       expect(grades).toMatchObject([
         { category: "学科基础必修课", inclusionStatus: "included", inclusionSource: "rule" },

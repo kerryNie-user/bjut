@@ -1,14 +1,79 @@
-import { UpdateButton } from './ui/Button';
-import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, KeyRound } from 'lucide-react';
-import { learningCall } from '../learning-api';
-export function LearningAccountSettings(){
- const [success,setSuccess]=useState(0);const [pathSuccess,setPathSuccess]=useState(0);
- const [phone,setPhone]=useState('');const [password,setPassword]=useState('');const [visible,setVisible]=useState(false);const [busy,setBusy]=useState(false);const [saved,setSaved]=useState(false);const [message,setMessage]=useState('');const edited=useRef(false);const [root,setRoot]=useState('');const [pathBusy,setPathBusy]=useState(false);
- useEffect(()=>{let alive=true;void learningCall('').then(data=>{if(!alive)return;setSaved(!!data.saved);setRoot(data.root??'');if(!edited.current)setPhone(data.phone??'');}).catch(()=>{});return()=>{alive=false;};},[]);
- async function save(){if(busy)return;const submitted=password;setBusy(true);setMessage('正在保存并连接学习通…');try{await learningCall('/login',{phone:phone.trim(),password:submitted});setSaved(true);setPassword(current=>current===submitted?'':current);setVisible(false);setMessage('');setSuccess(value=>value+1);}catch(error){setMessage(error instanceof Error?error.message:'保存失败');}finally{setBusy(false);}}
- return <section id="learning-account" className="panel settings-section"><div className="settings-heading"><KeyRound size={18}/><div><h3>学习通账号</h3><span>{saved?'账号已保存':'未配置'}</span></div></div>
- <form noValidate className="settings-form credentials-form" onSubmit={e=>{e.preventDefault();void save();}}><label><span>学习通手机号</span><input aria-label="学习通手机号" autoComplete="username" inputMode="tel" value={phone} onChange={e=>{edited.current=true;setPhone(e.target.value);}} required/></label><label><span>学习通密码</span><span className="password-input"><input aria-label="学习通密码" autoComplete="current-password" type={visible?'text':'password'} placeholder={saved?'输入新密码以更新':'输入密码'} value={password} onChange={e=>setPassword(e.target.value)} required/><button type="button" className="password-toggle" aria-label={visible?'隐藏学习通密码':'显示学习通密码'} aria-pressed={visible} onClick={()=>setVisible(!visible)}>{visible?<Eye size={17}/>:<EyeOff size={17}/>}</button></span></label><div className="form-actions"><UpdateButton type="submit" variant="primary" busy={busy} success={success} disabled={!phone.trim()||!password}>保存学习通账号</UpdateButton></div></form>
- <form noValidate className="settings-form learning-directory-form" onSubmit={e=>{e.preventDefault();setPathBusy(true);void learningCall('/settings',{root}).then(()=>{setMessage('');setPathSuccess(value=>value+1);}).catch(e=>setMessage(e.message)).finally(()=>setPathBusy(false));}}><label className="wide-field"><span>资料下载目录</span><input aria-label="资料下载目录" value={root} onChange={e=>setRoot(e.target.value)} required/></label><div className="form-actions"><UpdateButton type="submit" busy={pathBusy} success={pathSuccess} disabled={!root.trim()}>保存目录</UpdateButton></div></form>
- {message&&<p role="status">{message}</p>}</section>;
+import { BookOpen } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
+import { learningCall } from "../learning-api";
+import { LEARNING_REFRESH_EVENT } from "../learning-status";
+import { clearPageCache, pageCache } from "../page-cache";
+import { AccountForm, SettingsSection } from "./SettingsSection";
+import { useToast } from "./ToastProvider";
+import { Button } from "./ui/Button";
+
+const account = z.object({ phone: z.string().default(""), root: z.string().default(""), saved: z.boolean().default(false) });
+const cache = pageCache("settings", account, "learning");
+
+export function LearningAccountSettings() {
+  const { notify } = useToast();
+  const [profile, setProfile] = useState(() => cache.read() ?? account.parse({}));
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState<"account" | "directory" | null>(null);
+  const edited = useRef({ phone: false, root: false });
+
+  useEffect(() => {
+    let alive = true;
+    void learningCall("").then(data => {
+      if (!alive) return;
+      if (!data.loggedIn && (data.busy || data.loginError) && !data.phone) return;
+      const next = account.parse(data);
+      cache.write(next);
+      setProfile(current => ({
+        saved: next.saved,
+        phone: edited.current.phone ? current.phone : next.phone,
+        root: edited.current.root ? current.root : next.root,
+      }));
+    }).catch(() => {
+      if (alive && !cache.read()) notify({ kind: "error", message: "学习通设置暂时无法读取" });
+    });
+    return () => { alive = false; };
+  }, [notify]);
+
+  function edit(field: "phone" | "root", value: string) {
+    edited.current[field] = true;
+    setProfile(current => ({ ...current, [field]: value }));
+  }
+
+  async function save(target: "account" | "directory") {
+    if (busy) return;
+    setBusy(target);
+    try {
+      const previous = cache.read() ?? account.parse({});
+      if (target === "account") {
+        await learningCall("/login", { phone: profile.phone.trim(), password });
+        if (previous.phone !== profile.phone.trim()) clearPageCache("learning");
+        cache.write({ ...previous, saved: true, phone: profile.phone.trim() });
+        setProfile(current => ({ ...current, saved: true }));
+        setPassword(current => current === password ? "" : current);
+        notify({ kind: "success", message: "学习通账号已保存" });
+      } else {
+        await learningCall("/settings", { root: profile.root });
+        cache.write({ ...previous, root: profile.root });
+        notify({ kind: "success", message: "下载目录已保存" });
+      }
+      window.dispatchEvent(new Event(LEARNING_REFRESH_EVENT));
+    } catch (error) {
+      notify({ kind: "error", message: error instanceof Error ? error.message : "保存失败" });
+    } finally { setBusy(null); }
+  }
+
+  return <SettingsSection id="learning-account" title="学习通账号" icon={BookOpen}
+    detail={<span>{profile.saved ? "账号已保存" : "未配置"}</span>}>
+    <AccountForm name="学习通手机号" phone username={profile.phone} onUsername={value => edit("phone", value)}
+      password={password} onPassword={setPassword} saved={profile.saved} busy={busy === "account"}
+      disabled={!!busy} onSubmit={() => void save("account")} />
+    <form className="settings-form" onSubmit={event => { event.preventDefault(); void save("directory"); }}>
+      <label className="wide-field"><span>资料下载目录</span>
+        <input aria-label="资料下载目录" value={profile.root} onChange={event => edit("root", event.target.value)} required />
+      </label>
+      <Button type="submit" busy={busy === "directory"} disabled={!!busy || !profile.root.trim()}>保存目录</Button>
+    </form>
+  </SettingsSection>;
 }

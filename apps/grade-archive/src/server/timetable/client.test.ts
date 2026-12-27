@@ -6,12 +6,12 @@ import { TimetableRepository } from "./repository.js";
 
 const futureTerm = "2026-2027-2";
 const openTerms = ["2026-2027-1", "2025-2026-2", "2025-2026-1", "2024-2025-2", "2024-2025-1"];
-function timetableFixture({ closed = [futureTerm], transform = (_term: string, payload: Record<string, unknown>) => payload } = {}) {
+function timetableFixture({ closed = [futureTerm], year = 2026, calendar = "校历不可用", transform = (_term: string, payload: Record<string, unknown>) => payload } = {}) {
   const queries: string[] = [];
   const session = new CookieSession(async (url, init) => {
     const path = new URL(url).pathname;
-    if (path.includes("Index")) return new Response('<select id="xnm"><option selected value="2026">2026</option></select><select id="xqm"><option selected value="12">2</option></select>');
-    if (path.includes("AreaFive")) return new Response("校历不可用");
+    if (path.includes("Index")) return new Response(`<select id="xnm"><option selected value="${year}">${year}</option></select><select id="xqm"><option selected value="12">2</option></select>`);
+    if (path.includes("AreaFive")) return new Response(calendar);
     if (path.includes("cxXsgrkb")) {
       const body = new URLSearchParams(String(init?.body));
       const year = Number(body.get("xnm"));
@@ -27,7 +27,7 @@ function timetableFixture({ closed = [futureTerm], transform = (_term: string, p
     throw new Error(`Unexpected fixture path ${path}`);
   });
   const client = new ZhengfangTimetableClient({ withSession: async (_credentials, operation) => operation(session, "https://jwglxt.bjut.edu.cn/") });
-  return { queries, fetch: (term?: string) => client.fetch({ baseUrl: "https://jwglxt.bjut.edu.cn/", username: "fixture", password: "fixture" }, term) };
+  return { queries, fetch: (term?: string, latestCached?: string) => client.fetch({ baseUrl: "https://jwglxt.bjut.edu.cn/", username: "fixture", password: "fixture" }, term, latestCached) };
 }
 
 it("skips the unopened future default, synchronizes five open terms and preserves skipped cached revisions", async () => {
@@ -44,27 +44,54 @@ it("skips the unopened future default, synchronizes five open terms and preserve
     const cached = repository.view(futureTerm).snapshot;
     repository.save(result.schedules, result.currentTerm);
     expect(repository.view(futureTerm).snapshot).toEqual(cached);
-    expect(repository.view().snapshot?.term.code).toBe(openTerms[0]);
+    expect(repository.view().snapshot).toEqual(cached);
   } finally { db.close(); }
 });
 
-it("uses the newest open term as the default while explicitly refreshing an older term", async () => {
-  const h = timetableFixture();
-  const result = await h.fetch("2025-2026-1");
+it("refreshes only the requested term, even outside the menu and without an admission year", async () => {
+  for (const code of ["2026-2027-1", "2025-2026-1", "2023-2024-2"]) {
+    const h = timetableFixture({ year: 2025, transform: (_term, payload) => ({
+      ...payload, xsxx: { ...payload.xsxx as object, NJDM_ID: undefined },
+    }) });
+    const result = await h.fetch(code);
+    expect(result.schedules.map(schedule => schedule.term.code)).toEqual([code]);
+    expect(h.queries).toEqual([code]);
+  }
+});
+
+it("discovers the new term from the calendar when the selector still points at last spring", async () => {
+  const calendar = '<table><thead><tr><th>2026-2027学年1学期</th></tr><tr><th>1</th></tr></thead><tbody><tr><td id="2026-09-07"></td></tr></tbody></table>';
+  const h = timetableFixture({ year: 2025, calendar });
+  const result = await h.fetch();
+  expect(h.queries).toEqual(openTerms);
   expect(result.currentTerm).toBe("2026-2027-1");
-  expect(result.schedules.map(schedule => schedule.term.code)).toEqual(["2025-2026-1"]);
-  expect(h.queries).toEqual([futureTerm, "2026-2027-1", "2025-2026-1"]);
+  expect(result.schedules[0]?.term.startDate).toBe("2026-09-07");
+});
+
+it("rechecks a newer local schedule even if the calendar is missing and default has regressed", async () => {
+  const h = timetableFixture({ year: 2025 });
+  const result = await h.fetch(undefined, "2026-2027-1");
+  expect(h.queries).toEqual(openTerms);
+  expect(result.currentTerm).toBe("2026-2027-1");
+});
+
+it("keeps verified lessons when the optional calendar is missing week dates", async () => {
+  const calendar = "<table><thead><tr><th>2026-2027学年1学期</th></tr></thead></table>";
+  const h = timetableFixture({ calendar });
+  const result = await h.fetch("2026-2027-1");
+  expect(result.schedules[0]?.term.startDate).toBeNull();
+  expect(result.schedules[0]?.lessons).toHaveLength(1);
 });
 
 it("reports an explicitly requested unopened term instead of returning a successful empty batch", async () => {
   const h = timetableFixture();
-  await expect(h.fetch(futureTerm)).rejects.toMatchObject({ code: "TIMETABLE_NOT_OPEN", message: expect.stringContaining("尚未开放") });
+  await expect(h.fetch(futureTerm)).rejects.toMatchObject({ code: "TIMETABLE_NOT_OPEN", message: expect.stringContaining("本次未获取到该学期课表") });
   expect(h.queries).toEqual([futureTerm]);
 });
 
 it("reports when all semesters are unopened rather than saving an empty sync", async () => {
   const h = timetableFixture({ closed: [futureTerm, ...openTerms] });
-  await expect(h.fetch()).rejects.toMatchObject({ code: "TIMETABLE_NOT_OPEN", message: expect.stringContaining("暂无已开放") });
+  await expect(h.fetch()).rejects.toMatchObject({ code: "TIMETABLE_NOT_OPEN", message: expect.stringContaining("本次未获取到课表") });
 });
 
 it.each([

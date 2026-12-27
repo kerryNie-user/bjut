@@ -1,8 +1,9 @@
-import { Suspense, useEffect, useState } from "react";
-import { getSyncRuns } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { getSyncRuns, snapshots } from "../api";
+import { PageTransition } from "./PageTransition";
 import { LearningProgress } from './LearningProgress';
 import { BookOpen, TableProperties, CalendarDays, ClipboardList, LayoutDashboard, Mail, Settings, Wifi } from "lucide-react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, useOutlet, useLocation } from "react-router-dom";
 
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
 import "../network-status.css";
@@ -43,21 +44,57 @@ const titles: Readonly<Record<string, string>> = {
 
 function NetworkStatus() {
   const { state } = useNetworkStatus();
-  const tone = state.status === "success" ? (state.data.error ? "error" : state.data.state === "unknown" && state.data.checking ? "loading" : state.data.state) : state.status;
+  const tone = state.status === "success" ? (state.data.error ? "error" : state.data.cached ? "loading" : state.data.state === "unknown" && state.data.checking ? "loading" : state.data.state) : state.status;
   const label = state.status === "loading" ? "检查中" : state.status === "error" ? "状态不可用" : networkLabel(state.data);
   return <div className={`network-status ${tone}`} role="status" aria-label="网络状态"><i />{label}</div>;
 }
 
+const academicStates = {
+  succeeded: ["green", "上次教务同步成功"],
+  failed: ["red", "上次教务同步失败"],
+  running: ["yellow", "教务同步中"],
+  waiting: ["yellow", "尚无教务同步记录"],
+} as const;
+
 function AcademicStatus() {
-  const [state,setState]=useState('waiting');
-  useEffect(()=>{const update=(event:Event)=>setState((event as CustomEvent<string>).detail);window.addEventListener('bjut:academic-status',update);return()=>window.removeEventListener('bjut:academic-status',update);},[]);
-  useEffect(()=>{let alive=true;let timer:ReturnType<typeof setTimeout>;const poll=async()=>{try{const runs=await getSyncRuns();if(alive)setState(runs[0]?.status??'waiting');}catch{if(alive)setState('failed');}finally{if(alive)timer=setTimeout(poll,5000);}};void poll();return()=>{alive=false;clearTimeout(timer);};},[]);
-  const color=state==='succeeded'?'green':state==='failed'?'red':'yellow';
-  return <div className={`academic-status ${color}`} role="status" aria-label="教务同步状态"><i/>{state==='succeeded'?'上次教务同步成功':state==='failed'?'上次教务同步失败':state==='running'?'教务同步中':'尚无教务同步记录'}</div>;
+  const [state, setState] = useState<keyof typeof academicStates>(() => snapshots.syncStatus.read() ?? "waiting");
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    function update(event: Event) {
+      setState((event as CustomEvent<keyof typeof academicStates>).detail);
+    }
+    async function poll() {
+      try {
+        const latest = (await getSyncRuns())[0]?.status;
+        if (alive) {
+          if (latest) snapshots.syncStatus.write(latest);
+          else snapshots.syncStatus.remove();
+          setState(latest ?? "waiting");
+        }
+      } catch { /* Keep the last known sync state while the local API reconnects. */ }
+      finally { if (alive) timer = setTimeout(poll, 5000); }
+    }
+    window.addEventListener("bjut:academic-status", update);
+    void poll();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      window.removeEventListener("bjut:academic-status", update);
+    };
+  }, []);
+  const [tone, label] = academicStates[state];
+  return <div className={`academic-status ${tone}`} role="status" aria-label="教务同步状态"><i />{label}</div>;
 }
 
 export function AppShell() {
   const location = useLocation();
+  const outlet = useOutlet();
+  const [visiblePage, setVisiblePage] = useState(location.pathname);
+  const activate = useCallback((path: string) => {
+    setVisiblePage(path);
+    document.documentElement.scrollTop = 0;
+  }, []);
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">跳到主要内容</a>
@@ -83,10 +120,12 @@ export function AppShell() {
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <h2>{titles[location.pathname] ?? "BJUT"}</h2>
-          <div className="top-status"><div id="operation-status" /><LearningProgress /></div>
+          <h2>{titles[visiblePage] ?? "BJUT"}</h2>
+          <div className="top-status"><LearningProgress /></div>
         </header>
-        <main className="page" id="main-content" tabIndex={-1}><Suspense fallback={<div className="loading">正在加载页面…</div>}><Outlet /></Suspense></main>
+        <main className="page" id="main-content" tabIndex={-1}>
+          <PageTransition name={location.pathname} onActivate={activate}>{outlet}</PageTransition>
+        </main>
       </div>
     </div>
   );

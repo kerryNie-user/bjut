@@ -1,7 +1,9 @@
+import { clearPageCache, pageCache } from "./page-cache";
 import { trialDraftSchema, type TrialDraft } from "../domain/grade-trial";
-import { mailMessageSchema, mailOverviewSchema, networkBillingSchema } from "../domain/campus.js";
+import { rankingHistorySchema } from "../domain/grade-rankings";
+import { inboxSchema, mailMessageSchema, mailOverviewSchema, networkBillingSchema } from "../domain/campus.js";
 import { z } from "zod";
-import { beginAutomaticAcademicSync, finishAutomaticAcademicSync, pauseAutomaticAcademicSync, resetAutomaticAcademicSync, resumeAutomaticAcademicSync } from "./academic-sync-policy";
+import { beginAutomaticAcademicSync, finishAutomaticAcademicSync, forgetAutomaticAttempt, pauseAutomaticAcademicSync, resetAutomaticAcademicSync, resumeAutomaticAcademicSync } from "./academic-sync-policy";
 import { timetableViewSchema } from '../domain/timetable.js';
 import { examViewSchema } from "../domain/exams.js";
 
@@ -40,6 +42,7 @@ const dashboardSchema = z.object({
   completedCourseCount: z.number(),
   totalCourseCount: z.number(),
   semesters: z.array(semesterSchema),
+  rankings: rankingHistorySchema.nullish(),
   recentCourses: z.array(courseSchema),
 });
 const sessionSchema = z.object({ csrfToken: z.string().min(32) });
@@ -57,6 +60,7 @@ const restartResultSchema = z.object({
   url: z.url(),
 });
 const syncRunSchema = z.object({
+  rankingsIncomplete: z.boolean().optional(),
   id: z.number(),
   startedAt: z.string(),
   finishedAt: z.string().nullable(),
@@ -96,7 +100,7 @@ export type CourseDto = z.infer<typeof courseSchema>;
 export type DashboardDto = z.infer<typeof dashboardSchema>;
 export type InclusionStatus = z.infer<typeof inclusionSchema>;
 export type SettingsDto = z.infer<typeof settingsSchema>;
-export type NetworkStatus = z.infer<typeof networkStatusSchema>;
+export type NetworkStatus = z.infer<typeof networkStatusSchema> & { cached?: boolean };
 export type NetworkLoginResult = z.infer<typeof networkLoginSchema>;
 export type SyncRunDto = z.infer<typeof syncRunSchema>;
 
@@ -135,7 +139,10 @@ async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit
 
 let sessionPromise: Promise<z.infer<typeof sessionSchema>> | null = null;
 function getSession() {
-  sessionPromise ??= request("/api/session", sessionSchema);
+  sessionPromise ??= request("/api/session", sessionSchema).catch(error => {
+    sessionPromise = null;
+    throw error;
+  });
   return sessionPromise;
 }
 
@@ -158,6 +165,26 @@ async function mutate(path: string, init: RequestInit): Promise<void> {
 export const getDashboard = () => request("/api/dashboard", dashboardSchema);
 export const getCourses = () => request("/api/courses", z.array(courseSchema));
 const trialSchema = z.object({ owner: z.string(), courses: z.array(courseSchema), draft: trialDraftSchema });
+// Cache only the mailbox index. Even previews may contain private message text.
+const mailIndex = mailOverviewSchema.extend({
+  mailboxes: z.array(mailOverviewSchema.shape.mailboxes.element.extend({
+    inbox: inboxSchema.extend({ messages: z.array(inboxSchema.shape.messages.element.omit({ summary: true })) }).optional(),
+  })),
+});
+
+export const snapshots = {
+  dashboard: pageCache("dashboard", dashboardSchema),
+  courses: pageCache("courses", z.array(courseSchema)),
+  trial: pageCache("trial", trialSchema),
+  settings: pageCache("settings", settingsSchema),
+  timetable: pageCache("timetable", timetableViewSchema),
+  exams: pageCache("exams", examViewSchema),
+  mail: pageCache("mail", mailIndex),
+  billing: pageCache("billing", networkBillingSchema),
+  network: pageCache("network", networkStatusSchema.omit({ portalUrl: true, lastLoginError: true, monitorError: true, authenticating: true })),
+  syncStatus: pageCache("sync-status", syncRunSchema.shape.status),
+};
+
 let trialWrite = Promise.resolve();
 export const getGradeTrial = async () => {
   await trialWrite;
@@ -168,7 +195,10 @@ export function saveGradeTrial(owner: string, draft: TrialDraft) {
     method: "PUT", headers: { "content-type": "application/json" },
     keepalive: true, body: JSON.stringify({ owner, draft }),
   }));
-  trialWrite = write.catch(() => {});
+  trialWrite = write.then(() => {
+    const previous = snapshots.trial.read();
+    if (previous?.owner === owner) snapshots.trial.write({ ...previous, draft });
+  }).catch(() => {});
   return write;
 }
 export const getSettings = () => request("/api/settings", settingsSchema);
@@ -188,7 +218,7 @@ function syncSchedule(scope: "timetable" | "exams", term: string | undefined, au
   if (existing) return existing;
   const run = async () => {
     // 切换学期或从课表进入时，先等正在进行的教务请求结束。
-    if (automatic && scope === "exams" && (pendingSync || pendingSchedules.size)) {
+    if (automatic && (pendingSync || pendingSchedules.size)) {
       await Promise.allSettled([pendingSync, ...pendingSchedules.values()]);
     }
     if (automatic && !beginAutomaticAcademicSync(key)) return;
@@ -197,6 +227,10 @@ function syncSchedule(scope: "timetable" | "exams", term: string | undefined, au
       await mutate(`/api/${scope}/sync${query}`, { method: "POST" });
       resumeAutomaticAcademicSync();
     } catch (error) {
+      // An inconclusive response must not suppress the next visit to this semester.
+      if (scope === "timetable" && error instanceof ApiError && error.code === "TIMETABLE_NOT_OPEN") {
+        forgetAutomaticAttempt(key);
+      }
       pauseAutomaticAcademicSync(error);
       throw error;
     } finally {
@@ -249,6 +283,7 @@ export async function saveCredentials(username: string, password: string): Promi
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username, password }),
   });
+  if (snapshots.settings.read()?.username !== username) clearPageCache("academic");
   resetAutomaticAcademicSync();
 }
 
@@ -286,6 +321,7 @@ export async function restartService(): Promise<z.infer<typeof restartResultSche
 
 export async function clearCredentials(): Promise<void> {
   await mutate("/api/settings/credentials", { method: "DELETE" });
+  clearPageCache("academic");
 }
 
 let pendingSync: Promise<z.infer<typeof syncRunSchema>> | null = null;

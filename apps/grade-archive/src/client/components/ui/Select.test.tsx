@@ -79,3 +79,13 @@ it("工具栏位于右下角时弹层向上展开，水平位置限制在视口�
   expect(parseFloat(list.style.top) + 200).toBeLessThan(h - 40);
   expect(parseFloat(list.style.left) + 160).toBeLessThan(w);
 });
+
+it("再次点击触发器收起列表，按下鼠标时不抢走焦点", () => {
+  const { button, props } = setup();
+  fireEvent.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  expect(fireEvent.mouseDown(button)).toBe(false);
+  fireEvent.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  expect(props.onChange).not.toHaveBeenCalled();
+});

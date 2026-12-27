@@ -81,3 +81,18 @@ it("rolls back the entire batch on invalid data", () => {
     db.close();
   }
 });
+
+it("advances the default on a newer single-term refresh without rolling back for historical queries", () => {
+  const db = createDatabase(":memory:");
+  const repo = new TimetableRepository(db);
+  const prior = { ...sample, term: { ...sample.term, code: "2025-2026-2", year: 2025, semester: 2 } };
+  try {
+    repo.save([prior], prior.term.code);
+    repo.save([sample]);
+    expect(repo.latestTerm()).toBe(sample.term.code);
+    expect(repo.view().currentTerm).toBe(sample.term.code);
+    repo.save([prior]);
+    expect(repo.view().snapshot?.term.code).toBe(sample.term.code);
+    expect(repo.view(prior.term.code).snapshot?.term.code).toBe(prior.term.code);
+  } finally { db.close(); }
+});

@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { renderWithToast as render } from "../test-render";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { getNetworkBilling } from "../api";
 import { NetworkBilling } from "./NetworkBilling";
@@ -84,4 +85,18 @@ it("查询失败仍可进入自助服务", async () => {
   render(<NetworkBilling />);
   expect(await screen.findByRole("alert")).toHaveTextContent("查询失败");
   expect(screen.getByRole("link", { name: "自助服务" })).toBeVisible();
+});
+
+it("部分刷新拿到零余额时，保留上次可用的流量与套餐", async () => {
+  vi.mocked(getNetworkBilling).mockResolvedValueOnce({
+    ...bill, traffic: { used: "12 GB", available: "3 GB" }, subscriptions: [{ status: "生效中", name: "本月套餐" }],
+  }).mockResolvedValueOnce({ checkedAt, source: "my", balance: 0, subscriptions: null });
+  const view = render(<NetworkBilling />);
+  await screen.findByText("0.0001");
+  view.unmount();
+  sessionStorage.clear();
+  render(<NetworkBilling />);
+  expect(await screen.findByText("0.00")).toBeVisible();
+  expect(screen.getByText("本月套餐")).toBeVisible();
+  expect(screen.getByRole("region")).toHaveTextContent("12 GB");
 });

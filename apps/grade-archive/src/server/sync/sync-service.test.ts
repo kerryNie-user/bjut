@@ -97,7 +97,7 @@ describe("SyncService", () => {
       scoreNumeric: 94,
       scoreText: "94",
     });
-    const adapter: GradeSyncAdapter = { fetchGrades: async () => [official] };
+    const adapter: GradeSyncAdapter = { fetchGrades: async () => ({ courses: [official] }) };
     const syncRuns = new SyncRepository(database);
     const service = new SyncService(courses, syncRuns, settings, new MemoryCredentials(), adapter);
 
@@ -120,7 +120,7 @@ describe("SyncService", () => {
       syncRuns,
       settings,
       new MemoryCredentials(),
-      { fetchGrades: async () => [course(), duplicate] },
+      { fetchGrades: async () => ({ courses: [course(), duplicate] }) },
     );
     const before = courses.list();
 

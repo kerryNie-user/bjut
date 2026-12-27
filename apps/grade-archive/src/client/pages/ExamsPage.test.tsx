@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { renderWithToast as render } from "../test-render";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { ExamView } from "../../domain/exams.js";
@@ -139,4 +140,23 @@ it("waits until a background tab becomes visible to sync and does not poll on ea
   await waitFor(() => expect(syncExams).toHaveBeenCalledTimes(1));
   fireEvent(document, new Event("visibilitychange"));
   expect(syncExams).toHaveBeenCalledTimes(1);
+});
+
+it("重开时保留上次成功的场次，只有同步确认的空列表能替换它", async () => {
+  vi.mocked(getExams).mockResolvedValueOnce(cached).mockResolvedValueOnce(cached);
+  vi.mocked(syncExams).mockResolvedValue(undefined);
+  const first = render(<ExamsPage />);
+  await screen.findByText("操作系统");
+  await waitFor(() => expect(getExams).toHaveBeenCalledTimes(2));
+  first.unmount();
+  sessionStorage.clear();
+  vi.mocked(getExams).mockResolvedValueOnce({ ...cached, checkedAt: null, exams: [] })
+    .mockResolvedValue({ ...cached, exams: [] });
+  vi.mocked(syncExams).mockRejectedValueOnce(new Error("断网"));
+  render(<ExamsPage />);
+  await screen.findByRole("alert");
+  expect(screen.getByText("操作系统")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "同步考试安排" }));
+  expect(await screen.findByText("该学期暂无考试安排")).toBeVisible();
+  expect(screen.queryByText("操作系统")).toBeNull();
 });

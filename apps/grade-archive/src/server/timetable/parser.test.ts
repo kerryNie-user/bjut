@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { ParserChangedError, TimetableNotOpenError } from "../../domain/errors.js";
 import {
+  calendarTerm,
   parseCalendar,
   parseLessons,
   parsePeriods,
@@ -73,6 +74,8 @@ it("reads selected semester rather than future options", () => {
 it("uses the calendar week-one column, not the semester range start", () => {
   const html =
     '<table><thead><tr><th>2026-2027学年1学期(2026-08-31至2027-02-14)</th></tr><tr><th>9月</th></tr><tr><th>0</th><th>0</th><th>1</th><th>2</th></tr></thead><tbody><tr><th>一</th><td id="2026-08-31"></td><td id=""></td><td id="2026-09-07"></td><td id="2026-09-14"></td></tr></tbody></table>';
+  expect(calendarTerm(html, "2026-12-27")).toBe("2026-2027-1");
+  expect(calendarTerm(html, "2026-07-01")).toBeUndefined();
   expect(parseCalendar(html, "2026-2027-1")).toEqual({
     startDate: "2026-09-07",
     maxWeek: 2,

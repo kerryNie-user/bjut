@@ -36,8 +36,9 @@ export class TimetableService {
         baseUrl: this.settings.get("base_url") ?? "https://jwglxt.bjut.edu.cn/",
       },
       termCode,
+      termCode ? undefined : this.repository.latestTerm(),
     );
-    this.repository.save(result.schedules, result.currentTerm);
+    this.repository.save(result.schedules, termCode ? undefined : result.currentTerm);
     return {
       termCount: result.schedules.length,
       lessonCount: result.schedules.reduce(

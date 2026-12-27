@@ -28,6 +28,11 @@ export function resetAutomaticAcademicSync(): void {
   } catch { /* Storage is optional. */ }
 }
 
+export function forgetAutomaticAttempt(scope: string): void {
+  recentAttempts.delete(scope);
+  try { sessionStorage.removeItem(attemptPrefix + scope); } catch { /* Storage is optional. */ }
+}
+
 export function finishAutomaticAcademicSync(): void {
   automaticInFlight = false;
 }

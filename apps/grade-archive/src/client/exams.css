@@ -44,11 +44,6 @@
   line-height: 1.6;
 }
 
-.exams-page .error-banner {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 .exams-page .exam-list {
   overflow: hidden;
   padding: 0 18px;

@@ -12,12 +12,10 @@
 }
 .campus-actions { gap: 17px; margin-left: auto; }
 .campus-actions a { gap: 4px; }
-.campus-actions a:hover, .campus-panel .error-banner a { text-decoration: underline; text-underline-offset: 3px; }
-.campus-panel .error-banner { flex-wrap: wrap; margin: 0; }
-.campus-panel .error-banner > span { flex: 1 1 150px; }
-.campus-panel .error-banner a { color: var(--accent); }
-.campus-panel .error-banner + .campus-summary { margin-top: 16px; }
-.campus-panel .mailbox-error { margin: 16px 0 0; }
+.campus-actions a:hover, .campus-panel .error-state a { text-decoration: underline; text-underline-offset: 3px; }
+.campus-panel .error-state { flex-wrap: wrap; margin: 0; }
+.campus-panel .error-state > span { flex: 1 1 150px; }
+.campus-panel .error-state a { color: var(--accent); }
 .campus-loading {
   margin: 0;
   padding: 36px 0;
@@ -89,8 +87,12 @@
 .campus-heading { min-width: 0; flex: 1; }
 .campus-checked { min-height: 18px; }
 .campus-items { min-height: 70px; }
-.campus-compact + .error-banner { margin-top: 16px; }
+.campus-compact + .error-state { margin-top: 16px; }
 @container campus (max-width: 420px) {
   .campus-items { min-height: 98px; }
   .campus-panel .panel-heading { align-items: flex-start; }
+}
+
+.campus-panel[data-placeholder] :is(.campus-metric strong, .campus-items p, .billing-usage dd, .billing-balance, .billing-plans dd) {
+  visibility: hidden;
 }

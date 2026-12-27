@@ -2,7 +2,7 @@
 .dashboard .notice { margin: 0; flex-wrap: wrap; }
 .dashboard .notice a { display: inline-flex; align-items: center; gap: 4px; color: inherit; margin-left: auto; white-space: nowrap; }
 .dashboard-overview, .dashboard-details { display: grid; gap: var(--section-gap); }
-.dashboard-overview { grid-template-columns: minmax(260px,29%) minmax(0,1fr); }
+.dashboard-overview { grid-template-columns: minmax(252px, 29%) minmax(0,1fr); }
 .dashboard-details { grid-template-columns: minmax(0,1.55fr) minmax(290px,1fr); }
 .dashboard .panel { padding: var(--panel-padding); }
 .dashboard-summary { display: grid; gap: 18px; align-content: center; }
@@ -39,9 +39,16 @@
 .dashboard .panel-heading h3 { display: flex; gap: 9px; align-items: center; }
 .dashboard .panel-heading h3 svg { color: var(--accent); }
 .dashboard .panel-heading p { color: var(--muted); font-size: 12px; margin: 7px 0 0; line-height: 1.5; }
-.dashboard-legend { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.dashboard-legend i { height: 3px; width: 16px; border-radius: 3px; background: var(--accent); }
-.dashboard-trend { display: flex; flex-direction: column; }
+.dashboard-trend { --cumulative: #10796e; --ranking: #ab5921; display: flex; flex-direction: column; }
+.dashboard-trend .panel-heading { flex-wrap: wrap; }
+.dashboard-legend, .dashboard-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dashboard-legend { gap: 8px 16px; flex-wrap: wrap; }
+.dashboard-legend span::before { content: ""; width: 20px; border-top: 3px solid var(--accent); }
+.dashboard-legend .legend-cumulative::before { border-top: 3px dashed var(--cumulative); }
+.dashboard-legend .legend-rank::before { border-color: var(--ranking); }
+.dashboard-legend small { margin-left: -6px; font-size: 11px; }
+.dashboard-trend .rank-date { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+.dashboard[aria-busy=true] :is(.score-face strong, .dashboard-stats dd) { visibility: hidden; }
 .dashboard .chart-area, .dashboard .chart-loading { min-height: 200px; height: 210px; flex-grow: 1; }
 .dashboard-link { display: inline-flex; gap: 6px; align-items: center; color: var(--accent); white-space: nowrap; }
 .dashboard-link:hover { text-decoration: underline; text-underline-offset: 3px; }

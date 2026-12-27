@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { sortTermCodesNewestFirst } from "./semester.js";
 
-export const termCodeSchema = z.string().regex(/^\d{4}-\d{4}-[12]$/);
+export const termCodeSchema = z.string().regex(/^\d{4}-\d{4}-[12]$/)
+  .refine(code => Number(code.slice(5, 9)) === Number(code.slice(0, 4)) + 1);
 export const lessonSchema = z.object({
   key: z.string(),
   name: z.string().min(1),
@@ -69,6 +71,28 @@ export function shanghaiDate(now = new Date()): string {
     day: "2-digit",
   }).format(now);
 }
+
+// “今天”按开学日期定位。教务默认项可能已经切到下学期。
+export function teachingTermOn(view: TimetableView | null, today: string) {
+  return view?.terms.find(term => term.startDate && today >= term.startDate &&
+    today <= weekDate(term.startDate, term.maxWeek, 7))?.code ?? view?.currentTerm;
+}
+
+// 学期菜单可以查询没有快照的学期。日期只补充选项，不改教务确认的当前学期。
+export function timetableTermChoices(view: TimetableView | null, today: string): string[] {
+  const codes = new Set(view?.terms.map(term => term.code));
+  const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 8 ? 1 : 0);
+  codes.add(`${year}-${year + 1}-1`);
+  codes.add(`${year}-${year + 1}-2`);
+  const current = teachingTermOn(view, today) ?? view?.terms[0]?.code;
+  if (current) {
+    const start = Number(current.slice(0, 4));
+    codes.add(current);
+    codes.add(current.endsWith("-1") ? `${start}-${start + 1}-2` : `${start + 1}-${start + 2}-1`);
+  }
+  return sortTermCodesNewestFirst([...codes]);
+}
+
 export function teachingWeek(startDate: string, now = new Date()): number {
   return (
     Math.floor(

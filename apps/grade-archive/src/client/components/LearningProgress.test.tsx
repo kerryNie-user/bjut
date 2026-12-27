@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { renderLearning as render } from "../test-render";
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { AppShell } from './AppShell';
@@ -26,9 +27,9 @@ it('controls a query from the top bar and uses course progress after completion'
   fireEvent.click(await screen.findByRole('button', { name: '继续学习通任务' }));
   await screen.findByRole('button', { name: '暂停学习通任务' });
   fireEvent.click(screen.getByRole('button', { name: '取消学习通任务' }));
-  expect(await screen.findByText('已取消 · 1/4')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '关闭任务进度' }));
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(await screen.findByText('已取消')).toHaveClass('toast-message');
+  expect(screen.queryByLabelText('学习通任务详情')).not.toBeInTheDocument();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 });
 
 it('reports control request errors without an unhandled rejection', async () => {
@@ -107,7 +108,7 @@ it('keeps only one task progress bar in the shell while top-bar controls remain 
   fireEvent.click(await screen.findByRole('button', { name: '继续学习通任务' }));
   await screen.findByRole('button', { name: '暂停学习通任务' });
   fireEvent.click(screen.getByRole('button', { name: '取消学习通任务' }));
-  await screen.findByText('已取消 · 1/2');
+  await screen.findByText('已取消');
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole('button', { name: '查询在学课程' })).toBeEnabled());
 });
@@ -133,4 +134,22 @@ it('keeps polling after a slow pause crosses the polling interval', async () => 
   await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
   expect(screen.getByRole('button', { name: '暂停学习通任务' })).toBeInTheDocument();
   expect(screen.getByRole('progressbar', { name: '课程查询进度' })).toHaveAttribute('value', '2');
+});
+
+it('忽略旧的完成记录，新的任务结束只通知一次，继续轮询也不重放', async () => {
+  vi.useFakeTimers();
+  const job = { state: 'completed', mode: 'check', phase: 'checked', scannedCourses: 5, totalCourses: 5, errors: [] };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ job })));
+  await act(async () => { render(<LearningProgress />); });
+  expect(screen.queryByText('查询完成')).toBeNull();
+  job.state = 'running';
+  await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+  expect(screen.getByRole('progressbar')).toBeVisible();
+  job.state = 'completed';
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(screen.getByText('查询完成')).toHaveClass('toast-message');
+  expect(screen.queryByText(/5\/5/)).toBeNull();
+  expect(screen.queryByLabelText('学习通任务详情')).toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(6200); });
+  expect(screen.queryByText('查询完成')).toBeNull();
 });

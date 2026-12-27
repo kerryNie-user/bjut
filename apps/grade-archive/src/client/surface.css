@@ -1,0 +1,83 @@
+/* Keep the two outer and two inset shadows in the same order at every depth.
+   Browsers can then interpolate through a completely flat surface on press. */
+:root {
+  --relief-flat: 0 0 0 #fff0, 0 0 0 #a3b7d000, inset 0 0 0 #fff0, inset 0 0 0 #a3b7d000;
+  --relief-low: -2px -2px 4px #ffffffc4, 2px 3px 5px #a3b6cf75,
+    inset 1px 1px 1px #ffffff7a, inset -1px -1px 1px #94a9c318;
+  --relief-up: -5px -5px 10px #ffffffed, 5px 6px 12px #9daec991,
+    inset 1px 1px 2px #ffffffbd, inset -1px -1px 2px #94a9c32b;
+  --relief-down: 0 0 0 #fff0, 0 0 0 #a3b7d000,
+    inset -3px -3px 6px #ffffffdf, inset 3px 4px 7px #a7b9d390;
+  --relief-ease: cubic-bezier(.22, .82, .28, 1);
+  --relief-release: cubic-bezier(.22, 1.22, .36, 1);
+}
+
+/* Relief changes without reflowing adjacent controls. */
+button, summary, .sidebar nav a, .campus-compact > a, .toast-action,
+.learning-choices label, .choice-option, input[type=checkbox] {
+  --lift: var(--relief-up);
+  --press: var(--relief-down);
+  transition: box-shadow 310ms var(--relief-ease), scale 290ms var(--relief-release),
+    color 180ms ease, background-color 210ms ease, background-position 310ms var(--relief-ease), opacity 180ms ease;
+}
+button.primary-button:enabled {
+  background-size: 100% 140%;
+  background-position: 0 60%;
+}
+button.primary-button {
+  --lift: -5px -5px 10px #ffffffef, 5px 7px 13px #788ccf9e,
+    inset 1px 1px 2px #ffffff88, inset -1px -2px 4px #26379555;
+  --press: 0 0 0 #fff0, 0 0 0 #8095c600,
+    inset -3px -3px 6px #8b9bfa, inset 3px 4px 8px #273a91;
+}
+:where(.trial-row button, .toast-action) { border-radius: 8px; }
+:is(.message-row, .learning-course-name, .material-folder, .material-location, .learning-text-action,
+  .learning-switch button, .inbox-filter button, .tt-day-tabs button, .material-actions button, .password-toggle) {
+  --lift: var(--relief-low);
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(button:enabled, summary, .sidebar nav a, .campus-compact > a, .toast-action,
+    .learning-choices label:not(:has(:disabled))):hover:not(:active, .active, [aria-pressed=true],
+    [aria-selected=true], .choice-select[aria-expanded=true], details[open] > summary) {
+    box-shadow: var(--lift);
+  }
+  button.primary-button:enabled:hover:not(:active) {
+    background-position: 0 0;
+  }
+  :is(.learning-switch, .inbox-filter, .tt-day-tabs) button:enabled:hover {
+    background-color: var(--surface);
+  }
+  .settings-check:hover input:enabled::after { box-shadow: var(--relief-low); }
+  input[type=checkbox]:enabled:not(:checked, :indeterminate, .settings-check input):hover {
+    box-shadow: var(--relief-low);
+  }
+}
+:is(button:enabled, summary, .sidebar nav a, .campus-compact > a, .toast-action):active {
+  box-shadow: var(--press);
+  transition-duration: 95ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(button:enabled, summary, .campus-compact > a, .toast-action):active {
+    scale: .977;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :is(.primary-button, .secondary-button, .icon-button):enabled:hover:not(:active, [aria-pressed=true]) {
+      scale: 1.012;
+    }
+  }
+  :is(.message-row, .learning-course-name, .material-folder):enabled:active { scale: 1; }
+  .choice-list, .learning-task-popover {
+    animation: reveal-menu 235ms var(--relief-ease);
+    transform-origin: center;
+  }
+  input[type=checkbox]:checked:not(.settings-check input)::after {
+    animation: check-mark 260ms var(--relief-release);
+  }
+}
+@keyframes reveal-menu {
+  from { opacity: 0; scale: .987; box-shadow: var(--relief-flat); }
+}
+@keyframes check-mark {
+  from { opacity: .25; scale: .48; }
+  to { opacity: 1; scale: 1; }
+}

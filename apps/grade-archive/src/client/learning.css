@@ -2,7 +2,6 @@
 .learning-progress-status { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
 .learning-task-details > summary { list-style: none; padding: 4px 7px; border-radius: 8px; color: var(--accent); font-size: 12px; }
 .learning-task-details > summary::-webkit-details-marker { display: none; }
-.learning-task-details > summary:hover { box-shadow: var(--raised-sm); }
 .learning-task-details[open] > summary { box-shadow: var(--inset-sm); }
 .learning-task-popover {
   position: absolute;
@@ -26,7 +25,6 @@
 .learning-task-popover p { margin: 8px 0 0; }
 .learning-task-popover ul { margin: 0; padding-left: 18px; }
 .learning-task-errors { color: var(--warning); }
-.learning-control-error { display: block; color: var(--danger); font-size: 11px; line-height: 1.5; margin-top: 3px; overflow-wrap: anywhere; }
 @media (max-width: 680px) {
   .learning-task-popover { position: fixed; top: auto; right: 14px; margin-top: 10px; }
 }
@@ -49,7 +47,7 @@
 .learning-switch button[aria-pressed=true] { background: var(--surface); color: var(--accent-dark); font-weight: 650; box-shadow: var(--raised-sm); }
 .learning-switch span { font-size: 12px; margin-left: 3px; }
 .learning-text-action { display: inline-flex; align-items: center; gap: 6px; border-radius: 7px; color: var(--accent); font-size: 13px; min-height: 34px; }
-.learning-text-action:hover:enabled { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 3px; }
+.learning-text-action:hover:enabled { color: var(--accent-dark); }
 .learning-search {
   height: var(--control-height);
   gap: 8px;
@@ -63,7 +61,7 @@
 .learning-search svg { flex-shrink: 0; }
 .learning-search input { width: 100%; color: var(--text); outline: none; }
 .learning-search button { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; color: var(--muted); }
-.learning-search button:hover { color: var(--accent); box-shadow: var(--raised-sm); }
+.learning-search button:hover { color: var(--accent); }
 .learning-search:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .learning-search-row .learning-search { flex: 1; }
 .learning-choices {
@@ -118,7 +116,7 @@
 .learning-course-name:hover, .learning-course-name[aria-expanded=true] { color: var(--accent-dark); }
 .learning-course-actions { gap: 10px; }
 .learning-course-actions button { min-height: 32px; padding: 5px 11px; border-radius: 10px; font-size: 12px; }
-.learning-course-actions button:first-child:not(:active) { box-shadow: none; }
+.learning-course-actions button:first-child:where(:enabled:not(:hover, :active)) { box-shadow: none; }
 .learning-course-actions button:last-child:enabled { color: var(--accent); }
 .course-check { color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .course-check .learning-text-action { font-size: inherit; min-height: 0; font-weight: 650; }
@@ -169,35 +167,16 @@
 }
 
 .learning-options {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 156px) minmax(0, 120px);
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
   padding-bottom: 16px;
 }
-.learning-options .choice-select { width: 120px; }
 .learning-courses .learning-tools { min-height: var(--control-height); }
-.learning-kinds { display: flex; align-items: center; gap: 20px; }
-.learning-kinds label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  cursor: pointer;
-  font-size: 14px;
-  white-space: nowrap;
-}
-.learning-kinds label:has(:checked) { color: var(--accent-dark); }
-.learning-kinds label:has(:disabled) { cursor: not-allowed; }
-@container learning (max-width: 470px) {
-  .learning-kinds { gap: 12px; }
-  .learning-kinds label { gap: 5px; font-size: 13px; }
-  .learning-kinds input[type=checkbox] { width: 17px; height: 17px; }
-}
 @container learning (max-width: 370px) {
-  .learning-options { gap: 6px; }
-  .learning-options .choice-select { width: 99px; gap: 3px; font-size: 12px; padding: 0 7px; }
-  .learning-kinds { gap: 9px; }
-  .learning-kinds label { gap: 4px; font-size: 12px; }
+  .learning-options { grid-template-columns: 1fr 105px; gap: 9px; }
+  .learning-options .choice-select { gap: 4px; font-size: 12px; padding: 0 9px; }
 }
+
+.learning-page [inert] .learning-switch span { visibility: hidden; }

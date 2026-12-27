@@ -39,7 +39,7 @@ export class ParserChangedError extends AppError {
 }
 
 export class TimetableNotOpenError extends AppError {
-  constructor(message = "该学期课表尚未开放查询，请稍后再试。") {
+  constructor(message = "本次未获取到该学期课表，请稍后重试。") {
     super("TIMETABLE_NOT_OPEN", message);
   }
 }

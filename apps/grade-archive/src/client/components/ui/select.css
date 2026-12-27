@@ -18,8 +18,7 @@ button.choice-select {
   text-align: left;
   color: var(--text);
   background: var(--surface);
-  box-shadow: var(--raised-sm);
-  transition: box-shadow .16s ease, color .16s ease;
+  box-shadow: var(--relief-low);
 }
 .choice-select > span {
   white-space: nowrap;
@@ -30,9 +29,8 @@ button.choice-select {
 .choice-select[aria-expanded="true"] > svg { color: var(--accent); transform: rotate(180deg); }
 .choice-select:enabled:hover,
 .choice-select[aria-expanded="true"] { color: var(--accent); }
-.choice-select:enabled:active,
-.choice-select[aria-expanded="true"] { box-shadow: var(--inset-sm); }
-.choice-select:disabled { opacity: .6; cursor: not-allowed; box-shadow: var(--inset-sm); }
+.choice-select[aria-expanded="true"] { box-shadow: var(--relief-down); }
+.choice-select:disabled { opacity: .6; cursor: not-allowed; box-shadow: var(--relief-down); }
 .choice-select.status-select { min-height: 32px; padding: 0 10px; font-size: 12px; gap: 6px; }
 
 .choice-list {
@@ -75,3 +73,8 @@ button.choice-select {
 @media (pointer: coarse) {
   .choice-option { min-height: 42px; }
 }
+
+.choice-checks .choice-option { justify-content: flex-start; gap: 11px; }
+.choice-checks .choice-option:has(:checked) { color: var(--accent-dark); font-weight: 550; }
+.choice-checks .choice-option:has(:focus-visible) { box-shadow: var(--inset-sm); }
+.choice-checks input[type=checkbox] { width: 17px; height: 17px; }

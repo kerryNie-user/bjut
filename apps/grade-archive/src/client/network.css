@@ -18,12 +18,13 @@
   background: var(--surface);
   box-shadow: var(--raised-sm);
 }
+.network-overview > div { min-width: 0; overflow-wrap: anywhere; }
 .network-overview strong, .network-overview span { display: block; }
 .network-overview strong { font-size: 21px; line-height: 1.3; }
 .network-overview span { margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .network-overview.online { color: var(--success); }
 .network-overview.captive { color: var(--warning); }
-.network-overview.unknown, .network-panel [role=alert] { color: var(--danger); }
+.network-overview.unknown { color: var(--danger); }
 .network-details {
   display: grid;
   grid-template-columns: repeat(4, minmax(0,1fr));
@@ -36,7 +37,7 @@
 .network-details dd { margin: 8px 0 0; font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
 .network-details a { color: var(--accent); text-underline-offset: 4px; }
 .network-actions { display: flex; justify-content: flex-end; }
-.network-note, .network-panel [role=alert] { font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
+.network-note { font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
 .network-note { color: var(--muted); margin: 0 0 18px; }
 @container (max-width: 720px) {
   .network-details { grid-template-columns: repeat(2,minmax(0,1fr)); }

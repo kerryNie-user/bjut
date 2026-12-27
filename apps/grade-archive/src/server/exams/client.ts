@@ -1,4 +1,4 @@
-import { ParserChangedError, RequestRejectedError } from "../../domain/errors.js";
+import { ParserChangedError } from "../../domain/errors.js";
 import type { Exam, ExamResult } from "../../domain/exams.js";
 import { ZhengfangClient } from "../jwgl/client.js";
 import type { SyncCredentials } from "../sync/sync-service.js";
@@ -19,7 +19,7 @@ export class ZhengfangExamClient implements ExamAdapter {
       const page = await session.request(url.href);
       const { currentTerm, terms } = parseExamPage(await page.text());
       const termCode = term ?? currentTerm;
-      if (!terms.includes(termCode)) throw new RequestRejectedError("INVALID_REQUEST", "该学期不在考试查询范围内");
+      if (!terms.includes(termCode)) terms.push(termCode);
 
       url.searchParams.set("doType", "query");
       const query = async (pageNumber: number) => {

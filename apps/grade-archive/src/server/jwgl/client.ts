@@ -9,6 +9,7 @@ import type { GradeSyncAdapter, SyncCredentials } from "../sync/sync-service.js"
 import type { ExternalGrade } from "./parser.js";
 import { LOGIN_CAPTCHA_MESSAGE, LOGIN_LOCKED_MESSAGE, loginFailureMessage, pageContainsLoginForm, parseGradePayload, parseLoginForm, type LoginForm } from "./parser.js";
 import { createJwglTransport, type JwglTransport } from "./physical-transport.js";
+import { queryRankings } from "./rankings.js";
 
 interface PublicKeyParts {
   readonly modulus: string;
@@ -245,7 +246,7 @@ export class ZhengfangClient implements GradeSyncAdapter {
     }
   }
 
-  async fetchGrades(credentials: SyncCredentials): Promise<readonly Course[]> {
+  async fetchGrades(credentials: SyncCredentials) {
     return this.withSession(credentials, async (session,baseUrl) => {
       const summary = await queryGrades(session, baseUrl);
       const detailed: ExternalGrade[] = [];
@@ -265,7 +266,7 @@ export class ZhengfangClient implements GradeSyncAdapter {
       }
       assertSameGrades(summary, detailed);
 
-      return detailed.map((grade) => {
+      const courses = detailed.map((grade) => {
         const inclusionStatus = inclusionStatusForCategory(grade.category);
         return {
           id: `jwgl:${grade.termCode}:${grade.externalId}`,
@@ -283,6 +284,8 @@ export class ZhengfangClient implements GradeSyncAdapter {
           source: "jwgl",
         } satisfies Course;
       });
+      const rankings = await queryRankings(session, baseUrl, credentials.username);
+      return { courses, rankings };
     });
   }
 }

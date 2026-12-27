@@ -145,3 +145,16 @@ it("reopens a terminally closed event stream while preserving HTTP fallback", as
   expect(FakeEventSource.instances).toHaveLength(2);
   act(() => FakeEventSource.instances[1]!.send({ ...online, state: "captive" }));
 });
+
+it("隔日重开后网络检查失败时保留上次 Wi-Fi 信息，并标记为历史结果", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(online)).mockRejectedValueOnce(new Error("断网")));
+  const initial = renderHook(() => useNetworkStatus());
+  await act(async () => {});
+  initial.unmount();
+  sessionStorage.clear();
+  vi.advanceTimersByTime(86_400_000);
+  const resumed = renderHook(() => useNetworkStatus());
+  expect(resumed.result.current.state).toMatchObject({ data: { checking: true, cached: true, ssid: online.ssid } });
+  await act(async () => {});
+  expect(resumed.result.current.state).toMatchObject({ data: { checking: false, cached: true, ssid: online.ssid, error: "检查失败" } });
+});

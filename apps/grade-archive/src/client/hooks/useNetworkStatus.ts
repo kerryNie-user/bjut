@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { getNetworkStatus, parseNetworkStatus, type NetworkStatus } from "../api";
+import { snapshots, getNetworkStatus, parseNetworkStatus, type NetworkStatus } from "../api";
 import { APP_REFRESH_EVENT } from "../startup";
 import type { QueryState } from "./useApiQuery";
 
@@ -17,6 +17,15 @@ let source: EventSource | null = null;
 let streamConnected = false;
 
 function publish(next: QueryState<NetworkStatus>) {
+  if (next.status === "error" || (next.status === "success" && next.data.error)) {
+    const previous = snapshots.network.read();
+    if (previous) next = { status: "success", data: { ...previous, cached: true, checking: false, error: "检查失败" } };
+  } else if (next.status === "success" && next.data.checking && next.data.state === "unknown") {
+    const previous = snapshots.network.read();
+    if (previous) next = { status: "success", data: { ...previous, cached: true, checking: true } };
+  } else if (next.status === "success" && !next.data.checking && !next.data.authenticating) {
+    snapshots.network.write(next.data);
+  }
   state = next;
   for (const listener of listeners) listener();
 }
@@ -111,7 +120,13 @@ function openStream() {
 }
 
 function reload() { refresh(true); }
-function getSnapshot() { return state; }
+function getSnapshot() {
+  if (state.status === "loading") {
+    const data = snapshots.network.read();
+    if (data) state = { status: "success", data: { ...data, checking: true, cached: true } };
+  }
+  return state;
+}
 
 function subscribe(listener: () => void) {
   listeners.add(listener);

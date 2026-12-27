@@ -51,6 +51,23 @@ describe("academic sync retries", () => {
     expect((await getExams(term)).termCode).toBe(term);
   });
 
+  it("queues the new timetable term instead of dropping it during another academic refresh", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (input === "/api/session") return Response.json({ csrfToken: "x".repeat(32) });
+      calls.push(String(input));
+      if (calls.length === 1) await gate;
+      return new Response(null, { status: 204 });
+    });
+    const first = syncExams(undefined, { automatic: true });
+    const next = syncTimetable("2026-2027-1", { automatic: true });
+    release();
+    await Promise.all([first, next]);
+    expect(calls).toEqual(["/api/exams/sync", "/api/timetable/sync?term=2026-2027-1"]);
+  });
+
   it("pauses automatic timetable login after authentication failure but permits explicit retry and saved credentials", async () => {
     resetAutomaticAcademicSync();
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {

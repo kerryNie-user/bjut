@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { renderLearning as render } from "../test-render";
+import { screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { afterEach, it, expect, vi } from 'vitest';
 import { LearningPage } from './LearningPage';
 import { LEARNING_REFRESH_EVENT, type LearningStatus, type LearningMaterials } from '../learning-status';
@@ -229,9 +230,15 @@ it('刷新后恢复并发数、下载范围和展开的文件夹，切换资料�
   page.unmount();
   const next = render(<LearningPage />);
   expect(await screen.findByText('讲义.pdf')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '查询与下载内容' }));
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: '作业' })).toBeEnabled());
   fireEvent.click(screen.getByRole('checkbox', { name: '作业' }));
   next.unmount();
   const again = render(<LearningPage />);
+  await waitFor(() => expect(screen.getByRole('button', { name: '下载在学课程' })).toBeEnabled());
+  const content = screen.getByRole('button', { name: '查询与下载内容' });
+  expect(content).toHaveTextContent('资料、作业');
+  fireEvent.click(content);
   expect(await screen.findByRole('checkbox', { name: '作业' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: '资料' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: '章节' })).not.toBeChecked();
@@ -241,16 +248,52 @@ it('刷新后恢复并发数、下载范围和展开的文件夹，切换资料�
   again.unmount();
   status.libraryId = 'other';
   render(<LearningPage />);
-  expect(await screen.findByRole('combobox', { name: '并发查询数量' })).toHaveTextContent('3 门并发');
+  await waitFor(() => expect(screen.getByRole('combobox', { name: '并发查询数量' })).toHaveTextContent('3 门并发'));
 });
 
 it('三种内容独立勾选，清空时禁用查询下载，单选章节不请求资料和作业', async () => {
   const { fetcher } = setup();
   render(<LearningPage />);
+  const content = await screen.findByRole('button', { name: '查询与下载内容' });
+  expect(screen.queryByRole('checkbox', { name: '资料' })).toBeNull();
+  fireEvent.click(content);
   fireEvent.click(await screen.findByRole('checkbox', { name: '资料' }));
+  expect(content).toHaveTextContent('选择内容');
   expect(screen.getByRole('button', { name: '查询在学课程' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '下载在学课程' })).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox', { name: '章节' }));
+  expect(content).toHaveTextContent('章节');
+  fireEvent.click(content);
+  expect(screen.queryByRole('checkbox', { name: '章节' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '查询在学课程' }));
   await waitFor(() => expect(submitted(fetcher)[0]).toMatchObject({ scope: 'chapters', checkOnly: true }));
+});
+
+it("自动登录暂时失败时保留原课程，但禁用下载直到重新连接", async () => {
+  const { status } = setup();
+  const first = render(<LearningPage />);
+  await screen.findByText("当前学期课程");
+  first.unmount();
+  sessionStorage.clear();
+  const previous = { ...status };
+  Object.assign(status, { loggedIn: false, libraryId: "", courses: [], selectedCourseIds: [], loginError: "连接超时" });
+  render(<LearningPage />);
+  await screen.findByRole("alert");
+  expect(screen.getByText("当前学期课程")).toBeVisible();
+  const button = screen.getByRole("button", { name: "下载在学课程" });
+  expect(button).toBeDisabled();
+  Object.assign(status, previous, { loginError: "" });
+  await act(async () => { window.dispatchEvent(new Event(LEARNING_REFRESH_EVENT)); });
+  expect(button).toBeEnabled();
+});
+
+it('待下载列表再次点击原入口时收起', async () => {
+  setup({ checks: structuredClone(checked) });
+  render(<LearningPage />);
+  const pending = await screen.findByRole('button', { name: '查看当前学期课程待下载的 1 项' });
+  fireEvent.click(pending);
+  expect(await screen.findByRole('list', { name: '全课待下载文件' })).toBeVisible();
+  fireEvent.click(pending);
+  expect(pending).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('list', { name: '全课待下载文件' })).toBeNull();
 });

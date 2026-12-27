@@ -1,4 +1,5 @@
-import {render,screen,fireEvent,waitFor,cleanup} from '@testing-library/react';
+import { renderWithToast as render } from "../test-render";
+import {screen,fireEvent,waitFor,cleanup} from '@testing-library/react';
 import {afterEach,it,expect,vi} from 'vitest';
 import {LearningAccountSettings} from './LearningAccountSettings';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});

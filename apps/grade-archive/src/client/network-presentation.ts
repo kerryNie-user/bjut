@@ -1,6 +1,7 @@
 import type { NetworkStatus } from './api';
 
 export function networkLabel(network: NetworkStatus): string {
+  if (network.cached) return network.state === 'online' ? '上次已联网' : network.state === 'captive' ? '上次未认证' : '上次状态未知';
   if (network.authenticating) return '正在认证';
   if (network.lastLoginError) return '认证未完成';
   if (network.error) return '检查失败';

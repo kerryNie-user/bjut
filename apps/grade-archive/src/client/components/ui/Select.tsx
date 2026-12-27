@@ -15,15 +15,13 @@ interface SelectProps {
 const margin = 12;
 const gap = 8;
 
-export function Select({ "aria-label": label, className, options, value, disabled, onChange }: SelectProps) {
+function useChoicePopup(count: number, disabled?: boolean, initial = 0) {
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const id = useId();
   const [cursor, setCursor] = useState<number | null>(null);
-  const selected = options.findIndex(option => option.value === value);
-  const unavailable = disabled || !options.length;
+  const unavailable = !!disabled || !count;
   const open = !unavailable && cursor !== null;
-  const active = Math.min(cursor ?? Math.max(0, selected), options.length - 1);
 
   useLayoutEffect(() => {
     if (unavailable) setCursor(null);
@@ -63,7 +61,21 @@ export function Select({ "aria-label": label, className, options, value, disable
       window.removeEventListener("scroll", place, true);
       document.removeEventListener("pointerdown", outside);
     };
-  }, [open, options.length]);
+  }, [open, count]);
+
+  // 鼠标按下时保留焦点，避免 Safari 在第二次点击前先触发失焦关闭。
+  function toggle() {
+    trigger.current?.focus({ preventScroll: true });
+    setCursor(current => current === null ? initial : null);
+  }
+
+  return { trigger, popup, id, open, cursor, setCursor, unavailable, toggle };
+}
+
+export function Select({ "aria-label": label, className, options, value, disabled, onChange }: SelectProps) {
+  const selected = options.findIndex(option => option.value === value);
+  const { trigger, popup, id, open, cursor, setCursor, unavailable, toggle } = useChoicePopup(options.length, disabled, Math.max(0, selected));
+  const active = Math.min(cursor ?? Math.max(0, selected), options.length - 1);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -126,10 +138,8 @@ export function Select({ "aria-label": label, className, options, value, disable
         disabled={unavailable}
         onKeyDown={keyDown}
         onBlur={() => setCursor(null)}
-        onClick={event => {
-          event.currentTarget.focus({ preventScroll: true });
-          setCursor(open ? null : active);
-        }}
+        onMouseDown={event => event.preventDefault()}
+        onClick={toggle}
       >
         <span>{options[selected]?.label ?? options[0]?.label ?? "—"}</span>
         <ChevronDown size={15} aria-hidden="true" />
@@ -162,4 +172,70 @@ export function Select({ "aria-label": label, className, options, value, disable
       )}
     </>
   );
+}
+
+interface CheckListProps<T extends string> {
+  "aria-label": string;
+  summary: string;
+  options: readonly { value: T; label: string }[];
+  selected: readonly T[];
+  onToggle: (value: T) => void;
+  disabled?: boolean;
+}
+
+export function CheckList<T extends string>({ "aria-label": label, summary, options, selected, onToggle, disabled }: CheckListProps<T>) {
+  const { trigger, popup, id, open, cursor, setCursor, unavailable, toggle } = useChoicePopup(options.length, disabled, -1);
+
+  function keyDown(event: KeyboardEvent) {
+    const controls = popup.current?.querySelectorAll("input");
+    const index = controls ? Array.from(controls).indexOf(event.target as HTMLInputElement) : -1;
+    const last = options.length - 1;
+    if (open && (event.key === "Escape" || (event.key === "Tab" && (event.shiftKey ? index <= 0 : index === last)))) {
+      setCursor(null);
+      trigger.current?.focus({ preventScroll: true });
+      if (event.key === "Escape") event.preventDefault();
+      return;
+    }
+    if (!open && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      setCursor(0);
+      return;
+    }
+    if (event.key === "Enter" && index >= 0) {
+      event.preventDefault();
+      controls?.[index]?.click();
+      return;
+    }
+    let next: number;
+    if (event.key === "ArrowDown" || event.key === "Home" || (open && event.key === "Tab" && index < 0)) {
+      next = event.key === "Home" ? 0 : Math.min(index + 1, last);
+    } else if (event.key === "ArrowUp" || event.key === "End") {
+      next = index < 0 || event.key === "End" ? last : Math.max(index - 1, 0);
+    } else return;
+    event.preventDefault();
+    if (controls) controls[next]?.focus();
+    else setCursor(next);
+  }
+
+  useLayoutEffect(() => {
+    if (open && cursor !== null && cursor >= 0) {
+      popup.current?.querySelectorAll("input")[cursor]?.focus();
+    }
+  }, [open, cursor, popup]);
+
+  return <>
+    <button type="button" ref={trigger} className="choice-select choice-checklist" disabled={unavailable}
+      aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined}
+      onMouseDown={event => event.preventDefault()} onClick={toggle} onKeyDown={keyDown}>
+      <span>{summary}</span><ChevronDown size={15} aria-hidden="true" />
+    </button>
+    {open && createPortal(
+      <div ref={popup} id={id} role="group" aria-label={label} className="choice-list choice-checks" onKeyDown={keyDown}>
+        {options.map(option => <label key={option.value} className="choice-option">
+          <input type="checkbox" checked={selected.includes(option.value)} onChange={() => onToggle(option.value)} />
+          {option.label}
+        </label>)}
+      </div>, document.body,
+    )}
+  </>;
 }

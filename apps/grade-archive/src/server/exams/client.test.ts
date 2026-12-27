@@ -64,11 +64,14 @@ it("queries the selected spring term, keeps the official default and joins split
   expect(result.exams[0]?.time).toBe("2026-06-22 08:00-09:35");
 });
 
-it("accepts a confirmed empty page and does not query unavailable terms", async () => {
-  const h = fixture([{ items: [], currentPage: 1, totalCount: 0, totalPage: 0 }]);
+it("accepts a confirmed empty page and queries an explicitly selected term beyond the menu default", async () => {
+  const h = fixture([{ items: [], currentPage: 1, totalCount: 0, totalPage: 0 },
+    { ...page, items: [{ ...row, xqm: "12" }] }]);
   expect((await h.fetch()).exams).toEqual([]);
-  await expect(h.fetch("2026-2027-2")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
-  expect(h.queries).toHaveLength(1);
+  const result = await h.fetch("2026-2027-2");
+  expect(result.terms).toContain("2026-2027-2");
+  expect(result.exams).toHaveLength(1);
+  expect(h.queries[1]?.get("xqm")).toBe("12");
 });
 
 it("recognizes an expired session at either step and refuses non-student pages", async () => {

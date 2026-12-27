@@ -46,6 +46,7 @@ function response(value: unknown, status = 200) {
 let holdSync = false;
 let releaseSync: (() => void) | undefined;
 it("switches weeks and semesters without losing cached lessons after a sync failure", async () => {
+  const syncUrls: string[] = [];
   vi.useFakeTimers({toFake:['Date']});
   vi.setSystemTime(new Date('2026-09-08T02:00:00Z'));
   vi.stubGlobal(
@@ -55,6 +56,7 @@ it("switches weeks and semesters without losing cached lessons after a sync fail
       if (url === "/api/session")
         return response({ csrfToken: "x".repeat(32) });
       if (url.includes("/sync")) {
+        syncUrls.push(url);
         if (holdSync) await new Promise<void>((resolve) => { releaseSync = resolve; });
         return response(
           { code: "REMOTE_REQUEST_FAILED", message: "教务暂时不可达" },
@@ -112,6 +114,7 @@ it("switches weeks and semesters without losing cached lessons after a sync fail
   holdSync = true;
   fireEvent.click(screen.getByRole("button", { name: "同步课表" }));
   await screen.findByText("检查更新中");
+  await waitFor(() => expect(syncUrls).toContain("/api/timetable/sync?term=2026-2027-1"));
   expect(screen.getByLabelText("学期")).toBeEnabled();
   expect(screen.getByRole("button", { name: "今天" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "下一周" }));

@@ -3,7 +3,8 @@ import { useId, useState, type ReactNode } from "react";
 
 import { withReadMessage } from "../../domain/campus";
 import type { Inbox, MailMessage, MailOverview } from "../../domain/campus";
-import { getMailMessage, getMailOverview, openMailbox } from "../api";
+import { useToast } from "../components/ToastProvider";
+import { snapshots, getMailMessage, getMailOverview, openMailbox } from "../api";
 import { CampusPanel, campusError } from "../components/CampusPanel";
 import { Button } from "../components/ui/Button";
 import "../mail.css";
@@ -34,13 +35,14 @@ function MessageText({ text }: Pick<MailMessage, "text">) {
   return <div className="message-text" dir="auto">{parts}{text.slice(cursor)}</div>;
 }
 
-type Content = { status: "loading" } | { status: "ready"; body: MailMessage } | { status: "failed"; error: string };
+type Content = { status: "loading" } | { status: "ready"; body: MailMessage } | { status: "failed" };
 
 type ReadHandler = (mailboxId: string, id: string) => void;
 
 function Message({ mailboxId, message, onRead, onToggle }: {
   mailboxId: string; message: Inbox["messages"][number]; onRead: ReadHandler; onToggle: (open: boolean) => void;
 }) {
+  const { notify } = useToast();
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
   const [content, setContent] = useState<Content | null>(null);
@@ -53,8 +55,10 @@ function Message({ mailboxId, message, onRead, onToggle }: {
       const body = await getMailMessage(mailboxId, message.id);
       setContent({ status: "ready", body });
       if (body.readSynced) onRead(mailboxId, message.id);
+      else if (body.readSynced === false) notify({ kind: "error", message: "未能同步已读状态" });
     } catch (cause) {
-      setContent({ status: "failed", error: campusError(cause, "暂时无法读取邮件正文。") });
+      setContent({ status: "failed" });
+      notify({ kind: "error", message: campusError(cause, "暂时无法读取邮件正文。") });
     }
   }
 
@@ -76,14 +80,11 @@ function Message({ mailboxId, message, onRead, onToggle }: {
     {expanded && <article id={bodyId} className="message-body" aria-label="邮件正文">
       {content?.status === "loading" && <div className="message-hint" role="status">正在读取全文…</div>}
       {content?.status === "failed" && <>
-        <div role="alert" className="message-failure">
-          <span>{content.error}</span>
-          <Button onClick={() => void read()}>重试</Button>
-        </div>
+        <Button onClick={() => void read()}>重试</Button>
         {summary && <div className="message-preview"><strong>邮件摘要</strong>{summary}</div>}
       </>}
-      {content?.status === "ready" && content.body.readSynced === false && <div className="message-failure" role="alert">
-        未能同步已读状态<Button onClick={() => void read()}>重试</Button>
+      {content?.status === "ready" && content.body.readSynced === false && <div className="message-failure">
+        <Button onClick={() => void read()}>重新同步已读状态</Button>
       </div>}
       {content?.status === "ready" && (content.body.text.trim()
         ? <MessageText text={content.body.text} />
@@ -131,17 +132,16 @@ function InboxList({ box, multiple, onRead }: { onRead: ReadHandler; box: MailOv
 
 function Mailboxes({ data, onRead }: { data: MailOverview; onRead: ReadHandler }) {
   const [opening, setOpening] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const { notify } = useToast();
   const Icon = data.unread ? Mail : MailOpen;
 
   async function enter(id: string) {
     const tab = window.open("", "_blank");
     if (!tab) {
-      setError("浏览器已拦截新窗口，请允许此网站打开弹窗后重试。");
+      notify({ kind: "error", message: "浏览器已拦截新窗口，请允许此网站打开弹窗后重试。" });
       return;
     }
     tab.opener = null;
-    setError("");
     setOpening(id);
     try {
       const target = new URL(await openMailbox(id), window.location.origin);
@@ -149,7 +149,7 @@ function Mailboxes({ data, onRead }: { data: MailOverview; onRead: ReadHandler }
       if (!tab.closed) tab.location.replace(target.href);
     } catch (cause) {
       tab.close();
-      setError(campusError(cause, "无法打开邮箱，请刷新后重试。"));
+      notify({ kind: "error", message: campusError(cause, "无法打开邮箱，请刷新后重试。") });
     } finally {
       setOpening(null);
     }
@@ -181,20 +181,31 @@ function Mailboxes({ data, onRead }: { data: MailOverview; onRead: ReadHandler }
         ))}
       </div>
     </div>
-    {error && <p className="error-banner mailbox-error" role="alert">{error}</p>}
     {data.mailboxes.map(box => <InboxList onRead={onRead} box={box} multiple={data.mailboxes.length > 1} key={box.id} />)}
   </>;
 }
 
+function reconcileMail(previous: MailOverview, incoming: MailOverview): MailOverview {
+  let partial = false;
+  const mailboxes = incoming.mailboxes.map(box => {
+    if (box.inbox || !box.notice) return box;
+    const inbox = previous.mailboxes.find(item => item.id === box.id && item.address === box.address)?.inbox;
+    if (!inbox) return box;
+    partial = true;
+    return { ...box, inbox };
+  });
+  return partial ? { ...incoming, mailboxes } : incoming;
+}
+
 export function MailPage() {
   return (
-    <CampusPanel title="我的邮箱" placeholder={<div className="campus-summary" aria-hidden="true">
+    <CampusPanel cache={snapshots.mail} reconcile={reconcileMail} title="我的邮箱" placeholder={<div className="campus-summary" aria-hidden="true">
       <div className="campus-metric"><Mail size={26} /><div><span>未读邮件</span><strong>—</strong></div></div>
       <div className="campus-items"><h4>已绑定邮箱</h4><p>—</p></div>
     </div>} refreshLabel="刷新邮箱" load={getMailOverview}
       portal={{ href: "https://my.bjut.edu.cn/", label: "MY 门户" }}>
-      {(data, update) => <Mailboxes key={data.checkedAt} data={data} onRead={(box, id) =>
-        update(current => current.checkedAt === data.checkedAt ? withReadMessage(current, box, id) : current)} />}
+      {(data, update) => <Mailboxes data={data} onRead={(box, id) =>
+        update(current => withReadMessage(current, box, id))} />}
     </CampusPanel>
   );
 }

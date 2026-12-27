@@ -21,9 +21,9 @@
   color: var(--muted);
   border-radius: 15px;
 }
-.semester-node:hover:enabled { box-shadow: var(--raised-sm); color: var(--accent); }
-.semester-node[aria-pressed=true], .semester-node[aria-pressed=true]:hover, .semester-node:active:enabled {
-  box-shadow: var(--inset);
+.semester-node:hover:enabled { color: var(--accent); }
+.semester-node[aria-pressed=true] {
+  box-shadow: var(--relief-down);
   color: var(--accent-dark);
 }
 .semester-node i {
