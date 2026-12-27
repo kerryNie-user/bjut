@@ -111,7 +111,10 @@ pub fn configure_domain(arg: Option<&str>, remove: bool) -> Result<()> {
             arg.or(stored.as_deref()).unwrap_or("bjut.com"),
         )?)
     };
-    save_domain(&hosts_file(), &record, domain.as_deref())
+    save_domain(&hosts_file(), &record, domain.as_deref())?;
+    #[cfg(windows)]
+    super::flush_dns_cache();
+    Ok(())
 }
 
 pub async fn open_local() -> Result<()> {

@@ -54,6 +54,15 @@ pub fn hosts_file() -> PathBuf {
     PathBuf::from(env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
         .join("System32/drivers/etc/hosts")
 }
+pub fn flush_dns_cache() {
+    use std::os::windows::process::CommandExt;
+    if let Some(root) = env::var_os("SystemRoot") {
+        let _ = std::process::Command::new(PathBuf::from(root).join("System32/ipconfig.exe"))
+            .creation_flags(0x08000000)
+            .arg("/flushdns")
+            .output();
+    }
+}
 pub fn share_domain_file(_: &Path) -> Result<()> {
     Ok(())
 }

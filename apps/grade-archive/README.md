@@ -35,11 +35,13 @@ pnpm build
 pnpm install-agent
 ```
 
-手动运行已构建的版本可使用 `pnpm start`。macOS 登录启动项会直接执行 `~/Library/Application Support/GradeArchive/app/bjut-server`，网页资源位于同级的 `dist` 目录。Windows 使用当前用户的注册表启动项和隐藏启动器，需保留构建目录。
+手动运行已构建的版本可使用 `pnpm start`。发布包由仓库根目录的 `pnpm release:mac`、`pnpm release:windows` 和 `pnpm release:ubuntu` 分别生成，输出到 `outputs/release`。构建机需要本平台的工具链。Windows 使用 Inno Setup 6，Ubuntu 使用 `dpkg-deb`、`libssl-dev` 与 `pkg-config`。
 
-安装后从 [bjut.com](http://bjut.com/) 进入。重复安装会保留当前域名。更新前，安装器会检查是否有未完成的同步、下载或认证任务。更新后会检查本机端口和域名代理，若新服务无法正常启动则回退到原有程序。
+- macOS 的启动项直接运行 `~/Library/Application Support/GradeArchive/app/bjut-server`。安装器会检查旧服务的任务状态，升级失败时尝试恢复旧版程序。
+- Windows 安装包将应用置于 `Program Files\BJUT`，登录后在后台运行。源码安装仍使用用户目录中的启动脚本，需保留构建目录。发布包可从系统“已安装的应用”中卸载。
+- Ubuntu 的 `bjut.service` 是用户服务，`bjut-http.socket` 仅监听回环地址的 80 端口并将请求转给 4319 端口。使用 `systemctl --user status bjut.service` 检查服务，`journalctl --user -u bjut.service` 查看日志。通过 `sudo apt remove bjut` 卸载。
 
-单独修复域名组件可用 `pnpm install-domain`。卸载启动项和域名组件可用 `pnpm uninstall-agent`。卸载会保留数据库、凭据和下载的文件。
+安装后从 [bjut.com](http://bjut.com/) 进入。单独修复域名组件可用 `pnpm install-domain`。源码安装可用 `pnpm uninstall-agent` 卸载启动项和域名组件。个人数据与安装文件分开存放。
 
 ## 本地数据
 
@@ -49,9 +51,10 @@ pnpm install-agent
 | Windows 数据目录 | `%LOCALAPPDATA%\GradeArchive\` |
 | Linux 数据目录 | `$XDG_DATA_HOME/GradeArchive/`，默认使用 `~/.local/share/GradeArchive/` |
 | 成绩、课表、考试和设置 | 数据目录中的 `grades.sqlite` |
-| 运行日志和错误日志 | 数据目录中的 `server.log` 和 `server-error.log` |
+| macOS 运行日志和错误日志 | 数据目录中的 `server.log` 和 `server-error.log` |
 | macOS 教务密码 | 钥匙串项目 `cn.local.grade-archive` |
 | Windows 教务密码 | 数据目录中的 `credentials.json`，用当前用户的 DPAPI 加密 |
+| Ubuntu 教务密码 | 通过 Secret Service 保存到桌面密钥环 |
 
 在「成绩明细 → 测试成绩」中，已出分课程预填原成绩，也可以按学期添加课程和学分。修改分数后，页面会显示新的累计加权平均分和变化值。留空的课程不计入总分和学分，填 0 分则计入学分。测试记录单独保存在本机，重置分数会恢复原成绩并清空新增课程的测试分。
 

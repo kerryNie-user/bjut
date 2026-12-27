@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { homedir } from "node:os";
 import { buildNetworkWatch } from "../../../../packages/network/scripts/build-network-watch.mjs";
 import { buildWifiHelper } from "../../../../packages/network/scripts/build-wifi-helper.mjs";
 import { project, serverBinary } from "../build-server.mjs";
@@ -42,6 +43,7 @@ export function buildNativeRuntime(work, resources, executable, root = project) 
     JSON.stringify({ name: manifest.name, version: manifest.version, private: true }),
   );
   copyFileSync(serverBinary(root), executable);
+  if (readFileSync(executable).includes(homedir() + "/")) throw new Error("请重新构建，服务中仍有本机路径");
   const linked = run("/usr/bin/otool", ["-L", executable]);
   if (
     linked

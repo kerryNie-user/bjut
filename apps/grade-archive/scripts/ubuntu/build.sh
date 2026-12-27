@@ -5,6 +5,7 @@ arch=$(dpkg --print-architecture)
 case "$arch" in amd64|arm64) ;; *) echo "Unsupported processor $arch"; exit 1;; esac
 version=$(node -p 'require("./package.json").version')
 test "$(backend/target/release/bjut-server --version)" = "BJUT $version"
+if grep -aFq "$HOME/" backend/target/release/bjut-server; then echo "Build path found in binary"; exit 1; fi
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 out=../../outputs/release
