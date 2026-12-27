@@ -35,6 +35,12 @@ jobs:
         run: |
           npm install -g pnpm@11.9.0
           pnpm install --frozen-lockfile
+      - name: Check UI types and learning directory behavior
+        if: matrix.os == 'ubuntu-24.04'
+        working-directory: apps/grade-archive
+        run: |
+          pnpm typecheck
+          pnpm exec vitest run src/client/components/MaterialBrowser.test.tsx src/client/pages/LearningPage.test.tsx
       - name: Install Ubuntu tools
         if: runner.os == 'Linux'
         run: |

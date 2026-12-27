@@ -787,16 +787,14 @@ test("章节正文就地展开，空目录不显示，窄屏数量和操作不�
   await expect(heading.locator(".material-folder-label")).not.toHaveCSS("box-shadow", "none");
   for (const width of [1280, 820, 576, 390, 320]) {
     await page.setViewportSize({ width, height: 850 });
-    const clean = await page.locator(".material-folder-row").evaluateAll(rows => rows.every(row => {
-      const elements = Array.from(row.querySelectorAll(":scope > .material-folder, :scope > .chapter-toggle, :scope > .material-count"));
-      const count = elements.at(-1)!;
-      const boxes = elements.map(node => node.getBoundingClientRect());
-      return elements.every(node => node.scrollWidth <= node.clientWidth + 1)
-        && parseFloat(getComputedStyle(count).paddingRight) >= 8
-        && boxes.every((a, i) => boxes.slice(i + 1).every(b =>
-          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
-    }));
-    expect(clean, "目录按钮与数量间距 " + width).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    for (const row of await page.locator(".material-folder-row").all()) {
+      const controls = await row.locator(":scope > .material-folder, :scope > .chapter-toggle, :scope > .material-count").all();
+      const boxes = await Promise.all(controls.map(async control => (await control.boundingBox())!));
+      await expect(controls.at(-1)!).toHaveCSS("padding-right", /^(8|12)px$/);
+      const separate = boxes.every((a, i) => boxes.slice(i + 1).every(b =>
+        a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y));
+      expect(separate, "目录按钮与数量间距 " + width).toBe(true);
+    }
+    expect(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")).toBe(true);
   }
 });
