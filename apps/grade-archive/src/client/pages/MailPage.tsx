@@ -1,3 +1,4 @@
+import { IconTile } from "../components/ui/IconTile";
 import { ChevronDown, ExternalLink, Mail, MailOpen } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
@@ -158,7 +159,7 @@ function Mailboxes({ data, onRead }: { data: MailOverview; onRead: ReadHandler }
   return <>
     <div className="campus-summary">
       <div className="campus-metric">
-        <Icon size={26} aria-hidden="true" />
+        <IconTile icon={Icon} />
         <div>
           <span>未读邮件</span>
           <strong>{data.unread}<small>封</small></strong>
@@ -200,7 +201,7 @@ function reconcileMail(previous: MailOverview, incoming: MailOverview): MailOver
 export function MailPage() {
   return (
     <CampusPanel cache={snapshots.mail} reconcile={reconcileMail} title="我的邮箱" placeholder={<div className="campus-summary" aria-hidden="true">
-      <div className="campus-metric"><Mail size={26} /><div><span>未读邮件</span><strong>—</strong></div></div>
+      <div className="campus-metric"><IconTile icon={Mail} /><div><span>未读邮件</span><strong>—</strong></div></div>
       <div className="campus-items"><h4>已绑定邮箱</h4><p>—</p></div>
     </div>} refreshLabel="刷新邮箱" load={getMailOverview}
       portal={{ href: "https://my.bjut.edu.cn/", label: "MY 门户" }}>

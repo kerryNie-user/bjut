@@ -168,14 +168,14 @@
 
 .learning-options {
   display: grid;
-  grid-template-columns: minmax(0, 156px) minmax(0, 120px);
+  grid-template-columns: minmax(0, 176px);
   align-items: center;
   gap: 12px;
   padding-bottom: 16px;
 }
 .learning-courses .learning-tools { min-height: var(--control-height); }
 @container learning (max-width: 370px) {
-  .learning-options { grid-template-columns: 1fr 105px; gap: 9px; }
+  .learning-options { grid-template-columns: minmax(0, 176px); }
   .learning-options .choice-select { gap: 4px; font-size: 12px; padding: 0 9px; }
 }
 

@@ -44,7 +44,8 @@
 .dashboard-legend, .dashboard-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .dashboard-legend { gap: 8px 16px; flex-wrap: wrap; }
 .dashboard-legend span::before { content: ""; width: 20px; border-top: 3px solid var(--accent); }
-.dashboard-legend .legend-cumulative::before { border-top: 3px dashed var(--cumulative); }
+.dashboard-legend .legend-term::before { width: 11px; height: 12px; border: 0; background: var(--accent); opacity: .45; border-radius: 3px 3px 0 0; }
+.dashboard-legend .legend-cumulative::before { border-color: var(--cumulative); }
 .dashboard-legend .legend-rank::before { border-color: var(--ranking); }
 .dashboard-legend small { margin-left: -6px; font-size: 11px; }
 .dashboard-trend .rank-date { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }

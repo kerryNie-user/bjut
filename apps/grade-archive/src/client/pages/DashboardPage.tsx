@@ -74,7 +74,7 @@ export function DashboardPage() {
           <div className="panel-heading">
             <h3><ChartSpline size={18} aria-hidden="true" />学期成绩趋势</h3>
             <div className="dashboard-legend" aria-label="成绩与排名图例">
-              <span>本学期</span><span className="legend-cumulative">累计至本学期</span>
+              <span className="legend-term">本学期</span><span className="legend-cumulative">累计至本学期</span>
               {trend.some(point => point.majorRank !== null) &&
                 <span className="legend-rank">专业排名<small>（累计加权，含通识）</small></span>}
             </div>

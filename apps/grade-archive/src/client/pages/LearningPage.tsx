@@ -7,7 +7,7 @@ import { directoryId, directoryIds, kindLabels, learningKinds, learningScopes, s
 import { useStoredValue } from '../hooks/useStoredValue';
 import { ChevronRight, Download, Folder, FolderOpen, ListChecks, Search } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { CheckList, Select } from '../components/ui/Select';
+import { CheckList } from '../components/ui/Select';
 import { Button } from '../components/ui/Button';
 import { LearningCoursePicker, CourseSearch, filterCourses } from '../components/LearningCoursePicker';
 import { MaterialBrowser } from '../components/MaterialBrowser';
@@ -149,7 +149,6 @@ function CourseRow({ scope, course, status, disabled, submit, start }: CoursePro
 }
 
 const contentOptions = learningKinds.map(value => ({ value, label: kindLabels[value] }));
-const concurrencyOptions = [1, 2, 3, 4, 5, 6].map(count => ({ value: String(count), label: `${count} 门并发` }));
 
 function CourseLibrary({ status, disabled, submit }: {
   status: LearningStatus; disabled: boolean; submit: Submit;
@@ -158,18 +157,16 @@ function CourseLibrary({ status, disabled, submit }: {
   const [all, setAll] = useStoredValue(key + ':all', z.boolean(), false);
   const [query, setQuery] = useStoredValue(key + ':search', z.string(), '');
   const [editing, setEditing] = useStoredValue(key + ':editing', z.boolean(), false);
-  const [concurrency, setConcurrency] = useStoredValue(key + ':concurrency', z.number().int().min(1).max(6), status.preferences?.concurrency ?? 3);
   const [scope, setScope] = useStoredValue<LearningScope>(key + ':scope', z.enum(learningScopes), status.preferences?.scope ?? 'materials');
   const writes = useRef(Promise.resolve());
   const { notify } = useToast();
-  function remember(nextScope: LearningScope, nextCount: number) {
-    setConcurrency(nextCount);
+  function remember(nextScope: LearningScope) {
     setScope(nextScope);
-    const preferences = { scope: nextScope, concurrency: nextCount, libraryId: status.libraryId };
+    const preferences = { scope: nextScope, libraryId: status.libraryId };
     writes.current = writes.current.then(async () => {
       await learningCall('/preferences', preferences);
     }).catch(() => notify({ kind: 'error', message: '偏好同步失败',
-      action: { label: '重试', run: () => remember(nextScope, nextCount) } }));
+      action: { label: '重试', run: () => remember(nextScope) } }));
   }
   const selected = status.courses.filter(course => status.selectedCourseIds.includes(course.id));
   const visible = all ? filterCourses(status.courses, query) : selected;
@@ -191,7 +188,7 @@ function CourseLibrary({ status, disabled, submit }: {
 
   function start(items: LearningCourse[], checkOnly = false) {
     if (!items.length || scope === 'none') return;
-    void submit('/download', { courseIds: items.map(course => course.id), ...(checkOnly ? { checkOnly: true } : {}), concurrency, ...(scope === 'materials' ? {} : { scope }) });
+    void submit('/download', { courseIds: items.map(course => course.id), ...(checkOnly ? { checkOnly: true } : {}), ...(scope === 'materials' ? {} : { scope }) });
   }
 
   if (editing) return <LearningCoursePicker storageKey={key} courses={status.courses} selected={status.selectedCourseIds}
@@ -216,9 +213,7 @@ function CourseLibrary({ status, disabled, submit }: {
     <div className="learning-options">
       <CheckList aria-label="查询与下载内容" options={contentOptions} selected={scopeKinds[scope]} disabled={disabled}
         summary={scope === 'all' ? '全部内容' : scopeKinds[scope].map(kind => kindLabels[kind]).join('、') || '选择内容'}
-        onToggle={kind => remember(toggleKind(scope, kind), concurrency)} />
-      <Select aria-label="并发查询数量" value={String(concurrency)} disabled={disabled}
-        onChange={value => remember(scope, Number(value))} options={concurrencyOptions} />
+        onToggle={kind => remember(toggleKind(scope, kind))} />
     </div>
 
     {!status.loggedIn && <div className="learning-empty" role="status">

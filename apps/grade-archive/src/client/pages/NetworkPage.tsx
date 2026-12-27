@@ -1,3 +1,4 @@
+import { IconTile } from "../components/ui/IconTile";
 import { CheckCircle2, LogIn, RefreshCw, Wifi, WifiOff } from "lucide-react";
 import { useState } from "react";
 
@@ -58,7 +59,7 @@ function ConnectionPanel() {
   const wifiConnection = network.wifiConnected === true || network.ssid ? '已连接' : network.wifiConnected === false ? '未连接' : '尚未确认';
   return <section className="panel network-panel">
     <header className="panel-heading"><div><h3>Wi-Fi 与校园认证</h3></div><button className="icon-button" type="button" onClick={reload} aria-label="刷新网络状态" data-tip="刷新网络状态"><RefreshCw size={16} /></button></header>
-    <div className={`network-overview ${network.error ? 'unknown' : network.state}`}><Icon size={30} aria-hidden="true" /><div><strong>{state.status === "error" ? "无法检查网络" : networkLabel(network)}</strong><span>{state.status === "error" ? state.error.message : source}{network.checking && network.state !== 'unknown' ? ' · 正在更新' : ''}</span></div></div>
+    <div className={`network-overview ${network.error ? 'unknown' : network.state}`}><IconTile icon={Icon} /><div><strong>{state.status === "error" ? "无法检查网络" : networkLabel(network)}</strong><span>{state.status === "error" ? state.error.message : source}{network.checking && network.state !== 'unknown' ? ' · 正在更新' : ''}</span></div></div>
     <dl className="network-details">
       <div><dt>Wi-Fi 名称</dt><dd>{wifiLabel(network)}</dd></div>
       <div><dt>Wi-Fi 连接</dt><dd>{wifiConnection}</dd></div>

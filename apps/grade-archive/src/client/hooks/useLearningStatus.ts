@@ -9,7 +9,7 @@ import { learningScopes } from '../../domain/learning-materials';
 const libraryCache = pageCache('library', z.object({
   libraryId: z.string(), loggedIn: z.boolean(), selectedCourseIds: z.array(z.string()),
   courses: z.array(z.object({ id: z.string(), name: z.string() })),
-  preferences: z.object({ concurrency: z.number(), scope: z.enum(learningScopes) }).optional(),
+  preferences: z.object({ concurrency: z.union([z.literal('auto'), z.number().int().positive()]), scope: z.enum(learningScopes) }).optional(),
   checks: z.record(z.string(), z.object({
     missing: z.number(), downloaded: z.number(), unavailable: z.number(),
     failed: z.boolean(), revision: z.string().optional(),
@@ -132,8 +132,11 @@ const LearningContext = createContext<ReturnType<typeof useLearningSession> | nu
 export function LearningProvider({ children }: { children: ReactNode }) {
   return createElement(LearningContext.Provider, { value: useLearningSession() }, children);
 }
+export function useOptionalLearningStatus() {
+  return useContext(LearningContext);
+}
 export function useLearningStatus() {
-  const context = useContext(LearningContext);
+  const context = useOptionalLearningStatus();
   if (!context) throw new Error('缺少 LearningProvider');
   return context;
 }

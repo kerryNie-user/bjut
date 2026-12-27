@@ -35,17 +35,15 @@
   border-radius: 18px;
   box-shadow: var(--inset);
 }
-.campus-metric > svg {
-  flex: none;
+.campus-metric > .icon-tile {
   width: 56px;
   height: 56px;
   padding: 15px;
   border-radius: 50%;
   background: var(--surface);
   color: var(--accent);
-  box-shadow: var(--raised-sm);
 }
-.campus-metric span, .campus-items h4, .campus-checked, .campus-items p {
+.campus-metric > div span, .campus-items h4, .campus-checked, .campus-items p {
   color: var(--muted);
   font-size: 12px;
   font-weight: 450;
@@ -74,7 +72,7 @@
   .campus-heading { display: grid; }
   .campus-summary { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .campus-metric { gap: 15px; padding: 16px; }
-  .campus-metric > svg { width: 46px; height: 46px; padding: 11px; }
+  .campus-metric > .icon-tile { width: 46px; height: 46px; padding: 11px; }
 }
 @container campus (max-width: 420px) {
   .campus-item strong { font-size: 14px; }

@@ -133,6 +133,11 @@ test("MY 邮箱按需展开完整正文、未读筛选和新窗口入口", async
   const article = page.getByRole("article", { name: "邮件正文" });
   await expect(article).toHaveText(body);
   await expect(page.locator(".campus-metric strong")).toHaveText("0封");
+  const envelope = page.locator(".campus-metric .icon-tile > svg");
+  await expect(envelope).toHaveClass(/lucide-mail-open/);
+  await expect(envelope).toHaveCSS("border-radius", "0px");
+  await expect(envelope).toHaveCSS("overflow", "visible");
+  await expect(envelope).toHaveCSS("width", "26px");
   await expect(page.getByRole("img", { name: "已读" })).toBeVisible();
   expect(calls).toEqual([{ mailboxId: "test", messageId: "1:abc" }]);
   await page.getByRole("button", { name: /新通知/ }).click();
@@ -213,7 +218,35 @@ test("测试成绩区分空白和零分，刷新后恢复，重置回到实际�
   await expect(results).toHaveText(["90.0000", "90.0000", "0.0000", "2"]);
 });
 
-test("学习通跨刷新记住下载范围、并发和勾选，只提交所选文件", async ({ page }) => {
+test("设置中的并发默认跟随选课数，可跨刷新保存上限并切回自动", async ({ page }) => {
+  let concurrency: number | "auto" = "auto";
+  const courses = Array.from({ length: 8 }, (_, i) => ({ id: String(i), name: "课程" + i }));
+  await page.route("**/api/learning", route => route.fulfill({ json: {
+    loggedIn: true, busy: false, job: { state: "idle" }, libraryId: "demo", courses,
+    selectedCourseIds: courses.map(course => course.id), preferences: { scope: "all", concurrency },
+  } }));
+  await page.route("**/api/learning/preferences", route => {
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({ libraryId: "demo", concurrency: body.concurrency });
+    concurrency = body.concurrency;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/settings");
+  const count = page.getByRole("combobox", { name: "并发查询数量" });
+  await expect(count).toHaveText("跟随选课数（8 门）");
+  await count.click();
+  await page.getByRole("option", { name: "最多 7 门" }).click();
+  await expect(count).toHaveText("最多 7 门");
+  expect(concurrency).toBe(7);
+  await page.reload();
+  await expect(count).toHaveText("最多 7 门");
+  await count.click();
+  await page.getByRole("option", { name: /跟随选课数/ }).click();
+  await expect(count).toHaveText("跟随选课数（8 门）");
+  expect(concurrency).toBe("auto");
+});
+
+test("学习通跨刷新记住下载范围和勾选，只提交所选文件", async ({ page }) => {
   await page.route("**/api/learning", route => route.fulfill({ json: {
     loggedIn: true, busy: false, job: { state: "idle" }, libraryId: "demo", courses: [{ id: "a", name: "示例课" }],
     selectedCourseIds: ["a"], checks: { "a:homework": { revision: "1", missing: 2, unavailable: 0, downloaded: 0 },
@@ -245,8 +278,7 @@ test("学习通跨刷新记住下载范围、并发和勾选，只提交所选�
   await content.click();
   await expect(content).toHaveAttribute("aria-expanded", "false");
   const count = page.getByRole("combobox", { name: "并发查询数量" });
-  await count.click();
-  await page.getByRole("option", { name: "5 门并发" }).click();
+  await expect(count).toHaveCount(0);
   await button("打开示例课文件夹").click();
   await button("打开文件夹 作业").click();
   await page.getByLabel("选择 题目.txt").check();
@@ -256,7 +288,7 @@ test("学习通跨刷新记住下载范围、并发和勾选，只提交所选�
   await option("选择 正文.txt").uncheck();
   await expect(option("选择文件夹 章节")).toHaveJSProperty("indeterminate", true);
   await page.reload();
-  await expect(count).toHaveText("5 门并发");
+  await expect(count).toHaveCount(0);
   await expect(content).toHaveText("作业、章节");
   await content.click();
   await expect(option("作业")).toBeChecked();
@@ -317,7 +349,8 @@ test("学期加权与按学分累计值分开，断网刷新保留上次的数�
   const score = page.locator(".score-face strong");
   await expect(score).toHaveText("82.00");
   await expect(page.locator(".dashboard-stats dd")).toHaveText(["5", "2 门"]);
-  await expect(page.locator(".chart-area circle")).toHaveCount(4);
+  await expect(page.locator(".chart-area circle")).toHaveCount(2);
+  await expect(page.locator(".chart-area .recharts-bar-rectangle")).toHaveCount(2);
   await page.locator(".chart-area circle").last().hover({ force: true });
   const tooltip = page.locator(".recharts-tooltip-wrapper");
   await expect(tooltip).toContainText(/本学期\s*:\s*90\.00/);
@@ -327,7 +360,7 @@ test("学期加权与按学分累计值分开，断网刷新保留上次的数�
   await page.evaluate("sessionStorage.clear()");
   await page.reload();
   await expect(score).toHaveText("82.00");
-  await expect(page.locator(".recharts-line-curve")).toHaveCount(2);
+  await expect(page.locator(".recharts-line-curve")).toHaveCount(1);
 });
 
 test("设置在滚动时保持栏位对齐，旧值恢复和后台更新不会触发保存", async ({ page }) => {
@@ -591,15 +624,21 @@ test("排名曲线和明细均截至开学前一学期，离线重开保留筛�
   };
   await page.goto("/");
   const rows = page.locator(".grade-rankings tbody tr");
+  const summary = page.locator(".rank-summary");
+  await expect(summary).toContainText("上升 2 名");
+  expect((await page.locator(".grade-rankings").boundingBox())!.height).toBeLessThan(80);
+  await expect(rows.first()).not.toBeVisible();
+  await summary.click();
+  await expect(rows.first()).toBeVisible();
   await expect(rows).toHaveCount(2);
   await expect(rows.locator("td:first-child")).toHaveText(["2025–2026 秋季", "2024–2025 春季"]);
   const chart = page.locator(".chart-area");
   await expect(page.locator(".legend-rank")).toContainText("专业排名（累计加权，含通识）");
-  await expect(chart.locator(".recharts-line-curve")).toHaveCount(3);
+  await expect(chart.locator(".recharts-line-curve")).toHaveCount(2);
   const dots = chart.locator("circle.recharts-line-dot");
-  await expect(dots).toHaveCount(6);
+  await expect(dots).toHaveCount(4);
   const rankY = async (i: number) => Number(await dots.nth(i).getAttribute("cy"));
-  expect(await rankY(5)).toBeLessThan(await rankY(4));
+  expect(await rankY(3)).toBeLessThan(await rankY(2));
   await dots.last().hover({ force: true });
   const tooltip = chart.locator(".recharts-tooltip-wrapper");
   await expect(tooltip).toContainText("第 7 名");
@@ -632,12 +671,65 @@ test("排名曲线和明细均截至开学前一学期，离线重开保留筛�
   await page.reload();
   await expect(rows).toContainText("2026-03-30");
   await expect(rows).toContainText("3.88");
+  await summary.click();
   const through = page.getByRole("combobox", { name: "截至学期" });
   await expect(through).toContainText("2025–2026 秋季");
   await expect(page.getByRole("combobox", { name: "统计类型" })).toContainText("结果查询");
   expect(await page.evaluate("document.body.scrollWidth <= window.innerWidth")).toBe(true);
   await page.evaluate(() => localStorage.setItem("bjut:rank:term", JSON.stringify("2025-2026-2")));
   await page.reload();
+  await summary.click();
   await expect(through).toContainText("2025–2026 秋季");
   await expect(rows).toContainText("2026-03-30");
+});
+test("检查、下载与安装可独立操作，刷新后仍能离线安装上次下载的版本", async ({ page }) => {
+  const actions: string[] = [];
+  const data = { current: "0.3.0", latest: null as string | null, ready: null as string | null,
+    size: 10 * 1048576, received: 0, phase: "idle", checkedAt: null as string | null, error: null as string | null };
+  await page.route("**/api/updates", route => route.fulfill({ json: data }));
+  await page.route("**/api/updates/*", route => {
+    const request = route.request();
+    expect(request.headers()["x-csrf-token"]).toBeTruthy();
+    const action = request.url().split("/").at(-1)!;
+    actions.push(action);
+    if (action === "check") {
+      if (data.ready) data.error = "暂时无法从 GitHub 获取更新";
+      else { data.latest = "0.4.0"; data.checkedAt = new Date().toISOString(); }
+    } else if (action === "download") {
+      data.received = data.size / 2;
+      data.phase = "downloading";
+    } else if (action === "install") {
+      expect(request.postDataJSON()).toEqual({ version: "0.4.0" });
+      data.phase = "installing";
+    }
+    return route.fulfill({ status: 202 });
+  });
+  await page.goto("/settings");
+  const panel = page.locator("#software-updates");
+  const check = panel.getByRole("button", { name: "检查更新" });
+  const download = panel.getByRole("button", { name: "下载更新" });
+  const install = panel.getByRole("button", { name: "安装更新" });
+  await expect(panel).toContainText("当前版本 v0.3.0");
+  await expect(download).toBeDisabled();
+  await expect(install).toBeDisabled();
+  await check.click();
+  await expect(download).toBeEnabled();
+  expect(actions).toEqual(["check"]);
+  await download.click();
+  await expect(panel).toContainText("50%");
+  data.phase = "idle";
+  data.ready = data.latest;
+  await expect(install).toBeEnabled();
+  expect(actions).toEqual(["check", "download"]);
+  await page.reload();
+  await expect(panel).toContainText("已下载 v0.4.0");
+  await check.click();
+  await expect(page.locator(".toast-region")).toContainText("暂时无法从 GitHub");
+  await install.click();
+  await expect(panel).toContainText("正在安装 v0.4.0");
+  expect(actions).toEqual(["check", "download", "check", "install"]);
+  data.current = "0.4.0";
+  data.phase = "idle"; data.ready = null; data.latest = null; data.error = null;
+  await expect(panel).toContainText("当前版本 v0.4.0");
+  await expect(install).toBeDisabled();
 });

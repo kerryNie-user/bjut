@@ -1,26 +1,16 @@
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
-import { buildServer } from '../dist-server/server/index.js';
-
-const listeners = new Set();
-let snapshot = { configured: true, state: 'unknown', environment: 'unknown', ssid: null, checking: true };
-let reads = 0;
-const push = value => { snapshot = { ...snapshot, ...value }; for (const listener of listeners) listener(snapshot); };
-const app = buildServer({ databasePath: ':memory:', serveStatic: true, logger: false, networkService: {
-  status: async () => snapshot,
-  snapshot: () => { reads++; return snapshot; },
-  subscribe: listener => { listeners.add(listener); listener(snapshot); return () => listeners.delete(listener); },
-  login: async () => { throw new Error('The UI must not start automatic login'); },
-} });
-await app.listen({ host: '127.0.0.1', port: 4337 });
-const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+import { networkSite } from '../tests/network-site.mjs';
+const app=await networkSite({configured:true,state:"unknown",environment:"unknown",ssid:null,checking:true});
+const {push,streams:listeners}=app;
+const browser = await chromium.launch({ headless: true, channel:'chrome',args:['--disable-crashpad-for-testing'] });
 try {
   const page = await browser.newPage();
   const errors = [];
   let dialogs = 0;
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', async dialog => { dialogs++; await dialog.dismiss(); });
-  await page.goto('http://127.0.0.1:4337/network');
+  await app.open(page);
   await page.getByRole('button', { name: '立即联网' }).waitFor();
   const connected = performance.now();
   push({ state: 'captive', environment: 'campus', ssid: 'bjut_wifi', wifiConnected: true, portalUrl: 'http://wlgn.bjut.edu.cn/', authenticating: true });
@@ -47,14 +37,12 @@ try {
   assert.equal(await page.getByText('校园认证已通过', { exact: true }).count(), 0);
   assert.equal(await page.getByRole('link', { name: 'wlgn.bjut.edu.cn', exact: true }).count(), 0);
   const dormPushMs = Math.round(performance.now() - dorm);
-  await page.screenshot({ path: '/tmp/bjut-network-events-dorm.png', fullPage: true });
   push({ ssid: 'Other Wi-Fi', environment: 'unknown', state: 'online', verification: 'internet', portalUrl: null });
   await page.getByText('Other Wi-Fi', { exact: true }).waitFor();
-  await page.screenshot({ path: '/tmp/bjut-network-events.png', fullPage: true });
   assert.equal(dialogs, 0);
   assert.deepEqual(errors, []);
   assert.equal(listeners.size, 1);
-  console.log(JSON.stringify({ pendingPushMs, verifiedPushMs, dormPushMs, sharedStreams: listeners.size, snapshotReads: reads, dialogs, errors, navigationWhileAuthenticating: true, campusToDorm: true }));
+  console.log(JSON.stringify({ pendingPushMs, verifiedPushMs, dormPushMs, sharedStreams: listeners.size, snapshotReads: app.reads, dialogs, errors, navigationWhileAuthenticating: true, campusToDorm: true }));
 } finally {
   await browser.close();
   await app.close();

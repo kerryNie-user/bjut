@@ -53,16 +53,15 @@ function submitted(fetcher: ReturnType<typeof setup>['fetcher']) {
   return fetcher.mock.calls.filter(([url, init]) => url === '/api/learning/download' && init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)));
 }
 
-it('只查询已选课程，保留并发设置，没有学期选择', async () => {
+it('只查询已选课程，并发由服务端读取，没有学期选择', async () => {
   const { fetcher } = setup({ selectedCourseIds: ['old', 'unknown'] });
   render(<LearningPage />);
   const query = await screen.findByRole('button', { name: '查询在学课程' });
   expect(screen.queryByRole('combobox', { name: '学期范围' })).toBeNull();
   expect(screen.queryByText('当前学期课程')).toBeNull();
-  fireEvent.click(screen.getByRole('combobox', { name: '并发查询数量' }));
-  fireEvent.click(screen.getByRole('option', { name: '4 门并发' }));
+  expect(screen.queryByRole('combobox', { name: '并发查询数量' })).toBeNull();
   fireEvent.click(query);
-  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['old', 'unknown'], checkOnly: true, concurrency: 4, libraryId: 'saved-library' }]));
+  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['old', 'unknown'], checkOnly: true, libraryId: 'saved-library' }]));
 });
 
 it('搜索和保存选课不触发下载，批量下载只包含新选择', async () => {
@@ -78,7 +77,7 @@ it('搜索和保存选课不触发下载，批量下载只包含新选择', asyn
   expect(screen.queryByText('当前学期课程')).toBeNull();
   expect(submitted(fetcher)).toEqual([]);
   fireEvent.click(download);
-  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['unknown'], concurrency: 3, libraryId: 'saved-library' }]));
+  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['unknown'], libraryId: 'saved-library' }]));
 });
 
 it('允许清空选择，仍能从全部课程打开未查询的文件夹，首次仅查目录', async () => {
@@ -90,7 +89,7 @@ it('允许清空选择，仍能从全部课程打开未查询的文件夹，首�
   expect(await screen.findByRole('button', { name: '查询在学课程' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: /全部课程/ }));
   fireEvent.click(screen.getByRole('button', { name: '打开往期课程文件夹' }));
-  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['old'], checkOnly: true, concurrency: 3, libraryId: 'saved-library' }]));
+  await waitFor(() => expect(submitted(fetcher)).toEqual([{ courseIds: ['old'], checkOnly: true, libraryId: 'saved-library' }]));
 });
 
 const checked = { new: { missing: 1, downloaded: 0, unavailable: 0, failed: false, revision: 'r' } };
@@ -157,7 +156,7 @@ it.each(['running', 'pausing', 'paused', 'cancelling'] as const)('protects activ
   expect(await screen.findByRole('button', { name: '查询在学课程' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '下载在学课程' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '选择在学课程' })).toBeDisabled();
-  expect(screen.getByRole('combobox', { name: '并发查询数量' })).toBeDisabled();
+  expect(screen.queryByRole('combobox', { name: '并发查询数量' })).toBeNull();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(container.querySelector('.learning-job')).toBeNull();
   expect(screen.queryByRole('button', { name: /暂停|继续|取消/ })).not.toBeInTheDocument();
@@ -220,12 +219,10 @@ it('does not reserve a body card after the query completes', async () => {
   expect(screen.queryByText('资料查询完成')).not.toBeInTheDocument();
 });
 
-it('刷新后恢复并发数、下载范围和展开的文件夹，切换资料库时隔离', async () => {
+it('刷新后恢复下载范围和展开的文件夹，切换资料库时隔离', async () => {
   const { status, fetcher } = setup({ checks: structuredClone(checked) });
   const page = render(<LearningPage />);
-  fireEvent.click(await screen.findByRole('combobox', { name: '并发查询数量' }));
-  fireEvent.click(screen.getByRole('option', { name: '6 门并发' }));
-  fireEvent.click(screen.getByRole('button', { name: '打开当前学期课程文件夹' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开当前学期课程文件夹' }));
   fireEvent.click(await screen.findByRole('button', { name: '打开文件夹 子目录' }));
   page.unmount();
   const next = render(<LearningPage />);
@@ -242,13 +239,12 @@ it('刷新后恢复并发数、下载范围和展开的文件夹，切换资料�
   expect(await screen.findByRole('checkbox', { name: '作业' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: '资料' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: '章节' })).not.toBeChecked();
-  expect(screen.getByRole('combobox', { name: '并发查询数量' })).toHaveTextContent('6 门并发');
   fireEvent.click(screen.getByRole('button', { name: '下载在学课程' }));
-  await waitFor(() => expect(submitted(fetcher)[0]).toMatchObject({ scope: 'both', concurrency: 6 }));
+  await waitFor(() => expect(submitted(fetcher)[0]).toMatchObject({ scope: 'both' }));
   again.unmount();
   status.libraryId = 'other';
   render(<LearningPage />);
-  await waitFor(() => expect(screen.getByRole('combobox', { name: '并发查询数量' })).toHaveTextContent('3 门并发'));
+  await waitFor(() => expect(screen.getByRole('button', { name: '查询与下载内容' })).toHaveTextContent(/^资料$/));
 });
 
 it('三种内容独立勾选，清空时禁用查询下载，单选章节不请求资料和作业', async () => {

@@ -125,17 +125,22 @@ export function installWindowsAgent({ sourceRoot = DEFAULT_SOURCE_ROOT, nodePath
   return { support, runtime, commandPath, launcherPath };
 }
 
-export function uninstallWindowsAgent({ home = homedir() } = {}) {
+export function disableWindowsAgent({ home = homedir(), run = execFileSync } = {}) {
   const support = join(process.env.LOCALAPPDATA || join(home, "AppData", "Local"), "BJUT Network");
   const commandPath = join(support, "start-bjut-network.cmd");
   try {
-    execFileSync("reg.exe", [
+    run("reg.exe", [
       "DELETE", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", WINDOWS_RUN_NAME, "/f",
     ], { stdio: "ignore", windowsHide: true });
   } catch (error) {
     if (!(error && typeof error === "object" && "status" in error && error.status === 1)) throw error;
   }
-  stopWindowsAgent(commandPath);
+  stopWindowsAgent(commandPath, run);
+  return { support, commandPath };
+}
+
+export function uninstallWindowsAgent({ home = homedir() } = {}) {
+  const { support, commandPath } = disableWindowsAgent({ home });
   rmSync(join(support, "runtime"), { recursive: true, force: true });
   rmSync(commandPath, { force: true });
   rmSync(join(support, "start-bjut-network.vbs"), { force: true });

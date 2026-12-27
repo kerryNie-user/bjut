@@ -1,0 +1,1 @@
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false);Add-Type -AssemblyName System.Security;[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($env:GRADE_ARCHIVE_CREDENTIAL),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))

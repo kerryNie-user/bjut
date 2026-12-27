@@ -24,7 +24,7 @@ export const kindLabels = { materials: '资料', homework: '作业', chapters: '
 // Keep the old identifiers so saved scopes and folder selections survive an upgrade.
 export const learningScopes = ['none', 'materials', 'homework', 'both', 'chapters', 'materials-chapters', 'homework-chapters', 'all'] as const;
 export type LearningScope = typeof learningScopes[number];
-export type LearningPreferences = { concurrency: number; scope: LearningScope };
+export type LearningPreferences = { concurrency: number | 'auto'; scope: LearningScope };
 
 export const scopeKinds: Record<LearningScope, readonly LearningKind[]> = {
   none: [], materials: ['materials'], homework: ['homework'], chapters: ['chapters'],

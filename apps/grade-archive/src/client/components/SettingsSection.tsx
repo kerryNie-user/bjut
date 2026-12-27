@@ -1,3 +1,4 @@
+import { IconTile } from "./ui/IconTile";
 import { Eye, EyeOff, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "./ui/Button";
@@ -7,7 +8,7 @@ type SectionProps = { id?: string; title: string; icon: LucideIcon; detail?: Rea
 export function SettingsSection({ id, title, icon: Icon, detail, children }: SectionProps) {
   return <section id={id} className="panel settings-section" aria-label={title}>
     <div className="settings-heading">
-      <Icon size={18} aria-hidden="true" />
+      <IconTile icon={Icon} />
       <div><h3>{title}</h3>{detail}</div>
     </div>
     <div className="settings-fields">{children}</div>

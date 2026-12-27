@@ -1,8 +1,8 @@
-import { Award, RefreshCw } from "lucide-react";
+import { Award, ChevronDown, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 
-import { rankingThroughTerm, type RankingHistory } from "../../domain/grade-rankings";
+import { rankingThroughTerm, weightedRankings, type RankingHistory } from "../../domain/grade-rankings";
 import { describeSemester, sortTermCodesNewestFirst } from "../../domain/semester";
 import { termCodeSchema } from "../../domain/timetable";
 import { startSync } from "../api";
@@ -54,6 +54,7 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
   const [filter, setFilter] = useStoredValue("bjut:rank:term", termFilter, { through: "" });
   const [busy, setBusy] = useState(false);
   const { notify } = useToast();
+  const [latest, prior] = weightedRankings(history);
   const group = history?.[type];
   const rows = (group?.rows ?? []).map((row, index, all) => ({
     row, previous: all[index + 1], through: rankingThroughTerm(row.termCode),
@@ -78,8 +79,17 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
   }
 
   return <section className="panel grade-rankings" aria-label="历年成绩排名统计" aria-busy={busy || loading}>
+    <details>
+    <summary className="rank-summary">
+      <span className="rank-title"><Award size={18} aria-hidden="true" />专业排名</span>
+      <span className="rank-position">{latest ? <Position rank={latest[1].weighted.majorRank} size={latest[1].majorSize} /> : "—"}</span>
+      <span className="rank-change">{latest && prior && <Change current={latest[1].weighted.majorRank} previous={prior[1].weighted.majorRank} />}</span>
+      <span className="rank-through">{latest ? "截至 " + semesterLabel(latest[0]) : loading ? "正在读取排名…" : "暂无排名记录"}</span>
+      <span className="rank-weighted">累计加权 <b>{latest?.[1].weighted.value?.toFixed(2) ?? "—"}</b></span>
+      <span className="rank-open">历史明细<ChevronDown size={15} aria-hidden="true" /></span>
+    </summary>
     <div className="panel-heading">
-      <h3><Award size={18} aria-hidden="true" />历年成绩排名统计</h3>
+      <h3>历年成绩排名统计</h3>
       <div className="rank-filters">
         <Select aria-label="排名指标" value={metric} options={options(metrics)}
           onChange={value => setMetric(value as keyof typeof metrics)} />
@@ -116,5 +126,6 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
     </table></div> : <div className="dashboard-no-data">
       {loading ? "正在读取排名…" : group?.stale ? "排名查询失败" : selected ? "该学期暂无排名" : "暂无排名记录"}
     </div>}
+    </details>
   </section>;
 }

@@ -5,7 +5,6 @@ import { createHiddenLauncher, createStartupCommand, createStopCommand } from ".
 
 test("Windows startup command serves the local production site and restarts it", () => {
   const command = createStartupCommand(
-    "C:\\Program Files\\nodejs\\node.exe",
     "C:\\Users\\student\\Desktop\\bjut\\apps\\grade-archive",
     "C:\\Users\\student\\AppData\\Local\\GradeArchive",
   );
@@ -14,8 +13,8 @@ test("Windows startup command serves the local production site and restarts it",
   assert.match(command, /GRADE_ARCHIVE_PORT=80/);
   assert.match(command, /GRADE_ARCHIVE_PROJECT_ROOT=.*apps\\grade-archive/);
   assert.match(command, /cd \/d "C:\\Users\\student\\Desktop\\bjut\\apps\\grade-archive"/);
-  assert.match(command, /NODE_EXTRA_CA_CERTS=.*globalsign-rsa-ov-ssl-ca-2018\.pem/);
-  assert.match(command, /dist-server\\server\\index\.js/);
+  assert.match(command, /backend\\target\\release\\bjut-server\.exe/);
+  assert.doesNotMatch(command, /node\.exe|dist-server|NODE_EXTRA_CA_CERTS/i);
   assert.match(command, /:restart/);
   assert.match(command, /goto restart/);
   assert.doesNotMatch(command, /password|secret|cookie/i);

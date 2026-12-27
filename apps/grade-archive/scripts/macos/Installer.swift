@@ -31,12 +31,11 @@ final class Installer: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
 
         let contents = Bundle.main.bundleURL.appendingPathComponent("Contents")
-        task.executableURL = contents.appendingPathComponent("Helpers/node")
-        task.arguments = [contents.appendingPathComponent("Resources/scripts/install-release.mjs").path]
+        task.executableURL = contents.appendingPathComponent("Helpers/bjut-server")
+        task.arguments = [CommandLine.arguments.contains("--update") ? "--install-no-open" : "--install", contents.appendingPathComponent("Resources").path]
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
-        environment.removeValue(forKey: "NODE_OPTIONS")
-        environment.removeValue(forKey: "NODE_PATH")
+        environment.removeValue(forKey: "GRADE_ARCHIVE_DATABASE")
         task.environment = environment
         task.standardOutput = output
         task.standardError = errors
@@ -75,5 +74,5 @@ final class Installer: NSObject, NSApplicationDelegate {
 let app = NSApplication.shared
 let delegate = Installer()
 app.delegate = delegate
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(CommandLine.arguments.contains("--update") ? .accessory : .regular)
 app.run()

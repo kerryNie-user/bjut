@@ -6,10 +6,31 @@ import { LEARNING_REFRESH_EVENT } from "../learning-status";
 import { clearPageCache, pageCache } from "../page-cache";
 import { AccountForm, SettingsSection } from "./SettingsSection";
 import { useToast } from "./ToastProvider";
+import { useOptionalLearningStatus } from "../hooks/useLearningStatus";
+import { Select } from "./ui/Select";
 import { Button } from "./ui/Button";
 
 const account = z.object({ phone: z.string().default(""), root: z.string().default(""), saved: z.boolean().default(false) });
 const cache = pageCache("settings", account, "learning");
+
+function LearningConcurrency({ busy }: { busy: boolean }) {
+  const session = useOptionalLearningStatus();
+  const status = session?.status;
+  const count = status?.selectedCourseIds.length ?? 0;
+  const limit = status?.preferences?.concurrency ?? "auto";
+  const fixed = (n: number) => ({ value: String(n), label: "最多 " + n + " 门" });
+  const options = [
+    { value: "auto", label: count ? "跟随选课数（" + count + " 门）" : "跟随选课数" },
+    ...Array.from({ length: count }, (_, i) => fixed(i + 1)),
+  ];
+  if (typeof limit === "number" && limit > count) options.push(fixed(limit));
+  return <div className="settings-query">
+    <span>并发查询数量</span>
+    <Select aria-label="并发查询数量" value={String(limit)} options={options}
+      disabled={busy || !session || session.disabled || !status?.libraryId}
+      onChange={value => void session?.submit("/preferences", { concurrency: value === "auto" ? value : Number(value) })} />
+  </div>;
+}
 
 export function LearningAccountSettings() {
   const { notify } = useToast();
@@ -70,7 +91,8 @@ export function LearningAccountSettings() {
       password={password} onPassword={setPassword} saved={profile.saved} busy={busy === "account"}
       disabled={!!busy} onSubmit={() => void save("account")} />
     <form className="settings-form" onSubmit={event => { event.preventDefault(); void save("directory"); }}>
-      <label className="wide-field"><span>资料下载目录</span>
+      <LearningConcurrency busy={!!busy} />
+      <label><span>资料下载目录</span>
         <input aria-label="资料下载目录" value={profile.root} onChange={event => edit("root", event.target.value)} required />
       </label>
       <Button type="submit" busy={busy === "directory"} disabled={!!busy || !profile.root.trim()}>保存目录</Button>

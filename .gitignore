@@ -15,3 +15,6 @@ test-results/
 # Archived implementation notes and planning sessions
 /docs/superpowers/
 /docs/learning/implementation-status.md
+
+# Rust build output
+/apps/grade-archive/backend/target/

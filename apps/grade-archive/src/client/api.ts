@@ -377,3 +377,19 @@ export async function openMailbox(id: string) {
   }));
   return result.path;
 }
+const updateStatus = z.object({
+  current: z.string(), latest: z.string().nullable(), ready: z.string().nullable(),
+  size: z.number().nonnegative(), received: z.number().nonnegative(),
+  checkedAt: z.string().nullable(), error: z.string().nullable(),
+  phase: z.enum(["idle", "checking", "downloading", "installing"]),
+});
+export type SoftwareStatus = z.infer<typeof updateStatus>;
+export type UpdateAction = "check" | "download" | "install";
+export const updateCache = pageCache("software", updateStatus);
+export const getUpdateStatus = () => request("/api/updates", updateStatus);
+export function softwareUpdate(action: UpdateAction, version: string | null) {
+  return mutate("/api/updates/" + action, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(action === "install" ? { version } : {}),
+  });
+}

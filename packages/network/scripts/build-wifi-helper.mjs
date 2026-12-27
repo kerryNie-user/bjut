@@ -17,8 +17,9 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleName</key><string>BJUT Wi-Fi</string>
 <key>CFBundleDisplayName</key><string>BJUT Wi-Fi</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>LSUIElement</key><true/>
+<key>CFBundleShortVersionString</key><string>1.1</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSLocationUsageDescription</key><string>${usage}</string>
 <key>NSLocationWhenInUseUsageDescription</key><string>${usage}</string>

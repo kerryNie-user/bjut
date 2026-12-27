@@ -1,6 +1,6 @@
 {
   "name": "local-grade-archive",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "concurrently -k \"pnpm dev:server\" \"pnpm dev:client\"",
-    "dev:server": "tsx watch src/server/index.ts",
+    "dev:server": "cargo run --locked --manifest-path backend/Cargo.toml",
     "dev:client": "vite",
     "build": "vite build && node scripts/build-server.mjs",
     "release:mac": "pnpm build && node scripts/build-release.mjs",
@@ -18,24 +18,23 @@
     "uninstall-domain": "node scripts/uninstall-local-domain.mjs",
     "uninstall-agent": "node scripts/uninstall-launch-agent.mjs && node scripts/uninstall-local-domain.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
-    "test": "vitest run && node --test \"scripts/*.test.mjs\"",
+    "test": "pnpm test:rust && vitest run && node --test \"scripts/*.test.mjs\"",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "check": "pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm typecheck && pnpm test && pnpm build && pnpm test:compat",
+    "test:rust": "cargo test --locked --manifest-path backend/Cargo.toml",
+    "test:compat": "node --import tsx tests/compatibility.mjs"
   },
   "dependencies": {
-    "@fastify/static": "^8.2.0",
-    "cheerio": "^1.1.2",
-    "fastify": "^5.6.2",
     "lucide-react": "^0.545.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-router-dom": "^7.9.1",
     "recharts": "^3.2.1",
-    "undici": "7.28.0",
     "zod": "^4.1.11"
   },
   "devDependencies": {
+    "@fastify/static": "^8.2.0",
     "@playwright/test": "^1.55.1",
     "@testing-library/jest-dom": "^6.8.0",
     "@testing-library/react": "^16.3.0",
@@ -43,11 +42,14 @@
     "@types/react": "^19.1.16",
     "@types/react-dom": "^19.1.9",
     "@vitejs/plugin-react": "^5.0.4",
+    "cheerio": "^1.1.2",
     "concurrently": "^9.2.1",
+    "fastify": "^5.6.2",
     "jsdom": "^27.0.0",
     "msw": "^2.11.3",
     "tsx": "^4.20.6",
     "typescript": "^5.9.2",
+    "undici": "7.28.0",
     "vite": "^7.1.7",
     "vitest": "^3.2.4"
   }

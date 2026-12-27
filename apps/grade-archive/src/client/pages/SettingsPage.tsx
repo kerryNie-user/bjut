@@ -1,3 +1,4 @@
+import { SoftwareUpdates } from "../components/SoftwareUpdates";
 import { Button } from '../components/ui/Button';
 import { AccountForm, SettingsSection } from '../components/SettingsSection';
 import { TimeField } from '../components/ui/TimeField';
@@ -143,6 +144,7 @@ export function SettingsPage() {
   const hasPassword = state.status === "success" && state.data.hasPassword;
   if (state.status === "error") return <div className="error-state" role="alert">
     {state.error.message}<Button onClick={reload}>重试</Button>
+    <SoftwareUpdates />
   </div>;
 
   return <div className="settings-stack" inert={state.status === "loading"} aria-busy={state.status === "loading"}>
@@ -183,5 +185,6 @@ export function SettingsPage() {
         </Button>
       </div>
     </SettingsSection>
+    <SoftwareUpdates />
   </div>;
 }

@@ -1,45 +1,45 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { replaceRuntime, targetDomain, waitForRemoval } from "./install-release.mjs";
-import { createRootInstaller } from "./install-local-domain.mjs";
+import { domainScript, validatePayload } from "./native-runtime.mjs";
 
-test("新装默认使用 bjut.com，升级保留已应用的域名", () => {
-  assert.equal(targetDomain(""), "bjut.com");
-  assert.equal(targetDomain("Grades.Local\n"), "grades.local");
-  for (const value of ["http://example.org", "a.b/?x", "127.0.0.1", "a..b", "a.b\nopen"]) {
-    assert.throws(() => targetDomain(value));
-  }
-});
-
-test("更新时等待 launchd 注销旧服务", async () => {
-  let polls = 0;
-  await waitForRemoval("gui/501/test", () => ++polls < 3);
-  assert.equal(polls, 3);
-});
-
-test("独立安装器配置域名和自启动时不写入免密规则", () => {
-  const script = createRootInstaller({ helper: "helper", config: "proxy", plist: "plist" });
+test("首次安装只配置本机域名和反向代理，不添加免密规则", () => {
+  const script = domainScript();
   assert.match(script, /domain='bjut.com'/);
   assert.match(script, /launchctl bootstrap system/);
   assert.doesNotMatch(script, /sudoers|visudo|NOPASSWD/);
+  const payloads = [...script.matchAll(/'%s' '([a-z0-9+/=]+)'/gi)].map(([, body]) =>
+    Buffer.from(body, "base64").toString(),
+  );
+  const config = payloads.find((p) => p.includes("ProxyPassReverse"));
+  assert.match(config, /Listen 127\.0\.0\.1:80/);
+  assert.match(config, /User _www\nGroup _www/);
+  assert.match(config, /ProxyPass \/ http:\/\/127\.0\.0\.1:4319/);
 });
-
-test("启动检测失败后恢复原有程序、移除新增运行时并保留用户数据", async context => {
-  const root = mkdtempSync(join(tmpdir(), "bjut-release-test-"));
+test("应用程序包拒绝个人数据、开发产物和旧版 Node 运行时", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "bjut-filter-"));
   context.after(() => rmSync(root, { recursive: true, force: true }));
-  const path = name => join(root, name);
-  for (const name of ["old", "new", "nextNode", "grades.sqlite"]) writeFileSync(path(name), name);
-  let stopped = false;
-  await assert.rejects(replaceRuntime([[path("new"), path("old")], [path("nextNode"), path("node")]], root,
-    async () => {
-      assert.equal(readFileSync(path("old"), "utf8"), "new");
-      throw new Error("health failed");
-    }, () => { stopped = true; }), /health failed/);
-  assert.equal(stopped, true);
-  assert.equal(readFileSync(path("old"), "utf8"), "old");
-  assert.equal(existsSync(path("node")), false);
-  assert.equal(readFileSync(path("grades.sqlite"), "utf8"), "grades.sqlite");
+  writeFileSync(join(root, "index.js"), "");
+  validatePayload(root);
+  for (const file of [
+    "node",
+    "node_modules",
+    "credentials.json",
+    ".env.local",
+    "grades.sqlite-wal",
+    "server.log",
+    "dist-server",
+    "path.map",
+    "old.mjs",
+  ]) {
+    writeFileSync(join(root, file), "");
+    assert.throws(() => validatePayload(root), /不应打包/);
+    rmSync(join(root, file));
+  }
+  if (process.platform !== "win32") {
+    symlinkSync(join(root, "index.js"), join(root, "link"));
+    assert.throws(() => validatePayload(root), /不应打包/);
+  }
 });

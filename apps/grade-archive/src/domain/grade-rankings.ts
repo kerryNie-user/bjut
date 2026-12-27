@@ -31,3 +31,15 @@ export function rankingThroughTerm(statisticsTerm: string): string {
   const year = Number(statisticsTerm.slice(0, 4));
   return statisticsTerm.endsWith("-1") ? `${year - 1}-${year}-2` : `${year}-${year + 1}-1`;
 }
+
+
+// 排名摘要和趋势图共用同一组教务记录。不同查询返回同一学期时，保留最新的有效加权排名。
+export function weightedRankings(history?: RankingHistory | null) {
+  const latest = new Map<string, Ranking>();
+  for (const row of [...(history?.result.rows ?? []), ...(history?.preview.rows ?? [])]) {
+    if (row.weighted.majorRank === null) continue;
+    const through = rankingThroughTerm(row.termCode);
+    if ((latest.get(through)?.recordedAt ?? "") < row.recordedAt) latest.set(through, row);
+  }
+  return [...latest.entries()].sort(([a], [b]) => b.localeCompare(a));
+}
