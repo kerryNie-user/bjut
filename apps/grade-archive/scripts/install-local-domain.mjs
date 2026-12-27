@@ -95,24 +95,28 @@ export function createRootInstaller({ helper, config, plist, sudoers }) {
     decodePayload(helper, '"$stage/domain-helper"'),
     decodePayload(config, '"$stage/httpd.conf"'),
     decodePayload(plist, '"$stage/launch-daemon.plist"'),
-    decodePayload(sudoers, '"$stage/sudoers.rule"'),
+    ...(sudoers ? [decodePayload(sudoers, '"$stage/sudoers.rule"')] : []),
     '/bin/sh -n "$stage/domain-helper"',
     '/usr/sbin/httpd -t -f "$stage/httpd.conf"',
     '/usr/bin/plutil -lint "$stage/launch-daemon.plist" >/dev/null',
-    "/usr/bin/awk '",
-    '  $0 == "# BEGIN BJUT APP" { managed = 1; next }',
-    '  $0 == "# END BJUT APP" { managed = 0; next }',
-    "  !managed { print }",
-    "' " + shellQuote(LOCAL_DOMAIN_PATHS.sudoers) + ' > "$stage/sudoers.next"',
-    "/usr/bin/printf '%s\\n' '# BEGIN BJUT APP' >> \"$stage/sudoers.next\"",
-    '/bin/cat "$stage/sudoers.rule" >> "$stage/sudoers.next"',
-    "/usr/bin/printf '%s\\n' '# END BJUT APP' >> \"$stage/sudoers.next\"",
-    '/usr/sbin/visudo -cf "$stage/sudoers.next"',
+    ...(sudoers ? [
+      "/usr/bin/awk '",
+      '  $0 == "# BEGIN BJUT APP" { managed = 1; next }',
+      '  $0 == "# END BJUT APP" { managed = 0; next }',
+      "  !managed { print }",
+      "' " + shellQuote(LOCAL_DOMAIN_PATHS.sudoers) + ' > "$stage/sudoers.next"',
+      "/usr/bin/printf '%s\\n' '# BEGIN BJUT APP' >> \"$stage/sudoers.next\"",
+      '/bin/cat "$stage/sudoers.rule" >> "$stage/sudoers.next"',
+      "/usr/bin/printf '%s\\n' '# END BJUT APP' >> \"$stage/sudoers.next\"",
+      '/usr/sbin/visudo -cf "$stage/sudoers.next"',
+    ] : []),
     '/usr/bin/install -o root -g wheel -m 755 "$stage/domain-helper" ' + shellQuote(LOCAL_DOMAIN_PATHS.helper),
     '/usr/bin/install -o root -g wheel -m 644 "$stage/httpd.conf" ' + shellQuote(support + "/httpd.conf"),
     '/usr/bin/install -o root -g wheel -m 644 "$stage/launch-daemon.plist" ' + shellQuote(LOCAL_DOMAIN_PATHS.daemon),
-    '/usr/bin/install -o root -g wheel -m 440 "$stage/sudoers.next" ' + shellQuote(LOCAL_DOMAIN_PATHS.sudoers),
-    "/bin/rm -f " + shellQuote(LOCAL_DOMAIN_PATHS.legacySudoers) + " /etc/sudoers.d/cn_local_grade_archive_domain",
+    ...(sudoers ? [
+      '/usr/bin/install -o root -g wheel -m 440 "$stage/sudoers.next" ' + shellQuote(LOCAL_DOMAIN_PATHS.sudoers),
+      "/bin/rm -f " + shellQuote(LOCAL_DOMAIN_PATHS.legacySudoers) + " /etc/sudoers.d/cn_local_grade_archive_domain",
+    ] : []),
     "domain='bjut.com'",
     "if [ -s " + shellQuote(support + "/domain") + " ]; then domain=$(/bin/cat " + shellQuote(support + "/domain") + "); fi",
     shellQuote(LOCAL_DOMAIN_PATHS.helper) + ' apply "$domain"',
@@ -154,7 +158,7 @@ export function installWindowsLocalDomain(projectRoot, domain = "bjut.com") {
   ], { stdio: "inherit", windowsHide: true });
 }
 
-export function installLocalDomain(projectRoot = join(dirname(fileURLToPath(import.meta.url)), "..")) {
+export function installLocalDomain(projectRoot = join(dirname(fileURLToPath(import.meta.url)), ".."), { allowPasswordlessChanges = true } = {}) {
   if (process.platform === "win32") return installWindowsLocalDomain(projectRoot);
   if (process.platform !== "darwin") throw new Error("本地域名安装仅支持 macOS");
   const username = userInfo().username;
@@ -165,7 +169,7 @@ export function installLocalDomain(projectRoot = join(dirname(fileURLToPath(impo
     helper,
     config: createHttpdConfig(username, group),
     plist: createLaunchDaemonPlist(),
-    sudoers: createSudoersEntry(username),
+    sudoers: allowPasswordlessChanges ? createSudoersEntry(username) : undefined,
   }));
 }
 

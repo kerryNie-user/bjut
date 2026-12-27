@@ -277,13 +277,13 @@ export async function setCourseInclusion(id: string, inclusionStatus: InclusionS
   });
 }
 
-export async function saveCredentials(username: string, password: string): Promise<void> {
-  await mutate("/api/settings/credentials", {
-    method: "PUT",
+export async function saveCredentials(username: string, password: string, initial = false): Promise<void> {
+  await mutate(initial ? "/api/setup" : "/api/settings/credentials", {
+    method: initial ? "POST" : "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username, password }),
   });
-  if (snapshots.settings.read()?.username !== username) clearPageCache("academic");
+  if (initial || snapshots.settings.read()?.username !== username) clearPageCache("academic");
   resetAutomaticAcademicSync();
 }
 

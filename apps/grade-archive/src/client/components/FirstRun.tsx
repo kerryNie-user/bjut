@@ -1,0 +1,66 @@
+import { BookOpen, LockKeyhole } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { getSettings, saveCredentials, snapshots, type SettingsDto } from "../api";
+import { pauseAutomaticAcademicSync } from "../academic-sync-policy";
+import { AccountForm } from "./SettingsSection";
+import { useToast } from "./ToastProvider";
+import "./first-run.css";
+
+function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => void }) {
+  const [username, setUsername] = useState(settings.username);
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { notify } = useToast();
+
+  async function connect() {
+    setBusy(true);
+    try {
+      await saveCredentials(username.trim(), password, true);
+      snapshots.settings.write({ ...settings, username: username.trim(), hasPassword: true });
+      notify({ kind: "success", message: "教务已连接，成绩已同步" });
+      finish();
+    } catch (error) {
+      notify({ kind: "error", message: error instanceof Error ? error.message : "连接失败，请稍后重试" });
+    } finally {
+      setPassword("");
+      setBusy(false);
+    }
+  }
+
+  return <main className="welcome">
+    <section className="panel" aria-labelledby="welcome-title">
+      <div className="welcome-brand"><span className="brand-mark"><BookOpen size={23} aria-hidden="true" /></span>BJUT</div>
+      <h1 id="welcome-title">连接教务系统</h1>
+      <p>输入学校统一身份认证账号和密码，首次连接将自动同步成绩。</p>
+      <AccountForm name="教务账号" username={username} onUsername={setUsername}
+        password={password} onPassword={setPassword} busy={busy} saved={false}
+        submitLabel="连接并同步" onSubmit={() => void connect()} />
+      <small><LockKeyhole size={14} aria-hidden="true" />密码保存在本机，供教务、MY 邮箱和校园网使用。</small>
+      <button type="button" className="welcome-later" disabled={busy} onClick={() => {
+        pauseAutomaticAcademicSync({ code: "MISSING_CREDENTIALS" });
+        finish();
+      }}>稍后设置</button>
+    </section>
+  </main>;
+}
+
+// 从首页首次进入时先确认本机账号，已有快照可立即显示。直接访问设置等页面仍保留原入口。
+export function FirstRun({ children }: { children: ReactNode }) {
+  const [landing] = useState(() => window.location.pathname === "/");
+  const [waiting, setWaiting] = useState(() => landing && !snapshots.settings.read()?.hasPassword && !snapshots.dashboard.read());
+  const [setup, setSetup] = useState<SettingsDto | null>(null);
+  useEffect(() => {
+    if (!landing) return;
+    let active = true;
+    void getSettings().then(settings => {
+      if (!active) return;
+      snapshots.settings.write(settings);
+      if (!settings.username || !settings.hasPassword) setSetup(settings);
+    }).catch(() => { /* 本地服务暂不可用时，仍可查看缓存。 */ })
+      .finally(() => { if (active) setWaiting(false); });
+    return () => { active = false; };
+  }, [landing]);
+
+  if (waiting) return <main className="welcome" aria-busy="true"><span className="brand-mark"><BookOpen /></span></main>;
+  return setup ? <Welcome settings={setup} finish={() => setSetup(null)} /> : children;
+}

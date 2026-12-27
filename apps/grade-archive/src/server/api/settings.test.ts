@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { AuthenticationError } from "../../domain/errors.js";
 
 import type { CredentialStore } from "../credentials/keychain.js";
 import { buildServer } from "../index.js";
@@ -26,6 +27,27 @@ class MemoryCredentialStore implements CredentialStore {
 }
 
 describe("settings APIs", () => {
+  it("首次连接验证通过才保存密码，同步复用登录结果，旧页面不能覆盖已配置账号", async () => {
+    const store = new MemoryCredentialStore();
+    const fetchGrades = vi.fn().mockRejectedValueOnce(new AuthenticationError("密码错误")).mockResolvedValue({ courses: [] });
+    const app = buildServer({ databasePath: ":memory:", logger: false, credentialStore: store,
+      gradeSyncAdapter: { fetchGrades }, enableScheduler: true });
+    try {
+      const headers = { origin: "http://bjut.com", "x-csrf-token": (await app.inject("/api/session")).json().csrfToken };
+      const setup = (password: string) => app.inject({ method: "POST", url: "/api/setup", headers, payload: { username: "student", password } });
+      expect((await setup("")).statusCode).toBe(400);
+      expect((await setup("incorrect")).statusCode).toBe(401);
+      expect(store.password).toBeNull();
+      expect((await app.inject("/api/settings")).json().username).toBe("");
+      expect((await setup("fixture-password")).statusCode).toBe(204);
+      expect(store.password).toBe("fixture-password");
+      expect((await app.inject("/api/settings")).json()).toMatchObject({ username: "student", hasPassword: true });
+      expect((await app.inject("/api/sync-runs")).json()[0].status).toBe("succeeded");
+      expect((await setup("other")).statusCode).toBe(409);
+      expect(store.password).toBe("fixture-password");
+      expect(fetchGrades).toHaveBeenCalledTimes(2);
+    } finally { await app.close(); }
+  });
   it("notifies the network service after credentials are saved or removed", async () => {
     const credentialsChanged = vi.fn();
     const app = buildServer({

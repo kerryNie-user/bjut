@@ -37,6 +37,7 @@ export function DashboardPage() {
   };
   const creditLabel = dashboard.weightedOnly ? "计入学分" : "参与计算学分";
   const trend = gradeTrend(dashboard.semesters, dashboard.rankings);
+  const progress = Math.min(dashboard.weightedAverage ?? 0, 100);
   const courseLabel = dashboard.weightedOnly ? "计入课程" : "已出分课程";
   const firstRecentCourse = dashboard.recentCourses[0];
   const sharedRecentTerm = firstRecentCourse && dashboard.recentCourses.every((course) => course.termCode === firstRecentCourse.termCode)
@@ -55,9 +56,9 @@ export function DashboardPage() {
                   <stop offset="1" stopColor="var(--accent)" />
                 </linearGradient>
               </defs>
-              <circle cx="80" cy="80" r="72" stroke="url(#score-ink)" fill="none" strokeWidth="8"
-                strokeLinecap="round" pathLength="100" strokeDasharray={`${Math.max(0, Math.min(dashboard.weightedAverage ?? 0, 100))} 100`}
-                transform="rotate(-90 80 80)" visibility={dashboard.weightedAverage ? "visible" : "hidden"} />
+              {progress > 0 && <circle cx="80" cy="80" r="72" stroke="url(#score-ink)" fill="none" strokeWidth="8"
+                strokeLinecap="round" pathLength="100" strokeDasharray={`${progress} 100`}
+                transform="rotate(-90 80 80)" />}
             </svg>
             <div className="score-face">
               <span>{dashboard.weightedOnly ? "累计加权" : "全部课程加权"}</span>

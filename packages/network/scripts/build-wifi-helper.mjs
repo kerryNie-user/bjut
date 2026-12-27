@@ -5,6 +5,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const sourcePath = fileURLToPath(new URL('../native/wifi-helper.swift', import.meta.url));
+const architecture = process.arch === 'arm64' ? 'arm64' : 'x86_64';
+const swiftTarget = architecture + '-apple-macos13.0';
 const bundleIdentifier = 'cn.edu.bjut.network.wifi-helper';
 const usage = 'BJUT 仅读取当前 Wi-Fi 名称，不采集、上传或保存地理位置。';
 const plist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -27,7 +29,7 @@ export function buildWifiHelper(destination) {
   if (process.platform !== 'darwin') throw new Error('Wi-Fi 名称授权工具仅支持 macOS');
   const target = resolve(destination);
   if (!target.endsWith('.app')) throw new Error('目标路径必须是 .app');
-  const fingerprint = createHash('sha256').update(readFileSync(sourcePath)).update(plist).digest('hex');
+  const fingerprint = createHash('sha256').update(readFileSync(sourcePath)).update(plist).update(swiftTarget).digest('hex');
   const marker = join(target, 'Contents', 'Resources', 'build.sha256');
   const executable = join(target, 'Contents', 'MacOS', 'BJUTWifiHelper');
   if (existsSync(marker) && existsSync(executable) && readFileSync(marker, 'utf8').trim() === fingerprint) {
@@ -42,7 +44,7 @@ export function buildWifiHelper(destination) {
   try {
     writeFileSync(join(temporary, 'Contents', 'Info.plist'), plist);
     writeFileSync(join(temporary, 'Contents', 'Resources', 'build.sha256'), `${fingerprint}\n`);
-    execFileSync('/usr/bin/xcrun', ['swiftc', sourcePath, '-O', '-o', join(temporary, 'Contents', 'MacOS', 'BJUTWifiHelper'), '-framework', 'AppKit', '-framework', 'CoreLocation', '-framework', 'CoreWLAN'], {stdio:'pipe'});
+    execFileSync('/usr/bin/xcrun', ['swiftc', sourcePath, '-O', '-target', swiftTarget, '-o', join(temporary, 'Contents', 'MacOS', 'BJUTWifiHelper'), '-framework', 'AppKit', '-framework', 'CoreLocation', '-framework', 'CoreWLAN'], {stdio:'pipe'});
     execFileSync('/usr/bin/codesign', ['--force','--sign','-','--identifier',bundleIdentifier,temporary], {stdio:'pipe'});
     execFileSync('/usr/bin/codesign', ['--verify','--strict',temporary], {stdio:'pipe'});
     // Compilation and signature verification finish before replacing an old build.

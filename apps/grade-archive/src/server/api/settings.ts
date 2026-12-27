@@ -6,11 +6,13 @@ import type { CredentialStore } from "../credentials/keychain.js";
 import type { SettingsRepository } from "../db/settings-repository.js";
 import { normalizeLocalDomain } from "../local-domain/domain.js";
 import type { LocalDomainController } from "../local-domain/service.js";
+import type { SyncService } from "../sync/sync-service.js";
 
 interface SettingsRouteServices {
   readonly settings: SettingsRepository;
   readonly credentials: CredentialStore;
   readonly localDomainController: LocalDomainController;
+  readonly syncService: SyncService;
   readonly onCredentialsSaved?: () => void | Promise<void>;
   readonly onCredentialsChanged?: () => void;
   readonly onSyncSettingsChanged?: () => void;
@@ -49,6 +51,14 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
       weightedOnly: services.settings.getBoolean("weighted_only", false),
       localDomain: services.settings.get("local_domain") ?? "bjut.com",
     };
+  });
+
+  app.post("/api/setup", async (request, reply) => {
+    const parsed = credentialSchema.safeParse(request.body);
+    if (!parsed.success) throw new RequestRejectedError("INVALID_REQUEST", "请输入教务账号和密码");
+    await services.syncService.initialize(parsed.data.username, parsed.data.password);
+    services.onCredentialsChanged?.();
+    return reply.status(204).send();
   });
 
   app.put("/api/settings/credentials", async (request, reply) => {

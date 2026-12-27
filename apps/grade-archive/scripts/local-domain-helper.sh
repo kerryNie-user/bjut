@@ -61,5 +61,6 @@ else
   printf '%s\n' "$domain" > "$support/domain"
 fi
 
+/bin/rm -f "$temporary"
 trap - EXIT
 printf '已应用本地域名：http://%s\n' "$domain"

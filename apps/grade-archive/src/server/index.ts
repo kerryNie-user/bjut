@@ -118,6 +118,7 @@ export function buildServer(options: BuildServerOptions = {}) {
     })
     : null;
   registerSettingsRoutes(app, {
+    syncService,
     settings,
     credentials,
     localDomainController,

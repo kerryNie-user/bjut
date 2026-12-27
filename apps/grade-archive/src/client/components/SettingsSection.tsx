@@ -25,10 +25,11 @@ interface AccountFormProps {
   disabled?: boolean;
   onSubmit: () => void;
   phone?: boolean;
+  submitLabel?: string;
 }
 
 export function AccountForm({ name, username, onUsername, password, onPassword, saved,
-  busy, disabled, onSubmit, phone }: AccountFormProps) {
+  busy, disabled, onSubmit, phone, submitLabel }: AccountFormProps) {
   const [visible, setVisible] = useState(false);
   const passwordLabel = phone ? "学习通密码" : "教务密码";
   return <form noValidate className="settings-form" onSubmit={event => {
@@ -39,13 +40,13 @@ export function AccountForm({ name, username, onUsername, password, onPassword, 
   }}>
     <label><span>{name}</span>
       <input aria-label={name} autoComplete="username" inputMode={phone ? "tel" : "text"}
-        value={username} onChange={event => onUsername(event.target.value)} required />
+        value={username} readOnly={busy} onChange={event => onUsername(event.target.value)} required />
     </label>
     <label><span>{passwordLabel}</span>
       <span className="password-input">
         <input aria-label={passwordLabel} autoComplete="current-password" type={visible ? "text" : "password"}
           placeholder={saved ? "输入新密码以更新" : "输入密码"} value={password}
-          onChange={event => onPassword(event.target.value)} required />
+          readOnly={busy} onChange={event => onPassword(event.target.value)} required />
         <button type="button" className="password-toggle" aria-pressed={visible} onClick={() => setVisible(!visible)}
           aria-label={(visible ? "隐藏" : "显示") + (phone ? "学习通密码" : "密码")}>
           {visible ? <Eye size={17} /> : <EyeOff size={17} />}
@@ -53,7 +54,7 @@ export function AccountForm({ name, username, onUsername, password, onPassword, 
       </span>
     </label>
     <Button type="submit" variant="primary" busy={busy} disabled={disabled || !username.trim() || !password}>
-      {phone ? "保存学习通账号" : "保存凭据"}
+      {submitLabel ?? (phone ? "保存学习通账号" : "保存凭据")}
     </Button>
   </form>;
 }

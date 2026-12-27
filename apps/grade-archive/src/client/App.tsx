@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from
 
 import { AppShell } from "./components/AppShell";
 import { AppStartup } from "./components/AppStartup";
+import { FirstRun } from "./components/FirstRun";
 import { ToastProvider } from "./components/ToastProvider";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CoursesPage } from "./pages/CoursesPage";
@@ -59,10 +60,12 @@ export function App() {
   return (
     <BrowserRouter>
       <ToastProvider>
-        <AppStartup />
-        <LearningProvider>
-          <AppRoutes />
-        </LearningProvider>
+        <FirstRun>
+          <AppStartup />
+          <LearningProvider>
+            <AppRoutes />
+          </LearningProvider>
+        </FirstRun>
       </ToastProvider>
     </BrowserRouter>
   );

@@ -3,6 +3,48 @@ import { expect, test } from "@playwright/test";
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem("bjut:academic-auto-blocked", "1"));
   await page.route("**/api/**", route => route.request().method() === "GET" ? route.continue() : route.abort());
+  await page.route("**/api/settings", route => route.fulfill({ json: {
+    username: "student", hasPassword: true, syncTime: "08:30", baseUrl: "https://jwglxt.bjut.edu.cn/",
+    localDomain: "bjut.com", weightedOnly: false,
+  } }));
+});
+
+test("首次连接先展示引导，失败可重试，完成后重开跳过引导", async ({ page }) => {
+  await page.unroute("**/api/settings");
+  const writes: string[] = [];
+  page.on("request", request => { if (request.method() !== "GET") writes.push(new URL(request.url()).pathname); });
+  let attempts = 0;
+  await page.route("**/api/setup", async route => {
+    expect(route.request().postDataJSON()).toEqual({ username: "student", password: "fixture-password" });
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    if (++attempts === 1) return route.fulfill({ status: 401, json: { code: "AUTHENTICATION_FAILED", message: "密码不正确" } });
+    await route.fulfill({ status: 204 });
+  });
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "连接教务系统" })).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  expect(writes).toEqual([]);
+  const submit = page.getByRole("button", { name: "连接并同步" });
+  await expect(submit).toBeDisabled();
+  await page.getByLabel("教务账号").fill(" student ");
+  const password = page.getByLabel("教务密码");
+  await expect(password).toHaveAttribute("type", "password");
+  await password.fill("fixture-password");
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText("密码不正确");
+  await expect(password).toHaveValue("");
+  await password.fill("fixture-password");
+  await password.press("Enter");
+  await expect(page.getByRole("heading", { name: "成绩总览" })).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain("fixture-password");
+  await page.route("**/api/settings", route => route.fulfill({ json: {
+    username: "student", hasPassword: true, syncTime: "08:30", baseUrl: "https://jwglxt.bjut.edu.cn/",
+    localDomain: "bjut.com", weightedOnly: false,
+  } }));
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "成绩总览" })).toBeVisible();
+  expect(attempts).toBe(2);
 });
 
 test("views grade history and exposes local workflows", async ({ page }) => {
@@ -231,6 +273,33 @@ test("学习通跨刷新记住下载范围、并发和勾选，只提交所选�
   expect({ ...download, itemKeys: download!.itemKeys.toSorted() }).toEqual({
     scope: "homework-chapters", itemKeys: ["0", "3"], courseIds: ["a"], libraryId: "demo",
   });
+});
+
+test("总览准备期间圆环不会提前出现在旧页面上", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/assets/GradeTrend*.js", async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.route("**/api/dashboard", route => route.fulfill({ json: {
+    weightedOnly: true, weightedAverage: 82, includedCredits: 5, weightedPoints: 410, pendingCount: 0,
+    completedCourseCount: 2, totalCourseCount: 2, recentCourses: [], semesters: [],
+  } }));
+  await page.goto("/courses");
+  await page.getByRole("link", { name: "总览" }).click();
+  const ring = page.locator(".score-dial circle");
+  const score = page.locator(".score-face strong");
+  try {
+    await expect(ring).toHaveAttribute("stroke-dasharray", "82 100");
+    await expect(page.locator('.view-layer[data-view="/"]')).toHaveAttribute("data-phase", "preparing");
+    await expect(page.getByRole("heading", { name: "成绩明细" })).toBeVisible();
+    await expect(ring).toHaveCSS("visibility", "hidden");
+    await expect(score).toBeHidden();
+  } finally { release(); }
+  await expect(ring).toBeVisible();
+  await expect(score).toBeVisible();
+  await expect(score).toHaveText("82.00");
 });
 
 test("学期加权与按学分累计值分开，断网刷新保留上次的数字", async ({ page }) => {

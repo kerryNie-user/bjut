@@ -41,6 +41,8 @@ async function runSecurity(args: readonly string[]): Promise<SecurityResult> {
     return { stdout: result.stdout };
   } catch (error) {
     const exitCode = errorExitCode(error);
+    // execFile 错误包含命令参数，写入失败时不能把密码带入日志。
+    if (args[0] === "add-generic-password") throw new SecurityCommandError(exitCode ?? -1, "钥匙串写入失败");
     if (exitCode === null) throw error;
     throw new SecurityCommandError(exitCode, error instanceof Error ? error.message : String(error), {
       cause: error,

@@ -31,7 +31,16 @@ export class LocalDomainService implements LocalDomainController {
   constructor(options: LocalDomainServiceOptions = {}) {
     this.uid = options.uid ?? process.getuid?.() ?? -1;
     this.helperPath = options.helperPath ?? helperPath;
-    this.runCommand = options.runCommand ?? ((file, args) => { execFileSync(file, args, { stdio: "pipe" }); });
+    this.runCommand = options.runCommand ?? ((file, args) => {
+      try { execFileSync(file, args, { stdio: "pipe" }); }
+      catch (error) {
+        // 独立安装包不新增免密规则。用户从设置更改域名时由系统授权。
+        if (file !== "/usr/bin/sudo" || this.helperPath !== helperPath) throw error;
+        const domain = normalizeLocalDomain(args[3] ?? "");
+        execFileSync("/usr/bin/osascript", ["-e",
+          `do shell script "${helperPath} apply ${domain}" with administrator privileges`], { stdio: "pipe" });
+      }
+    });
     this.queueRestart = options.queueRestart ?? ((target) => {
       const child = spawn("/bin/sh", ["-c", createRestartCommand(target)], { detached: true, stdio: "ignore" });
       child.once("error", (error) => console.error("成绩服务重启失败", error));
