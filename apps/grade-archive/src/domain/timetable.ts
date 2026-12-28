@@ -105,6 +105,31 @@ export function weekDate(startDate: string, week: number, day: number): string {
     .toISOString()
     .slice(0, 10);
 }
+// The weekly view groups the time axis in pairs. A printed cell can span
+// several rows, so only split a pair when a course actually uses half of it.
+export function timetableBands(data: TimetableData, splitAtLessons = false) {
+  const { lessons, periods } = data;
+  const last = Math.max(1, ...periods.map(p=>p.period), ...lessons.map(l=>l.endPeriod ?? 0));
+  const cuts = new Set<number>();
+  if (splitAtLessons) {
+    for (const {startPeriod, endPeriod} of lessons) {
+      if (startPeriod && endPeriod) {
+        cuts.add(startPeriod);
+        cuts.add(endPeriod + 1);
+      }
+    }
+  }
+  const bands = [];
+  for (let start = 1; start <= last;) {
+    const end = start % 2 && start < last && !cuts.has(start + 1) ? start + 1 : start;
+    const first = periods.find(p=>p.period === start);
+    const final = periods.find(p=>p.period === end && p.campusId === first?.campusId);
+    bands.push({ startPeriod:start, endPeriod:end, startTime:first?.startTime, endTime:final?.endTime });
+    start = end + 1;
+  }
+  return bands;
+}
+
 export function lessonLanes(
   lessons: Pick<Lesson, "key" | "startPeriod" | "endPeriod">[],
 ) {

@@ -1,14 +1,19 @@
 use crate::{Result, platform::*};
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
-fn file() -> PathBuf {
-    data_dir("GradeArchive").join("credentials.json")
-}
-fn entries() -> Result<BTreeMap<String, String>> {
-    if !file().try_exists()? {
-        return Ok(BTreeMap::new());
+impl Vault {
+    fn file(self) -> PathBuf {
+        data_dir("GradeArchive").join(match self {
+            Self::Academic => "credentials.json",
+            Self::Learning => "learning-protected.json",
+        })
     }
-    serde_json::from_slice(&std::fs::read(file())?).map_err(|_| credential_err())
+    fn entries(self) -> Result<BTreeMap<String, String>> {
+        if !self.file().try_exists()? {
+            return Ok(BTreeMap::new());
+        }
+        serde_json::from_slice(&std::fs::read(self.file())?).map_err(|_| credential_err())
+    }
 }
 async fn dpapi(secret: &str, encrypt: bool) -> Result<String> {
     let code = if encrypt {
@@ -31,23 +36,28 @@ async fn dpapi(secret: &str, encrypt: bool) -> Result<String> {
     }
     Ok(value)
 }
-pub async fn has(name: &str) -> Result<bool> {
-    Ok(entries()?.contains_key(name))
-}
-pub async fn read(name: &str) -> Result<Zeroizing<String>> {
-    Ok(Zeroizing::new(
-        dpapi(entries()?.get(name).ok_or_else(credential_err)?, false).await?,
-    ))
-}
-pub async fn save(name: &str, password: &str) -> Result<()> {
-    let mut values = entries()?;
-    values.insert(name.into(), dpapi(password, true).await?);
-    atomic_write(&file(), &serde_json::to_vec(&values)?)
-}
-pub async fn delete(name: &str) -> Result<()> {
-    let mut values = entries()?;
-    if values.remove(name).is_some() {
-        atomic_write(&file(), &serde_json::to_vec(&values)?)?
+static WRITER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+impl Vault {
+    pub async fn has(self, name: &str) -> Result<bool> {
+        Ok(self.entries()?.contains_key(name))
     }
-    Ok(())
+    pub async fn read(self, name: &str) -> Result<Zeroizing<String>> {
+        Ok(Zeroizing::new(
+            dpapi(self.entries()?.get(name).ok_or_else(credential_err)?, false).await?,
+        ))
+    }
+    pub async fn save(self, name: &str, password: &str) -> Result<()> {
+        let _write = WRITER.lock().await;
+        let mut values = self.entries()?;
+        values.insert(name.into(), dpapi(password, true).await?);
+        atomic_write(&self.file(), &serde_json::to_vec(&values)?)
+    }
+    pub async fn delete(self, name: &str) -> Result<()> {
+        let _write = WRITER.lock().await;
+        let mut values = self.entries()?;
+        if values.remove(name).is_some() {
+            atomic_write(&self.file(), &serde_json::to_vec(&values)?)?
+        }
+        Ok(())
+    }
 }

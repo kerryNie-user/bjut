@@ -1,4 +1,5 @@
 mod billing;
+mod devices;
 mod message;
 mod portal;
 use crate::{App, Error, Result, Value, error::Input, json, now, platform};
@@ -44,6 +45,7 @@ pub fn routes() -> Router<App> {
         .route("/api/mail/open", post(open))
         .route("/api/mail/launch/{key}", get(launch))
         .route("/api/network/billing", post(bill))
+        .route("/api/network/devices", post(devices::view))
 }
 #[derive(Default)]
 pub struct Campus(parking_lot::Mutex<Option<Arc<Account>>>);
@@ -54,6 +56,7 @@ struct Account {
     portal: Cache<Portal>,
     inbox: Cache<Value>,
     bill: Cache<Value>,
+    self_service: Cache<reqwest::Client>,
     links: parking_lot::Mutex<HashMap<String, (Instant, url::Url)>>,
 }
 impl Campus {
@@ -84,6 +87,7 @@ enum Item {
     Portal,
     Inbox,
     Bill,
+    SelfService,
 }
 impl Account {
     fn check(self: &Arc<Self>, app: &App) -> Result<()> {
@@ -119,6 +123,7 @@ impl Account {
                     Item::Portal => evict(&a.portal, stamp).await,
                     Item::Inbox => evict(&a.inbox, stamp).await,
                     Item::Bill => evict(&a.bill, stamp).await,
+                    Item::SelfService => evict(&a.self_service, stamp).await,
                 }
             }
         });
@@ -174,11 +179,11 @@ impl Account {
         {
             return Ok(v.clone());
         }
-        let pw = platform::read(&self.name)
-            .await
-            .map_err(|_| Error::missing())?;
-        self.check(s)?;
-        let primary = billing::fetch(&self.name, &pw).await;
+        let primary = async {
+            let (client, dashboard) = self.login_self_service(s, true).await?;
+            billing::fetch(client, dashboard).await
+        }
+        .await;
         self.check(s)?;
         let notice = if primary
             .as_ref()

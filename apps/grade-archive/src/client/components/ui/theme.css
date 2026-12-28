@@ -77,7 +77,7 @@ input[type=checkbox]:checked:not(:where(.settings-check input))::after {
 }
 input[type=checkbox]:disabled { cursor: not-allowed; opacity: .6; }
 
-.panel, .metric, .error-state {
+.panel, .error-state {
   min-width: 0;
   background: var(--surface);
   box-shadow: var(--raised);
@@ -120,7 +120,7 @@ input[type=checkbox]:disabled { cursor: not-allowed; opacity: .6; }
   border-radius: var(--control-radius);
   box-shadow: var(--inset-sm);
 }
-.primary-button, .secondary-button, .danger-button, .icon-button, .error-state button {
+.primary-button, .secondary-button, .icon-button, .error-state button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -142,10 +142,8 @@ input[type=checkbox]:disabled { cursor: not-allowed; opacity: .6; }
   box-shadow: var(--accent-raised);
 }
 .icon-button { width: var(--control-height); padding: 0; color: var(--accent); }
-.danger-button { color: var(--danger); }
 :is(.secondary-button, .icon-button, .error-state button):hover:not(:disabled) { color: var(--accent); }
-.secondary-button[aria-pressed=true] { box-shadow: var(--relief-down); color: var(--accent); }
-:is(.primary-button, .secondary-button, .danger-button, .icon-button):disabled {
+:is(.primary-button, .secondary-button, .icon-button):disabled {
   opacity: 1;
   color: #7687a1;
   box-shadow: var(--relief-down);
@@ -175,7 +173,7 @@ tbody tr:last-child td { border-bottom: 0; }
     --raised: -5px -5px 12px #ffffffde, 5px 6px 12px #a4b6d07a, inset 1px 1px 1px #fff7;
   }
   .panel-heading h3 { font-size: 15px; }
-  .primary-button, .secondary-button, .danger-button { padding-inline: 12px; font-size: 12px; }
+  .primary-button, .secondary-button { padding-inline: 12px; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }

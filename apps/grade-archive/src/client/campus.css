@@ -43,7 +43,7 @@
   background: var(--surface);
   color: var(--accent);
 }
-.campus-metric > div span, .campus-items h4, .campus-checked, .campus-items p {
+.campus-metric > div span, .campus-checked, .campus-items p {
   color: var(--muted);
   font-size: 12px;
   font-weight: 450;
@@ -59,8 +59,7 @@
 }
 .campus-metric strong small { margin-left: 6px; color: var(--muted); font-size: 13px; font-weight: 500; }
 .campus-metric strong + span { font-size: 11px; margin-top: 3px; display: block; }
-.campus-items { min-width: 0; }
-.campus-items h4 { margin-bottom: 7px; }
+.campus-items { min-width: 0; min-height: var(--control-height); display: grid; align-content: center; }
 .campus-items p { font-size: 13px; }
 .campus-item + .campus-item { padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--border); }
 .campus-item strong { font-size: 15px; font-weight: 600; }
@@ -84,13 +83,12 @@
 }
 .campus-heading { min-width: 0; flex: 1; }
 .campus-checked { min-height: 18px; }
-.campus-items { min-height: 70px; }
 .campus-compact + .error-state { margin-top: 16px; }
 @container campus (max-width: 420px) {
-  .campus-items { min-height: 98px; }
+  .campus-items { min-height: 70px; }
   .campus-panel .panel-heading { align-items: flex-start; }
 }
 
-.campus-panel[data-placeholder] :is(.campus-metric strong, .campus-items p, .billing-usage dd, .billing-balance, .billing-plans dd) {
+.campus-panel[data-placeholder] :is(.campus-metric strong, .billing-usage dd, .billing-balance, .billing-plans dd) {
   visibility: hidden;
 }

@@ -1,9 +1,13 @@
+import { Anchor, NavLink, NoticeSlot } from "./ui";
+import { useHomeLayout } from "../hooks/useHomeLayout";
+import { example } from "../runtime";
+import { ExampleBadge } from "./ExampleBadge";
 import { useCallback, useEffect, useState } from "react";
 import { getSyncRuns, snapshots } from "../api";
 import { PageTransition } from "./PageTransition";
 import { LearningProgress } from './LearningProgress';
 import { BookOpen, TableProperties, CalendarDays, ClipboardList, LayoutDashboard, Mail, Settings, Wifi } from "lucide-react";
-import { NavLink, useOutlet, useLocation } from "react-router-dom";
+import { useOutlet, useLocation } from "react-router-dom";
 
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
 import "../network-status.css";
@@ -90,14 +94,20 @@ function AcademicStatus() {
 export function AppShell() {
   const location = useLocation();
   const outlet = useOutlet();
+  const home = useHomeLayout().find(row=>row.visible);
   const [visiblePage, setVisiblePage] = useState(location.pathname);
+  useEffect(()=>{
+    if(visiblePage!==location.pathname||!["#home-layout","#learning-account","#reminders"].includes(location.hash))return;
+    const frame=window.requestAnimationFrame(()=>document.getElementById(location.hash.slice(1))?.scrollIntoView({block:"center"}));
+    return ()=>window.cancelAnimationFrame(frame);
+  },[visiblePage,location.pathname,location.hash]);
   const activate = useCallback((path: string) => {
     setVisiblePage(path);
     document.documentElement.scrollTop = 0;
   }, []);
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#main-content">跳到主要内容</a>
+      <Anchor className="skip-link" href="#page-title">跳到主要内容</Anchor>
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark"><BookOpen size={21} aria-hidden="true" /></span><h1>BJUT</h1></div>
         <nav aria-label="主导航">
@@ -112,6 +122,7 @@ export function AppShell() {
             </div>
           ))}
         </nav>
+        <NoticeSlot className="sidebar-notices" />
         <div className="sidebar-status" aria-label="连接状态">
           <span className="sidebar-status-label">连接状态</span>
           <NetworkStatus />
@@ -120,10 +131,11 @@ export function AppShell() {
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <h2>{titles[visiblePage] ?? "BJUT"}</h2>
-          <div className="top-status"><LearningProgress /></div>
+          <h2 id="page-title" tabIndex={-1}>{visiblePage==="/" && home?.id!=="grades" ? "总览" : titles[visiblePage] ?? "BJUT"}</h2>
+          {example ? <ExampleBadge /> : <LearningProgress />}
+          <NoticeSlot className="header-notices" />
         </header>
-        <main className="page" id="main-content" tabIndex={-1}>
+        <main className="page" id="main-content" aria-labelledby="page-title">
           <PageTransition name={location.pathname} onActivate={activate}>{outlet}</PageTransition>
         </main>
       </div>

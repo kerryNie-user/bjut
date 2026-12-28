@@ -1,3 +1,4 @@
+import { Action, Button, Form, Input, Panel, PanelHeading, Select, useToast } from "./ui";
 import { ArrowLeft, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { z } from "zod";
 import { useStoredValue } from "../hooks/useStoredValue";
@@ -6,9 +7,6 @@ import { trialRows, trialTotals, type TrialDraft } from "../../domain/grade-tria
 import { describeSemester } from "../../domain/semester";
 import { snapshots, getGradeTrial, saveGradeTrial } from "../api";
 import { useApiQuery } from "../hooks/useApiQuery";
-import { useToast } from "./ToastProvider";
-import { Button } from "./ui/Button";
-import { Select } from "./ui/Select";
 import "../grade-trial.css";
 
 function currentTerm() {
@@ -104,21 +102,21 @@ function TrialSheet({ data }: { data: Data }) {
       <Button onClick={() => { setInputs({}); void change({ ...draft, scores: {} }); }}
         disabled={!Object.keys(draft.scores).length && !Object.keys(inputs).length}><RotateCcw size={14} />重置分数</Button>
     </div>
-    <div className="trial-list">
+    <div>
       <div className="trial-row trial-label"><span>课程</span><span>学分</span><span>原成绩</span><span>测试分</span></div>
       {visible.map(row => {
         const score = Object.hasOwn(draft.scores, row.id) ? draft.scores[row.id] : row.scoreNumeric;
         const value = inputs[row.id] ?? String(score ?? "");
         return <div key={row.id} className="trial-row">
           <strong>{row.name}</strong><span>{row.credits}</span><span>{row.scoreNumeric ?? "—"}</span>
-          <input inputMode="decimal" aria-label={row.name + "测试分"} placeholder="不计入"
+          <Input inputMode="decimal" aria-label={row.name + "测试分"} placeholder="不计入"
             aria-invalid={invalid(value)} value={value} onChange={event => update(row.id, event.target.value.trim(), row.scoreNumeric)} />
-          {row.id.startsWith("plan-") && <button type="button" aria-label={"删除" + row.name} onClick={() => remove(row.id)}><Trash2 size={15} /></button>}
+          {row.id.startsWith("plan-") && <Action aria-label={"删除" + row.name} onClick={() => remove(row.id)}><Trash2 size={15} /></Action>}
         </div>;
       })}
       {!visible.length && <p className="courses-empty">本学期暂无课程</p>}
     </div>
-    <form className="trial-add" onSubmit={event => {
+    <Form className="trial-add" onSubmit={event => {
       event.preventDefault();
       if (!canAdd) return;
       const plan = { id: "plan-" + crypto.getRandomValues(new Uint32Array(3)).join("-"),
@@ -127,20 +125,20 @@ function TrialSheet({ data }: { data: Data }) {
       void change({ ...draft, plans: [...draft.plans, plan] });
       setName(""); setCredits("");
     }}>
-      <input aria-label="测试课程名称" placeholder="课程名称" maxLength={120} value={name} onChange={e => setName(e.target.value)} />
-      <input aria-label="测试课程学分" placeholder="学分" type="number" step="any" min="0" max="100" value={credits} onChange={e => setCredits(e.target.value)} />
+      <Input aria-label="测试课程名称" placeholder="课程名称" maxLength={120} value={name} onChange={e => setName(e.target.value)} />
+      <Input aria-label="测试课程学分" placeholder="学分" type="number" step="any" min="0" max="100" value={credits} onChange={e => setCredits(e.target.value)} />
       <Button type="submit" disabled={!canAdd}><Plus size={15} />添加课程</Button>
       {duplicate && <span role="alert">该学期已有同名课程</span>}
-    </form>
+    </Form>
   </>;
 }
 
 export function GradeTrial({ onClose }: { onClose: () => void }) {
   const { state, reload } = useApiQuery(getGradeTrial, snapshots.trial);
-  return <section className="panel grade-trial">
-    <div className="panel-heading"><h3>测试成绩</h3><Button onClick={onClose}><ArrowLeft size={15} />返回明细</Button></div>
+  return <Panel className="grade-trial">
+    <PanelHeading as="div"><h3>测试成绩</h3><Button onClick={onClose}><ArrowLeft size={15} />返回明细</Button></PanelHeading>
     {state.status === "success" ? <TrialSheet key={state.data.owner} data={state.data} />
       : state.status === "error" ? <div role="alert">{state.error.message}<Button onClick={reload}>重试</Button></div>
       : <div className="loading">正在读取课程…</div>}
-  </section>;
+  </Panel>;
 }

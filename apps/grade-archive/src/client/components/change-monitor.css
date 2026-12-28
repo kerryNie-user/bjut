@@ -1,0 +1,26 @@
+.change-links {
+  display: grid;
+  gap: 4px;
+}
+.change-links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 44px;
+  padding: 9px 12px;
+  color: var(--text);
+  border-radius: 10px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.change-links a:hover,
+.change-links a:focus-visible {
+  color: var(--accent);
+  box-shadow: var(--relief-down);
+}
+.change-links small {
+  color: var(--muted);
+  flex: none;
+}

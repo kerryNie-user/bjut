@@ -93,11 +93,22 @@ pub async fn direct(builder: ClientBuilder, target: &Url, wifi: bool) -> Result<
     if host.parse::<Ipv4Addr>().is_ok() {
         return Ok(builder);
     }
-    for server in servers.iter().cycle().take(if wifi { 1 } else { 2 }) {
+    let mut dns_error = false;
+    for server in servers
+        .iter()
+        .cycle()
+        .take(if wifi { servers.len().min(2) } else { 2 })
+    {
         let deadline = Duration::from_millis(if wifi { 1500 } else { 3000 });
-        if let Ok(Ok(addr)) = timeout(deadline, lookup(host, local, *server)).await {
-            return Ok(builder.resolve(host, SocketAddr::new(addr.into(), 0)));
+        match timeout(deadline, lookup(host, local, *server)).await {
+            Ok(Ok(addr)) => return Ok(builder.resolve(host, SocketAddr::new(addr.into(), 0))),
+            Err(_) => dns_error = true,
+            Ok(Err(e)) if e.code == "REMOTE_REQUEST_FAILED" => dns_error = true,
+            _ => (),
         }
+    }
+    if wifi && (dns_error || servers.is_empty()) {
+        return Err(Error::new(502, "dns_failed", "无法解析校园网认证域名"));
     }
     Err(Error::remote())
 }

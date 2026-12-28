@@ -1,5 +1,7 @@
 mod dorm;
+mod pause;
 pub(crate) mod portal;
+mod traffic;
 pub(crate) mod wifi;
 use crate::{App, Error, Result, Value, json, platform, transport::string};
 use axum::{
@@ -31,6 +33,8 @@ pub fn routes() -> Router<App> {
         .route("/api/network", get(status))
         .route("/api/network/events", get(events))
         .route("/api/network/login", post(login))
+        .route("/api/network/pause", post(pause::update))
+        .route("/api/network/traffic", post(traffic::update))
         .route("/api/network/wifi-authorization", post(authorize))
 }
 struct Attempt {
@@ -39,10 +43,12 @@ struct Attempt {
     blocked: bool,
     after: Instant,
     message: Option<String>,
+    code: Option<String>,
 }
 impl Attempt {
     fn fail(&mut self, v: &Value) {
         self.message = Some(string(&v["message"]));
+        self.code = Some(string(&v["code"]));
         self.after = Instant::now() + Duration::from_secs(60);
         self.blocked = matches!(
             v["code"].as_str(),
@@ -84,9 +90,13 @@ pub struct Network {
     attempt: Mutex<Option<Attempt>>,
     pending: Mutex<Option<broadcast::Sender<Value>>>,
     monitoring: AtomicBool,
+    sleeping: watch::Sender<bool>,
     checking: AtomicBool,
     pub(crate) monitor_error: AtomicBool,
     last: Mutex<Option<Instant>>,
+    pause: Mutex<Option<pause::Pause>>,
+    traffic: Mutex<traffic::Monitor>,
+    traffic_change: Notify,
 }
 impl Default for Network {
     fn default() -> Self {
@@ -106,9 +116,13 @@ impl Default for Network {
             attempt: Mutex::new(None),
             pending: Mutex::new(None),
             monitoring: AtomicBool::new(false),
+            sleeping: watch::channel(false).0,
             checking: AtomicBool::new(false),
             monitor_error: AtomicBool::new(false),
             last: Mutex::new(None),
+            pause: Mutex::new(None),
+            traffic: Default::default(),
+            traffic_change: Notify::new(),
         }
     }
 }
@@ -120,13 +134,19 @@ impl Network {
         self.tx.borrow().clone()
     }
     fn publish(&self, mut data: Value) {
+        data["pause"] = self.pause_value();
+        data["trafficMonitor"] = self.traffic.lock().view();
         data["checking"] = self.checking.load(Ordering::Acquire).into();
         data["authenticating"] = self.pending.lock().is_some().into();
         let obj = data.as_object_mut().expect("network snapshot");
         obj.remove("lastLoginError");
         obj.remove("monitorError");
-        if let Some(msg) = self.attempt.lock().as_ref().and_then(|a| a.message.clone()) {
-            data["lastLoginError"] = msg.into()
+        obj.remove("lastLoginCode");
+        if let Some(attempt) = self.attempt.lock().as_ref()
+            && let Some(msg) = &attempt.message
+        {
+            data["lastLoginError"] = msg.clone().into();
+            data["lastLoginCode"] = json!(attempt.code)
         }
         if self.monitor_error.load(Ordering::Acquire) {
             data["monitorError"] = "网络监控暂不可用".into()
@@ -143,11 +163,54 @@ impl Network {
     pub(crate) fn notify_state(&self) {
         self.publish(self.snapshot());
     }
+    pub(crate) fn sleeping(&self) -> bool {
+        *self.sleeping.borrow()
+    }
+    // System sleep is transient. It must not replace the user's pause preference,
+    // reset failed credential backoff, or spend an authentication attempt.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn set_sleeping(&self, asleep: bool) {
+        if self.sleeping.send_if_modified(|old| {
+            if *old == asleep {
+                return false;
+            }
+            *old = asleep;
+            true
+        }) {
+            self.revision.fetch_add(1, Ordering::AcqRel);
+            if asleep {
+                self.checking.store(false, Ordering::Release);
+                self.traffic.lock().reset(false);
+            }
+            self.notify_state();
+            self.traffic_change.notify_one();
+            self.notify.notify_one();
+        }
+    }
+    // Only wrap read-only probes. A login which temporarily changed system
+    // network settings must finish its cleanup even when sleep interrupts it.
+    async fn while_awake<F: Future>(&self, probe: F) -> Option<F::Output> {
+        let mut power = self.sleeping.subscribe();
+        if *power.borrow_and_update() {
+            return None;
+        }
+        tokio::select! {
+            biased;
+            _ = power.changed() => None,
+            result = probe => Some(result),
+        }
+    }
     pub(crate) fn change(&self) {
+        if self.sleeping() {
+            return;
+        }
         self.revision.fetch_add(1, Ordering::AcqRel);
         self.notify.notify_one();
     }
     fn mark_check(&self) {
+        if self.sleeping() {
+            return;
+        }
         if !self.checking.swap(true, Ordering::AcqRel) {
             self.publish(self.snapshot());
         }
@@ -168,6 +231,7 @@ impl Network {
         if !self.monitoring.load(Ordering::Acquire)
             || v["configured"] != true
             || v["state"] != "captive"
+            || self.paused(&string(&v["environment"]))
         {
             return false;
         }
@@ -178,6 +242,7 @@ impl Network {
             blocked: false,
             after: Instant::now(),
             message: None,
+            code: None,
         });
         if !attempt.ready() {
             return false;
@@ -227,7 +292,7 @@ async fn check(app: &App) {
     };
     let result = timeout(Duration::from_secs(20), future)
         .await
-        .unwrap_or_else(|_| Err(Error::remote()));
+        .unwrap_or_else(|_| Err(Error::new(504, "portal_timeout", "认证服务响应超时")));
     if rev != n.revision.load(Ordering::Acquire) {
         return;
     }
@@ -241,9 +306,11 @@ async fn check(app: &App) {
                 let _ = run_login(app, true);
             }
         }
-        Err(_) => {
+        Err(e) => {
             let mut data = n.snapshot();
-            data["error"] = "网络暂时不可用".into();
+            let issue = portal::diagnostic(&string(&data["environment"]), &e);
+            data["error"] = issue["message"].clone();
+            data["errorCode"] = issue["code"].clone();
             data["state"] = "unknown".into();
             n.publish(data)
         }
@@ -258,16 +325,30 @@ async fn worker(app: App) {
             .as_ref()
             .filter(|a| !a.blocked && a.count < 3 && a.after > Instant::now())
             .map(|a| a.after.saturating_duration_since(Instant::now()));
+        let expiry = n.pause.lock().and_then(|p| p.delay());
+        let delay = delay
+            .into_iter()
+            .chain(expiry)
+            .min()
+            .filter(|_| !n.sleeping());
         tokio::select! {
             _=app.shutdown.cancelled()=>break,
             _=n.notify.notified()=>(),
             _=sleep(delay.unwrap_or(Duration::MAX)),if delay.is_some()=>()
         }
-        tokio::select! {_=app.shutdown.cancelled()=>break,_=check(&app)=>()}
+        if n.sleeping() {
+            continue;
+        }
+        n.expire_pause(&app.db);
+        tokio::select! {_=app.shutdown.cancelled()=>break,_=n.while_awake(check(&app))=>()}
     }
 }
 pub fn start(app: App, monitor: bool) {
+    app.network.restore_pause(&app.db);
+    traffic::restore(&app);
+    app.network.notify_state();
     tokio::spawn(worker(app.clone()));
+    tokio::spawn(traffic::worker(app.clone()));
     if !monitor {
         return;
     }
@@ -343,9 +424,14 @@ fn run_login(app: &App, automatic: bool) -> broadcast::Receiver<Value> {
         let n = &app.network;
         let result = do_login(&app, automatic, key.as_deref())
             .await
-            .unwrap_or_else(|_| failure(&string(&old["environment"]), "request_failed"));
+            .unwrap_or_else(|e| portal::diagnostic(&string(&old["environment"]), &e));
         if generation == n.accounts.load(Ordering::Acquire) {
-            if !result["success"].as_bool().unwrap_or_default() {
+            if result["code"] == "auto_paused" {
+                if let Some(attempt) = n.attempt.lock().as_mut() {
+                    attempt.count = attempt.count.saturating_sub(1);
+                    attempt.after = Instant::now();
+                }
+            } else if !result["success"].as_bool().unwrap_or_default() {
                 if let Some(k) = key {
                     let mut a = n.attempt.lock();
                     a.get_or_insert_with(|| Attempt {
@@ -354,6 +440,7 @@ fn run_login(app: &App, automatic: bool) -> broadcast::Receiver<Value> {
                         after: Instant::now(),
                         blocked: false,
                         message: None,
+                        code: None,
                     })
                     .fail(&result);
                 }
@@ -374,11 +461,22 @@ fn run_login(app: &App, automatic: bool) -> broadcast::Receiver<Value> {
     rx
 }
 async fn do_login(app: &App, automatic: bool, expected: Option<&str>) -> Result<Value> {
-    let mut v = portal::detect(false, |_| {}).await?;
+    let probe = portal::detect(false, |_| {});
+    let mut v = if automatic {
+        let Some(result) = app.network.while_awake(probe).await else {
+            return Ok(failure("unknown", "auto_paused"));
+        };
+        result?
+    } else {
+        probe.await?
+    };
     if !automatic && v["environment"] == "unknown" && wifi::connect_preferred().await? {
         v = portal::detect(false, |_| {}).await?
     }
     let env = string(&v["environment"]);
+    if let Some(code) = v["errorCode"].as_str() {
+        return Ok(result(&env, "unknown", false, &string(&v["error"]), code));
+    }
     if v["state"] == "online" {
         return Ok(result(&env, "online", true, "已经联网，无需重复认证。", ""));
     }
@@ -398,12 +496,15 @@ async fn do_login(app: &App, automatic: bool, expected: Option<&str>) -> Result<
     if name != app.db.username()? || app.shutdown.is_cancelled() {
         return Ok(failure(&env, "request_failed"));
     }
+    if automatic && app.network.paused(&env) {
+        return Ok(failure(&env, "auto_paused"));
+    }
     match portal::authenticate(&env, &name, &pw).await {
         Ok(v) => return Ok(v),
-        Err(e) if e.code != "REMOTE_REQUEST_FAILED" => return Ok(failure(&env, "request_failed")),
+        Err(e) if e.code != "REMOTE_REQUEST_FAILED" => return Ok(portal::diagnostic(&env, &e)),
         Err(_) => (),
     }
-    platform::retry_login(app, &env, &name, &pw).await
+    platform::retry_login(app, &env, &name, &pw, automatic).await
 }
 pub async fn shutdown(app: &App) {
     let receiver = app.network.pending.lock().as_ref().map(|tx| tx.subscribe());
@@ -417,6 +518,40 @@ mod tests {
     use super::*;
     fn captive() -> Value {
         json!({"wifiConnected":true,"state":"captive","configured":true,"environment":"campus","ssid":"bjut_wifi","verification":"portal"})
+    }
+    #[tokio::test]
+    async fn system_sleep_stops_probes_and_suppresses_automatic_login() {
+        let (_dir, app) = crate::tests::fixture();
+        let n = &app.network;
+        n.monitoring.store(true, Ordering::Release);
+        n.publish(captive());
+        n.mark_check();
+        assert_eq!(n.snapshot()["checking"], true);
+        let probe = n.while_awake(std::future::pending::<()>());
+        tokio::pin!(probe);
+        assert!(futures_util::poll!(&mut probe).is_pending());
+        n.set_sleeping(true);
+        assert_eq!(
+            futures_util::poll!(&mut probe),
+            std::task::Poll::Ready(None)
+        );
+        n.mark_check();
+        assert_eq!(n.snapshot()["checking"], false);
+        assert_eq!(n.snapshot()["state"], "captive");
+        assert!(!n.record(&captive()));
+        assert!(n.attempt.lock().is_none());
+        assert!(
+            n.while_awake(async { panic!("sleeping probe ran") })
+                .await
+                .is_none()
+        );
+        assert_eq!(
+            do_login(&app, true, Some("campus")).await.unwrap()["code"],
+            "auto_paused"
+        );
+        n.set_sleeping(false);
+        assert_eq!(n.while_awake(async { 42 }).await, Some(42));
+        assert!(n.record(&captive()));
     }
     #[test]
     fn authentication_backoff_is_scoped_to_the_active_wifi() {

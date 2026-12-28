@@ -142,8 +142,11 @@ pub(super) fn save(db: &Connection, name: &str, mut data: Exams) -> Result<Value
             .retain(|c| c.as_str() >= min || c == &data.selected)
     }
     let terms = data.terms.into_iter().rev().collect::<Vec<_>>();
-    db.execute("INSERT OR REPLACE INTO exam_snapshots(username,term_code,current_term,terms,checked_at,exams) VALUES(?,?,?,?,?,?)",
+    let tx = db.unchecked_transaction()?;
+    crate::changes::exams(&tx, name, &data.selected, &data.items)?;
+    tx.execute("INSERT OR REPLACE INTO exam_snapshots(username,term_code,current_term,terms,checked_at,exams) VALUES(?,?,?,?,?,?)",
         params![name,data.selected,data.current,serde_json::to_string(&terms)?,now(),serde_json::to_string(&data.items)?])?;
+    tx.commit()?;
     Ok(json!({"termCode":data.selected,"examCount":data.items.len()}))
 }
 pub(super) fn view(db: &Connection, name: &str, term: Option<&str>) -> Result<Value> {

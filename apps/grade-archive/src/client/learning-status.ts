@@ -39,6 +39,7 @@ export interface LearningStatus {
   loggedIn: boolean;
   busy: boolean;
   loginError?: string;
+  vaultWarning?: string;
   courses: LearningCourse[];
   selectedCourseIds: string[];
   libraryId: string;

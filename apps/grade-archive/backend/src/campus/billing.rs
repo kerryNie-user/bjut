@@ -228,7 +228,7 @@ async fn request(c: &Client, mut url: Url, mut fields: Option<Fields>) -> Result
     }
     Err(unavailable())
 }
-pub async fn fetch(name: &str, password: &str) -> Result<Value> {
+pub async fn login(name: &str, password: &str) -> Result<(Client, Value)> {
     let c = client(15)?.cookie_store(true).build()?;
     let login = Url::parse(LOGIN)?;
     let (path, mut fields) = form(&request(&c, login.clone(), None).await?)?;
@@ -244,7 +244,12 @@ pub async fn fetch(name: &str, password: &str) -> Result<Value> {
     .await?;
     fields.insert("account".into(), name.into());
     fields.insert("password".into(), password.into());
-    let mut result = dashboard(&request(&c, login.join(&path)?, Some(fields)).await?, name)?;
+    let result = dashboard(&request(&c, login.join(&path)?, Some(fields)).await?, name)?;
+    Ok((c, result))
+}
+
+pub async fn fetch(c: Client, mut result: Value) -> Result<Value> {
+    let login = Url::parse(LOGIN)?;
     if let Some(subs) = result["subscriptions"].as_array_mut() {
         match request(&c, login.join("/Self/service/package")?, None)
             .await

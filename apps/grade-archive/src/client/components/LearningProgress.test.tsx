@@ -72,15 +72,16 @@ it('expands current courses and failures in the top bar without adding another p
   const job = { state: 'running', phase: 'scanning', mode: 'check', concurrency: 3, totalCourses: 3, scannedCourses: 1, activeCourses: ['课程甲', '课程乙'], file: '', errors: ['课程丙：连接超时'] };
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ job })));
   render(<LearningProgress />);
-  const details = await screen.findByText('1 项问题');
-  expect(screen.getByText('课程丙：连接超时')).not.toBeVisible();
+  const details = await screen.findByLabelText('学习通任务详情');
+  expect(details).toHaveTextContent('1 项问题');
+  expect(screen.queryByText('课程丙：连接超时')).not.toBeInTheDocument();
   fireEvent.click(details);
   expect(screen.getByText('课程甲')).toBeVisible();
   expect(screen.getByText('课程乙')).toBeVisible();
   expect(screen.getByText('课程丙：连接超时')).toBeVisible();
   expect(screen.getAllByRole('progressbar')).toHaveLength(1);
   fireEvent.keyDown(details, { key: 'Escape' });
-  expect(screen.getByText('课程丙：连接超时')).not.toBeVisible();
+  expect(screen.queryByText('课程丙：连接超时')).not.toBeInTheDocument();
   expect(details).toHaveFocus();
 });
 

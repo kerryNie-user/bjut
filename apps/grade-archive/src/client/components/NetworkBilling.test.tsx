@@ -11,7 +11,7 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 const checkedAt = "2026-12-16T09:00:00Z";
 const bill = { checkedAt, source: "jfself" as const, balance: 0.0001 };
 
-it("流量环只展示流量、余额、本月与下月的档位和自助服务", async () => {
+it("流量环保持只读，另列流量提醒和本人设备入口", async () => {
   vi.mocked(getNetworkBilling).mockResolvedValue({
     ...bill, traffic: { used: "42996 MB", available: "39856 MB" },
     subscriptions: [
@@ -26,7 +26,10 @@ it("流量环只展示流量、余额、本月与下月的档位和自助服务"
   expect(card).toHaveTextContent(/本月\s*校园网月套餐\s*下月\s*默认套餐/);
   expect(card).not.toHaveTextContent(/计费周期|变更时间|按月计费|202[67]-|10 元|已预约|来源|上次查询|JFSELF|3 GB/);
   expect(screen.getByRole("link", { name: "自助服务" })).toHaveAttribute("href", "https://jfself.bjut.edu.cn/");
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(card.querySelector(".billing-ring button")).toBeNull();
+  expect(screen.getAllByRole("button")).toHaveLength(2);
+  expect(screen.getByRole("button", {name: "流量提醒"})).toBeVisible();
+  expect(screen.getByRole("button", {name: "已登录设备"})).toBeVisible();
   expect(getNetworkBilling).toHaveBeenCalledOnce();
 });
 

@@ -1,7 +1,7 @@
+import { ToastProvider } from "../components/ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ToastProvider } from "../components/ToastProvider";
 import { CoursesPage } from "./CoursesPage";
 
 const course = {

@@ -241,3 +241,41 @@ mod tests {
         assert_eq!(environment(Some("not_bjut_wifi")), "unknown");
     }
 }
+
+// -b reports byte counters. Use the link row once, not one row per IP address.
+fn link_bytes(output: &str, device: &str) -> Option<(u64, u64)> {
+    let mut lines = output.lines();
+    let labels = lines.next()?.split_whitespace().collect::<Vec<_>>();
+    let rx = labels.iter().position(|s| *s == "Ibytes")?;
+    let tx = labels.iter().position(|s| *s == "Obytes")?;
+    let values = lines
+        .map(|row| row.split_whitespace().collect::<Vec<_>>())
+        .find(|row| {
+            row.first() == Some(&device) && row.get(2).is_some_and(|v| v.starts_with("<Link#"))
+        })?;
+    Some((values.get(rx)?.parse().ok()?, values.get(tx)?.parse().ok()?))
+}
+pub async fn traffic() -> Result<(String, u64, u64)> {
+    let device = mac_wifi().await?;
+    let raw = run("/usr/sbin/netstat", &["-ibn", "-I", &device], 4).await?;
+    let (rx, tx) = link_bytes(&raw, &device).ok_or_else(Error::remote)?;
+    Ok((device, rx, tx))
+}
+
+#[cfg(test)]
+mod traffic_tests {
+    use super::*;
+    #[test]
+    fn link_row_only() {
+        let text = "Name Mtu Network Address Ipkts Ierrs Ibytes Opkts Oerrs Obytes Coll
+en0 1500 <Link#1> masked 1 2 1024 3 4 2048 1
+en0 1500 10.0 masked 9 9 9 9 9 9 9";
+        assert_eq!(link_bytes(text, "en0"), Some((1024, 2048)));
+    }
+    #[tokio::test]
+    #[ignore = "read this Mac's Wi-Fi counters"]
+    async fn read_counters() {
+        let (device, _, _) = traffic().await.unwrap();
+        assert!(!device.is_empty());
+    }
+}

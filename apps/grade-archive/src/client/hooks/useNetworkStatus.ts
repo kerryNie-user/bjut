@@ -1,3 +1,4 @@
+import { example } from "../runtime";
 import { useSyncExternalStore } from "react";
 
 import { snapshots, getNetworkStatus, parseNetworkStatus, type NetworkStatus } from "../api";
@@ -17,13 +18,18 @@ let source: EventSource | null = null;
 let streamConnected = false;
 
 function publish(next: QueryState<NetworkStatus>) {
-  if (next.status === "error" || (next.status === "success" && next.data.error)) {
+  // A live diagnostic is authoritative, even when an older snapshot was online.
+  if (next.status === "error") {
     const previous = snapshots.network.read();
     if (previous) next = { status: "success", data: { ...previous, cached: true, checking: false, error: "检查失败" } };
   } else if (next.status === "success" && next.data.checking && next.data.state === "unknown") {
     const previous = snapshots.network.read();
-    if (previous) next = { status: "success", data: { ...previous, cached: true, checking: true } };
-  } else if (next.status === "success" && !next.data.checking && !next.data.authenticating) {
+    if (previous && !next.data.error) next = { status: "success", data: {
+      ...previous, pause: next.data.pause, trafficMonitor: next.data.trafficMonitor,
+      lastLoginCode: next.data.lastLoginCode, lastLoginError: next.data.lastLoginError,
+      cached: true, checking: true,
+    } };
+  } else if (next.status === "success" && !next.data.checking && !next.data.authenticating && !next.data.error && !next.data.cached) {
     snapshots.network.write(next.data);
   }
   state = next;
@@ -74,7 +80,7 @@ function refresh(force = false): void {
 }
 
 function openStream() {
-  if (typeof EventSource === "undefined" || source !== null) return;
+  if (example || typeof EventSource === "undefined" || source !== null) return;
   clearTimeout(reconnectTimer);
   const currentGeneration = generation;
   try {
@@ -119,6 +125,10 @@ function openStream() {
   }
 }
 
+export function acceptNetworkUpdate(data: NetworkStatus) {
+  eventRevision++;
+  publish({ status: "success", data });
+}
 function reload() { refresh(true); }
 function getSnapshot() {
   if (state.status === "loading") {

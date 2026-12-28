@@ -141,3 +141,30 @@ fn windows_wlan_reports_localized_state_and_privacy() {
         "restricted"
     );
 }
+
+pub async fn traffic() -> Result<(String, u64, u64)> {
+    let out = crate::platform::output(
+        crate::platform::command("powershell.exe")
+            .env("BJUT_WIFI_ONLY", "1")
+            .env("BJUT_TRAFFIC", "1")
+            .args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                include_str!("network.ps1"),
+            ]),
+        8,
+    )
+    .await?;
+    if !out.status.success() {
+        return Err(Error::remote());
+    }
+    let raw = String::from_utf8_lossy(&out.stdout);
+    let counters: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
+    Ok((
+        string(&counters["id"]),
+        counters["rx"].as_u64().ok_or_else(Error::remote)?,
+        counters["tx"].as_u64().ok_or_else(Error::remote)?,
+    ))
+}

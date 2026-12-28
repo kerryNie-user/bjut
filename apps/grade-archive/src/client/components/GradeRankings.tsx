@@ -1,5 +1,6 @@
+import { Action, DataTable, IconButton, Panel, PanelHeading, Select, TableFrame, useToast } from "./ui";
 import { Award, ChevronDown, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { z } from "zod";
 
 import { rankingThroughTerm, weightedRankings, type RankingHistory } from "../../domain/grade-rankings";
@@ -7,8 +8,6 @@ import { describeSemester, sortTermCodesNewestFirst } from "../../domain/semeste
 import { termCodeSchema } from "../../domain/timetable";
 import { startSync } from "../api";
 import { useStoredValue } from "../hooks/useStoredValue";
-import { useToast } from "./ToastProvider";
-import { Select } from "./ui/Select";
 import "./grade-rankings.css";
 
 const metrics = {
@@ -46,6 +45,8 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
   const [type, setType] = useStoredValue("bjut:rank:type", z.enum(["preview", "result"]), "preview");
   const [filter, setFilter] = useStoredValue("bjut:rank:term", termFilter, { through: "" });
   const [busy, setBusy] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
   const { notify } = useToast();
   const [latest] = weightedRankings(history);
   const group = history?.[type];
@@ -71,16 +72,15 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
     }
   }
 
-  return <section className="panel grade-rankings" aria-label="历年成绩排名统计" aria-busy={busy || loading}>
-    <details>
-      <summary className="rank-summary">
-        <span className="rank-title"><Award size={18} aria-hidden="true" />专业排名</span>
-        <span className="rank-position">{latest ? <Position rank={latest[1].weighted.majorRank} size={latest[1].majorSize} /> : "—"}</span>
-        <span className="rank-through">{latest ? "截至 " + semesterLabel(latest[0]) : loading ? "正在读取排名…" : "暂无排名记录"}</span>
-        <span className="rank-weighted">累计加权 <b>{latest?.[1].weighted.value?.toFixed(2) ?? "—"}</b></span>
-        <span className="rank-open">历史明细<ChevronDown size={15} aria-hidden="true" /></span>
-      </summary>
-      <div className="panel-heading">
+  return <Panel className="grade-rankings" aria-label="历年成绩排名统计" aria-busy={busy || loading}>
+    <Action className="rank-summary" aria-expanded={expanded} aria-controls={detailsId}
+      onClick={() => setExpanded(open => !open)}>
+      <span className="rank-title"><Award size={18} aria-hidden="true" />专业排名</span>
+      <span>{latest ? <Position rank={latest[1].weighted.majorRank} size={latest[1].majorSize} /> : "—"}</span>
+      <ChevronDown size={17} aria-hidden="true" />
+    </Action>
+    <div id={detailsId} hidden={!expanded} className="rank-details">
+      <PanelHeading as="div">
         <h3>历年成绩排名统计</h3>
         <div className="rank-filters">
           <Select aria-label="排名指标" value={metric} options={options(metrics)}
@@ -91,13 +91,13 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
             { value: "", label: "全部学期" }, ...terms.map(value => ({ value, label: semesterLabel(value) })),
           ]} onChange={through => setFilter({ through })} />
         </div>
-        <button type="button" className="icon-button" aria-label="同步成绩与排名" title="同步成绩与排名"
+        <IconButton aria-label="同步成绩与排名" title="同步成绩与排名"
           disabled={busy || loading} onClick={() => void refresh()}>
           <RefreshCw size={16} className={busy ? "spin" : ""} />
-        </button>
-      </div>
+        </IconButton>
+      </PanelHeading>
       {group?.stale && rows.length > 0 && <p className="rank-cache">显示上次同步的排名</p>}
-      {shown.length ? <div className="table-wrap"><table aria-label={metrics[metric] + "排名"}>
+      {shown.length ? <TableFrame><DataTable aria-label={metrics[metric] + "排名"}>
         <thead><tr>
           <th scope="col">截至学期</th><th scope="col">{metrics[metric]}</th>
           <th scope="col">专业排名</th><th scope="col">排名百分比</th>
@@ -114,9 +114,9 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
             <td title={row.recordedAt}>{row.recordedAt.slice(0, 10)}</td>
           </tr>;
         })}</tbody>
-      </table></div> : <div className="dashboard-no-data">
+      </DataTable></TableFrame> : <div className="dashboard-no-data">
         {loading ? "正在读取排名…" : group?.stale ? "排名查询失败" : selected ? "该学期暂无排名" : "暂无排名记录"}
       </div>}
-    </details>
-  </section>;
+    </div>
+  </Panel>;
 }

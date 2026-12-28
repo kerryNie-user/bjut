@@ -25,12 +25,14 @@ macro_rules! re {
 }
 mod academic;
 mod campus;
+mod changes;
 mod db;
 mod error;
 mod grades;
 mod learning;
 mod network;
 mod platform;
+mod reminders;
 mod settings;
 mod transport;
 mod updates;
@@ -47,6 +49,7 @@ struct Server {
     academics: academic::Academic,
     campus: campus::Campus,
     learning: learning::Learning,
+    reminders: reminders::Service,
     network: network::Network,
     updates: updates::Updates,
 }
@@ -65,6 +68,7 @@ impl Server {
             academics: Default::default(),
             campus: Default::default(),
             learning: learning::Learning::new(data.join("learning")),
+            reminders: reminders::Service::default(),
             network: network::Network::default(),
             updates: updates::Updates::new(data.join("updates")),
         }))
@@ -155,10 +159,12 @@ fn router(app: App, dist: Option<PathBuf>) -> Router {
         .merge(grades::routes())
         .merge(settings::routes())
         .merge(updates::routes())
+        .route("/api/changes/take", axum::routing::post(changes::take))
         .merge(academic::routes())
         .merge(campus::routes())
         .merge(network::routes())
         .merge(learning::routes())
+        .merge(reminders::routes())
         .route("/api/{*path}", axum::routing::any(missing));
     if let Some(dist) = dist {
         router = router.fallback_service(
@@ -259,6 +265,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         academic::start(app.clone());
 
         learning::start(app.clone());
+        reminders::start(app.clone());
     }
     println!("BJUT {} 127.0.0.1:{port}", env!("CARGO_PKG_VERSION"));
     #[cfg(windows)]

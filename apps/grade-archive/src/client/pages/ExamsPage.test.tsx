@@ -1,6 +1,6 @@
 import { renderWithToast as render } from "../test-render";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ExamView } from "../../domain/exams.js";
 import { ApiError, getExams, syncExams } from "../api";
@@ -13,7 +13,13 @@ vi.mock("../api", async (importOriginal) => ({
   syncExams: vi.fn(),
 }));
 
+beforeEach(() => {
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(new Date("2026-12-28T09:00:00+08:00"));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.resetAllMocks();
 });
@@ -48,6 +54,9 @@ it("keeps cached exams when an automatic update fails and reads new rooms after 
   expect(screen.getByText("一教 301")).toBeInTheDocument();
   expect(screen.getByText("本部")).toBeInTheDocument();
   expect(screen.getByText("07")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /查看考场/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("操作系统"));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(syncExams).toHaveBeenCalledWith(undefined, { automatic: true });
 
   fireEvent.click(screen.getByRole("button", { name: "同步考试安排" }));
@@ -116,6 +125,17 @@ it("returns to the same current-term sync key after viewing an older term", asyn
   fireEvent.click(select);
   fireEvent.click(screen.getByRole("option", { name: "2026–2027 · 秋季" }));
   await waitFor(() => expect(syncExams).toHaveBeenLastCalledWith(undefined, { automatic: true }));
+});
+
+it("只隐藏已结束的考试，不清除已同步的原始成绩和场次",async()=>{
+  const expired={...cached.exams[0]!,time:"2026-12-28(07:00-09:00)"};
+  const view={...cached,exams:[expired]};
+  vi.mocked(getExams).mockResolvedValue(view);
+  render(<ExamsPage/>);
+  expect(await screen.findByText("暂无待参加的考试")).toBeVisible();
+  expect(screen.queryByText(expired.name)).not.toBeInTheDocument();
+  expect(screen.queryByText(expired.location)).not.toBeInTheDocument();
+  expect(view.exams).toEqual([expired]);
 });
 
 it("preserves unrecognized time formats instead of inventing a date", async () => {

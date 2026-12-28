@@ -37,7 +37,9 @@ test("package and browser-test commands avoid Unix-only shell syntax", async () 
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   const playwrightConfig = await readFile(new URL("../playwright.config.ts", import.meta.url), "utf8");
 
-  assert.equal(packageJson.scripts.build, "vite build && node scripts/build-server.mjs");
+  assert.equal(packageJson.scripts["check:ui"], "node scripts/check-ui.mjs");
+  assert.match(packageJson.scripts.typecheck, /^pnpm check:ui && tsc /);
+  assert.equal(packageJson.scripts.build, "pnpm check:ui && vite build && node scripts/build-server.mjs");
   assert.equal(packageJson.scripts.start, "node scripts/start-server.mjs");
   assert.doesNotMatch(playwrightConfig, /\brm\s+-|GRADE_ARCHIVE_[A-Z_]+=/);
 });

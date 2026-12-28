@@ -137,3 +137,19 @@ fn campus_candidates_only() {
         Some("bjut-sushe-test")
     );
 }
+
+pub async fn traffic() -> Result<(String, u64, u64)> {
+    let dev = device(true).await?;
+    if !re!(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$").is_match(&dev) {
+        return Err(Error::remote());
+    }
+    async fn value(dev: &str, key: &str) -> Result<u64> {
+        tokio::fs::read_to_string(format!("/sys/class/net/{dev}/statistics/{key}_bytes"))
+            .await?
+            .trim()
+            .parse()
+            .map_err(|_| Error::remote())
+    }
+    let (rx, tx) = tokio::try_join!(value(&dev, "rx"), value(&dev, "tx"))?;
+    Ok((dev, rx, tx))
+}

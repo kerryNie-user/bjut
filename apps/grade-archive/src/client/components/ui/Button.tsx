@@ -1,16 +1,30 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentPropsWithRef } from "react";
 
-type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
+type NativeButton = ComponentPropsWithRef<"button">;
+
+// Bare actions retain the surrounding widget's styling. Only explicit submit buttons submit a form.
+export function Action({ type = "button", ...props }: NativeButton) {
+  return <button type={type} {...props} />;
+}
+
+type Props = NativeButton & {
   variant?: "primary" | "secondary";
   busy?: boolean;
 };
 
-export function Button({ variant = "secondary", className = "", type = "button", busy, disabled, children, ...props }: Props) {
-  return <button type={type} className={`${variant}-button ${className}`} disabled={disabled || busy} aria-busy={busy} {...props}>
-    {busy ? "正在处理" : children}
-  </button>;
+export function Button({ variant = "secondary", className = "", busy, disabled, children, ...props }: Props) {
+  return (
+    <Action
+      className={`${variant}-button ${className}`.trim()}
+      disabled={disabled || busy}
+      aria-busy={busy}
+      {...props}
+    >
+      {busy ? "正在处理" : children}
+    </Action>
+  );
 }
 
-export function SelectionButton({ selected, ...props }: Props & { selected: boolean }) {
-  return <Button {...props} aria-pressed={selected} />;
+export function IconButton({ className = "", ...props }: NativeButton & { "aria-label": string }) {
+  return <Action className={`icon-button ${className}`.trim()} {...props} />;
 }

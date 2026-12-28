@@ -1,5 +1,6 @@
 import type { NetworkBilling as Billing } from "../../domain/campus";
 import { snapshots, getNetworkBilling } from "../api";
+import { NetworkTools } from "./NetworkControls";
 import { CampusPanel } from "./CampusPanel";
 import "../billing.css";
 
@@ -74,7 +75,7 @@ function reconcileBilling(previous: Billing, incoming: Billing): Billing {
 
 export function NetworkBilling() {
   return (
-    <CampusPanel cache={snapshots.billing} reconcile={reconcileBilling} title="网费与订阅" load={getNetworkBilling}
+    <CampusPanel cache={snapshots.billing} reconcile={reconcileBilling} title="网费与订阅" load={getNetworkBilling} footer={<NetworkTools />}
       placeholder={<><BillingRing data={{ checkedAt: "", source: "my", balance: null, subscriptions: null }} />
         <dl className="billing-plans"><div><dt>本月</dt><dd>—</dd></div><div><dt>下月</dt><dd>—</dd></div></dl></>}
       portal={{ href: "https://jfself.bjut.edu.cn/", label: "自助服务" }}>

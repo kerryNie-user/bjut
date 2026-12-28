@@ -1,9 +1,8 @@
-import { PageLink } from "./PageLink";
+import { Anchor, ErrorState, IconButton, PageLink, Panel, PanelHeading, useToast } from "./ui";
 import { usePageLoading } from "../hooks/usePageLoading";
 import { AlertTriangle, ArrowUpRight, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { useToast } from "./ToastProvider";
 import type { PageCache } from "../page-cache";
 import { ApiError } from "../api";
 import "../campus.css";
@@ -16,6 +15,7 @@ interface PanelProps<T> {
   portal: { href: string; label: string };
   load: (refresh?: boolean) => Promise<T>;
   placeholder?: ReactNode;
+  footer?: ReactNode;
   children: (data: T, update: (apply: (current: T) => T) => void) => ReactNode;
 }
 
@@ -31,7 +31,7 @@ export function campusError(error: unknown, fallback: string) {
   return error instanceof ApiError && error.code !== "INVALID_RESPONSE" ? error.message : fallback;
 }
 
-export function CampusPanel<T extends { checkedAt: string }>({ title, cache, reconcile, refreshLabel, portal, load, children, placeholder }: PanelProps<T>) {
+export function CampusPanel<T extends { checkedAt: string }>({ title, cache, reconcile, refreshLabel, portal, load, children, placeholder, footer }: PanelProps<T>) {
   const { notify } = useToast();
   const [data, setData] = useState<T | null>(() => cache.read());
   const currentData = useRef(data);
@@ -87,9 +87,9 @@ export function CampusPanel<T extends { checkedAt: string }>({ title, cache, rec
     setAttempt(n => n + 1);
   }
 
-  const link = <a href={portal.href} target="_blank" rel="noreferrer">
+  const link = <Anchor href={portal.href} target="_blank" rel="noreferrer">
     {portal.label}<ArrowUpRight size={14} aria-hidden="true" />
-  </a>;
+  </Anchor>;
   const content = data ? children(data, apply => {
     if (!currentData.current) return;
     const updated = apply(currentData.current);
@@ -101,8 +101,8 @@ export function CampusPanel<T extends { checkedAt: string }>({ title, cache, rec
     }
   }) : placeholder;
   return (
-    <section className="panel campus-panel" aria-label={title} aria-busy={busy} data-placeholder={busy && !data || undefined}>
-      {refreshLabel && <header className="panel-heading">
+    <Panel className="campus-panel" aria-label={title} aria-busy={busy} data-placeholder={busy && !data || undefined}>
+      {refreshLabel && <PanelHeading>
         <div className="campus-heading">
           <h3>{title}</h3>
           <div className="campus-checked" role="status">
@@ -113,16 +113,17 @@ export function CampusPanel<T extends { checkedAt: string }>({ title, cache, rec
         </div>
         <div className="campus-actions">
           {link}
-          <button type="button" className="icon-button" aria-label={refreshLabel} data-tip={refreshLabel} disabled={busy} onClick={refresh}>
+          <IconButton aria-label={refreshLabel} data-tip={refreshLabel} disabled={busy} onClick={refresh}>
             <RefreshCw size={16} className={busy ? "spin" : undefined} aria-hidden="true" />
-          </button>
+          </IconButton>
         </div>
-      </header>}
+      </PanelHeading>}
       {!placeholder && !data && busy && <p role="status" className="campus-loading">正在查询{title}…</p>}
       {refreshLabel ? content : <div className="campus-compact">{content}{link}</div>}
-      {failure && <div className="error-state" role="alert">
+      {failure && <ErrorState>
         <AlertTriangle size={16} aria-hidden="true" /><span>{failure.message}</span>{failure.settings && <PageLink href="/settings">检查教务凭据</PageLink>}
-      </div>}
-    </section>
+      </ErrorState>}
+      {footer}
+    </Panel>
   );
 }

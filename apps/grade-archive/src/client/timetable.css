@@ -108,7 +108,7 @@
   --period-height: 51px;
   --heading-height: 50px;
   display: grid;
-  grid-template-columns: 54px repeat(7, minmax(min-content, 1fr));
+  grid-template-columns: 54px repeat(var(--day-count,7), minmax(min-content, 1fr));
   grid-template-rows: var(--heading-height) repeat(var(--periods), var(--period-height));
   min-width: min-content;
 }
@@ -302,7 +302,7 @@
 
   .tt-day-tabs {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--day-count,7), minmax(0, 1fr));
     gap: 4px;
     padding: 5px;
     border-radius: 16px;
@@ -340,9 +340,11 @@
     margin-top: 18px;
   }
 
+  .tt-agenda-row { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .tt-lesson-period { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; padding-left:4px; }
   .tt-agenda .tt-lesson {
     margin: 0;
-    padding: 16px;
+    padding: 12px 14px;
     border-radius: 16px;
     gap: 5px;
     box-shadow: var(--raised);
@@ -358,13 +360,14 @@
   }
 }
 
-@container timetable (max-width: 590px) {
+@container timetable (max-width: 790px) {
   .tt-toolbar {
     column-gap: 12px;
   }
 
   .tt-term {
-    flex: 1;
+    flex: 1 0 210px;
+    max-width: min(340px,100%);
   }
 
   .tt-term .choice-select {
@@ -391,6 +394,49 @@
     padding: 14px 2px;
   }
 }
-@container timetable (min-width: 591px) {
+@container timetable (min-width: 791px) {
   .tt-week-controls .choice-select { width: 122px; }
+}
+
+.tt-toolbar button.tt-collapse:not(.choice-select) {
+  gap: 8px;
+  padding-inline: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  box-shadow: none;
+}
+.tt-switch {
+  display: inline-flex;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--inset-sm);
+}
+.tt-switch::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 1px 1px 3px #1e334c44;
+}
+.tt-collapse[aria-pressed=true] .tt-switch { background: var(--accent-fill); box-shadow: var(--accent-raised); }
+.tt-collapse[aria-pressed=true] .tt-switch::before { transform: translateX(12px); }
+@media (prefers-reduced-motion:no-preference) {
+  .tt-switch::before { transition: transform .2s var(--relief-ease); }
+}
+.tt-meta { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding: 12px 2px; }
+.tt-meta > * { height:24px; line-height:24px; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.tt-updated { text-align:right; }
+.tt-lesson { color:var(--text); text-align:left; }
+@container timetable (max-width: 475px) {
+  .tt-term, .tt-actions { width:100%; max-width:none; flex:auto; }
+  .tt-actions { order:4; }
+  .tt-toolbar button.tt-collapse:not(.choice-select) { margin-right:auto; padding-left:2px; }
+  .tt-meta { grid-template-columns:minmax(0,1fr) minmax(0,auto); }
+  .tt-meta > .tt-updated { max-width:122px; }
+  .tt-meta:has(> span:first-child:empty) .tt-updated { grid-column: 1/-1; max-width:none; }
+  .tt-meta > span:first-child:empty { display:none; }
 }

@@ -57,37 +57,6 @@
   color: var(--muted);
 }
 .password-toggle:hover, .password-toggle[aria-pressed=true] { color: var(--accent); }
-.settings-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  justify-self: start;
-  cursor: pointer;
-  font-size: 13px;
-}
-.settings-check input[type=checkbox] {
-  display: flex;
-  align-items: center;
-  width: 40px;
-  height: 23px;
-  border-radius: 15px;
-  padding: 3px;
-  box-shadow: var(--inset-sm);
-  transition: background-color .25s ease, box-shadow .25s ease;
-}
-.settings-check input[type=checkbox]:checked { background: var(--accent); box-shadow: inset 2px 2px 4px #2c3d9b; }
-.settings-check input[type=checkbox]::after {
-  content: "";
-  width: 17px;
-  height: 17px;
-  border: 0;
-  background: linear-gradient(140deg,#fff,#dee6f2);
-  box-shadow: 1px 2px 4px #3a50804d;
-  border-radius: 50%;
-  box-shadow: 1px 2px 4px #43598344;
-  transition: transform 330ms var(--relief-release), box-shadow 240ms ease;
-}
-.settings-check input[type=checkbox]:checked::after { transform: translateX(17px); }
 @container (max-width: 845px) {
   .settings-section { grid-template-columns: minmax(0, 1fr); }
   .settings-heading { align-items: center; }
@@ -121,4 +90,13 @@
   .update-controls { grid-template-columns: 1fr 1fr; gap: 12px; }
   .update-controls button { padding-inline: 6px; }
   .update-controls button:last-child { grid-column: 1 / -1; }
+}
+
+.settings-vault-warning { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--warning, #965212); }
+
+.home-settings { display: grid; align-items: start; grid-template-columns: minmax(0,1fr) auto; gap: 16px 32px; }
+.home-settings > button { margin-top: 6px; }
+@container (max-width: 540px) {
+  .home-settings { grid-template-columns: minmax(0,1fr); }
+  .home-settings > button { margin-top: 0; }
 }

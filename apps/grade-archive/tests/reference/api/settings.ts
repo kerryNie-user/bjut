@@ -118,13 +118,13 @@ export function registerSettingsRoutes(app: FastifyInstance, services: SettingsR
     return reply.status(204).send();
   });
 
-  app.post("/api/settings/restart", async (request, reply) => {
+  app.post("/api/settings/restart", async (_, reply) => {
     const localDomain = services.settings.get("local_domain") ?? "bjut.com";
     await services.localDomainController.applyAndRestart(localDomain);
     return reply.status(202).send({ localDomain, url: `http://${localDomain}` });
   });
 
-  app.delete("/api/settings/credentials", async (request, reply) => {
+  app.delete("/api/settings/credentials", async (_, reply) => {
     const username = services.settings.get("username");
     if (username !== null && username.length > 0) await services.credentials.delete(username);
     services.settings.set("username", "");

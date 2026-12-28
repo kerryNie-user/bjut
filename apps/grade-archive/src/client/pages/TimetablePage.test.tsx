@@ -1,3 +1,4 @@
+import { ToastProvider } from "../components/ui";
 import {
   cleanup,
   fireEvent,
@@ -6,7 +7,6 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { ToastProvider } from "../components/ToastProvider";
 import { TimetablePage } from "./TimetablePage";
 
 afterEach(() => {

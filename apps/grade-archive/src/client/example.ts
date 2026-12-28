@@ -1,0 +1,420 @@
+import { version } from "../../package.json";
+import { shanghaiDate } from "../domain/timetable";
+import { loadingLibrary } from "./learning-status";
+
+const now = new Date();
+const checkedAt = now.toISOString();
+const date = (n: number) => shanghaiDate(new Date(now.valueOf() + n * 86400000));
+const today = date(0);
+const dayOfWeek = (new Date(today).getUTCDay() + 6) % 7;
+const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 8 ? 1 : 0);
+const semester = Number(today.slice(5, 7)) < 8 ? 2 : 1;
+const terms = Array.from({ length: 5 }, (_, i) => {
+  const offset = i - 4 + semester - 1;
+  const y = year + Math.floor(offset / 2);
+  return `${y}-${y + 1}-${1 + ((offset + 4) % 2)}`;
+});
+const term = { code: terms[4]!, year, semester, startDate: date(-42 - dayOfWeek), maxWeek: 16 };
+const courses = Array.from({ length: 20 }, (_, i) => {
+  const termCode = terms[Math.floor(i / 5)]!;
+  const name = "课程" + (16 - Math.floor(i / 5) * 5 + (i % 5));
+  return {
+    id: "test-" + i,
+    externalId: null,
+    courseCode: null,
+    termCode,
+    termName: termCode,
+    name,
+    credits: 3,
+    scoreNumeric: 90,
+    scoreText: "90",
+    category: "必修",
+    source: "jwgl",
+    inclusionStatus: "included",
+    inclusionSource: "rule",
+  };
+});
+const rows = [20, 15, 18, 10]
+  .map((rank, i) => {
+    const metric = {
+      value: 90,
+      majorRank: rank,
+      classRank: Math.ceil(rank / 4),
+      majorPercent: rank.toFixed(2) + "%",
+    };
+    const termCode = terms[i + 1]!;
+    return {
+      termCode,
+      recordedAt: termCode.endsWith("-1")
+        ? termCode.slice(0, 4) + "-09-05 09:00:00"
+        : termCode.slice(5, 9) + "-03-02 09:00:00",
+      majorSize: 100,
+      classSize: 25,
+      weighted: metric,
+      average: metric,
+      weightedGpa: metric,
+      averageGpa: metric,
+    };
+  })
+  .reverse();
+function dashboard() {
+  const summary = (items: typeof courses) => {
+    const included = items.filter((c) => c.inclusionStatus === "included");
+    return {
+      weightedAverage: included.length ? 90 : null,
+      includedCredits: included.length * 3,
+      weightedPoints: included.length * 270,
+      pendingCount: 0,
+      completedCourseCount: items.length,
+      totalCourseCount: items.length,
+    };
+  };
+  return {
+    ...summary(courses),
+    weightedOnly: true,
+    recentCourses: courses.slice(-5),
+    rankings: { preview: { rows, stale: false }, result: { rows: [], stale: false } },
+    semesters: terms.slice(0, 4).map((termCode) => ({
+      termCode,
+      termName: termCode,
+      ...summary(courses.filter((c) => c.termCode === termCode)),
+    })),
+  };
+}
+const periods = [
+  "08:00/08:45",
+  "08:50/09:35",
+  "09:55/10:40",
+  "10:45/11:30",
+  "13:30/14:15",
+  "14:20/15:05",
+  "15:25/16:10",
+  "16:15/17:00",
+].map((time, i) => ({
+  campusId: "1",
+  period: i + 1,
+  startTime: time.split("/")[0],
+  endTime: time.split("/")[1],
+}));
+const lessons = (
+  [
+    [1, 1, 1],
+    [1, 3, 5],
+    [1, 5, 4],
+    [2, 3, 2],
+    [2, 5, 3],
+    [2, 7, 6],
+    [3, 1, 4],
+    [3, 3, 1],
+    [3, 7, 7],
+    [4, 3, 3],
+    [4, 5, 8, 8],
+    [5, 1, 2],
+    [5, 5, 5],
+    [6, 3, 3],
+  ] as [number, number, number, number?][]
+).map(([day, startPeriod, i, endPeriod], j) => ({
+  day,
+  key: "s" + j,
+  startPeriod,
+  endPeriod: endPeriod ?? startPeriod + 1,
+  teacher: "教师" + i,
+  name: "课程" + i,
+  courseCode: "",
+  location: "教室" + i,
+  campusId: "1",
+  campus: "本部",
+  weeks: day === 6 ? [8] : Array.from({ length: 16 }, (_, i) => i + 1),
+  weekText: day === 6 ? "第8周" : "1–16周",
+  note: "",
+}));
+const revision = {
+  id: 1,
+  termCode: term.code,
+  observedAt: checkedAt,
+  lessonCount: lessons.length,
+  added: lessons.length,
+  removed: 0,
+};
+const run = {
+  id: 1,
+  startedAt: checkedAt,
+  finishedAt: checkedAt,
+  status: "succeeded",
+  fetchedCount: 20,
+  insertedCount: 0,
+  updatedCount: 0,
+  errorCode: null,
+  errorMessage: null,
+};
+const dates = [date(1), date(4), date(10)];
+const checks = {
+  missing: 3,
+  downloaded: 0,
+  checking: false,
+  unavailable: 0,
+  revision: "1",
+  failed: false,
+  readings: 3,
+};
+const learning = {
+  ...loadingLibrary,
+  loggedIn: true,
+  saved: true,
+  busy: false,
+  libraryId: "example",
+  root: "示例目录",
+  phone: "",
+  courses: [{ id: "demo", name: "课程1" }],
+  selectedCourseIds: ["demo"],
+  preferences: { scope: "chapters", concurrency: "auto" },
+  checks: {
+    "demo:chapters": checks,
+    "demo:homework": { ...checks, missing: 1, readings: 0 },
+    demo: { ...checks, missing: 1, readings: 0 },
+  },
+};
+const readings = ["1.1 第一节", "1.2 第二节", "1.3 第三节"].map((title, i) => ({
+  key: "r" + i,
+  folders: ["章节", "第一章", title],
+}));
+const files = ["课程资料1.pdf", "课件2.pptx", "课后练习2.pdf"].map((name, i) => ({
+  name,
+  folders: readings[i ? 1 : 0]!.folders,
+  state: "pending",
+  key: String(i),
+}));
+const network = {
+  configured: true,
+  state: "online",
+  environment: "campus",
+  verification: "portal",
+  ssid: "bjut_wifi",
+  wifiConnected: true,
+  pause: null as null | { scope: string; until: number | null },
+  trafficMonitor: { threshold: 0, unavailable: false },
+};
+let reminders = { lessonMinutes: null, examMinutes: null, issue: null };
+const settings = {
+  username: "example",
+  hasPassword: true,
+  syncTime: "08:30",
+  baseUrl: "https://jwglxt.bjut.edu.cn/",
+  localDomain: "bjut.com",
+  weightedOnly: true,
+};
+let draft: unknown = { plans: [], scores: {} };
+let unread = true;
+const response = (data: unknown) => Response.json(data);
+const disabled = () =>
+  Response.json({ code: "EXAMPLE", message: "示例模式不会操作真实账号或设备" }, { status: 403 });
+
+// This module is loaded only for /example. Unknown requests never fall through to the backend.
+export function exampleResponse(path: string, init?: RequestInit): Response {
+  const { pathname, searchParams } = new URL(path, location.origin);
+  const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+  switch (pathname) {
+    case "/api/session":
+      return response({ csrfToken: "example".repeat(6) });
+    case "/api/reminders":
+      if (init?.method === "POST")
+        reminders = { lessonMinutes: body.lessonMinutes, examMinutes: body.examMinutes, issue: null };
+      return response(reminders);
+    case "/api/settings":
+      return response(settings);
+    case "/api/dashboard":
+      return response(dashboard());
+    case "/api/courses":
+      return response(courses);
+    case "/api/changes/take":
+      return response({ items: [], busy: false });
+    case "/api/grade-trial":
+      if (body.draft) draft = body.draft;
+      return response({ courses, owner: "example", draft });
+    case "/api/sync":
+      return response(run);
+    case "/api/sync-runs":
+      return response([run]);
+    case "/api/timetable/sync":
+    case "/api/exams/sync":
+      return response({ ok: true });
+    case "/api/timetable": {
+      const code = searchParams.get("term") || term.code;
+      const other = code !== term.code;
+      return response({
+        currentTerm: term.code,
+        terms: [{ ...term, checkedAt }],
+        snapshot: other ? null : { term, revision, periods, lessons },
+        revisions: other ? [] : [revision],
+      });
+    }
+    case "/api/exams": {
+      const code = searchParams.get("term") || term.code;
+      return response({
+        termCode: code,
+        currentTerm: term.code,
+        terms: [...terms].reverse(),
+        checkedAt,
+        exams:
+          code !== term.code
+            ? []
+            : dates.map((date, i) => ({
+                name: "课程" + (i + 1),
+                courseCode: "",
+                time: date + " 14:00–16:00",
+                location: "教室" + (i + 1),
+                campus: "本部",
+                seat: String(i + 1),
+              })),
+      });
+    }
+    case "/api/learning":
+      return response(learning);
+    case "/api/learning/preferences":
+      learning.preferences = body;
+      return response({});
+    case "/api/learning/selection":
+      learning.selectedCourseIds = body.courseIds ?? learning.selectedCourseIds;
+      return response({});
+    case "/api/learning/materials": {
+      if (init?.method === "POST") return disabled();
+      const scope = searchParams.get("scope") ?? "materials";
+      const work = scope.includes("homework") || scope === "all";
+      const chapter = scope.includes("chapters") || scope === "all";
+      const regular = scope.includes("materials") || scope === "all";
+      return response({
+        checkedAt,
+        folders: [],
+        files: [
+          ...(regular ? [{ name: "阅读材料.pdf", folders: [], state: "pending", key: "file" }] : []),
+          ...(work ? [{ name: "作业5附件.pdf", folders: ["作业", "作业5"], state: "pending", key: "work" }] : []),
+          ...(chapter ? files : []),
+        ],
+        readings: chapter ? readings : [],
+      });
+    }
+    case "/api/learning/reading":
+      return response({ text: "这是课程1的示例正文。请阅读本节课件，完成随附的课后练习。" });
+    case "/api/learning/tasks": {
+      const work = body.kind === "work";
+      return response({
+        checkedAt,
+        items: (work ? [0, 3, null, -1, 5] : [2, 6, null]).map((d, i) => ({
+          id: String(i + 1).repeat(64),
+          title: (work ? "作业" : "测验") + (i + 1),
+          course: "课程" + (i === 4 ? 1 : i + 1),
+          courseId: i === 0 || i === 4 ? "demo" : null,
+          direct: true,
+          status: i === 4 ? "已完成" : i === 2 ? "" : work ? "未提交" : "未开始",
+          state: i === 4 ? "submitted" : i === 2 ? "unknown" : "pending",
+          at: d == null ? null : date(d) + (work ? "T23:59:00+08:00" : "T09:00:00+08:00"),
+          estimated: false,
+        })),
+      });
+    }
+    case "/api/academic/plan":
+      if (body.group)
+        return response({
+          group: body.group,
+          checkedAt,
+          courses: courses.slice((Number(body.group) - 1) * 5, Number(body.group) * 5).map((c, i) => ({
+            name: c.name,
+            term: c.termCode,
+            code: "C" + (i + 1),
+            type: "课程",
+            credits: "3",
+            status: "已修",
+          })),
+        });
+      return response({
+        checkedAt,
+        profile: { year: null, major: null },
+        groups: ["主修", "必修", "专业选修", "通识选修", "实践"].map((name, i) => ({
+          id: String(i),
+          parent: i ? "0" : "",
+          name,
+          required: [90, 30, 24, 15, 21][i],
+          earned: i ? 15 : 60,
+          passed: i === 3,
+          leaf: i !== 0,
+        })),
+      });
+    case "/api/network":
+      return response(network);
+    case "/api/network/pause":
+      network.pause =
+        body.minutes === 0
+          ? null
+          : { scope: body.scope, until: body.minutes ? Date.now() + body.minutes * 60000 : null };
+      return response(network);
+    case "/api/network/traffic":
+      network.trafficMonitor.threshold = body.threshold;
+      return response(network);
+    case "/api/network/billing":
+      return response({
+        checkedAt,
+        balance: 28,
+        source: "jfself",
+        subscriptions: [{ name: "示例套餐", price: "10 元/月", status: "生效中" }],
+        traffic: { used: "6 GB", available: "24 GB" },
+      });
+    case "/api/network/devices":
+      return response({
+        checkedAt,
+        devices: [{
+          since: today + " 08:10",
+          mac: "02:00:00:00:01:23",
+          address: "192.0.2.17",
+          ipv6: "2001:db8:1234:5678:90ab:cdef:1234:5678",
+          usageMb: 350,
+        }],
+      });
+    case "/api/mail":
+      return response({
+        checkedAt,
+        unread: Number(unread),
+        mailboxes: [
+          {
+            id: "mail",
+            address: "example@example.invalid",
+            unread: Number(unread),
+            inbox: {
+              total: 1,
+              messages: [
+                {
+                  id: "m",
+                  subject: "示例邮件",
+                  from: "校园服务",
+                  receivedAt: checkedAt,
+                  unread,
+                  summary: "本周提醒",
+                },
+              ],
+            },
+          },
+        ],
+      });
+    case "/api/mail/message":
+      unread = false;
+      return response({ readSynced: true, text: "这是示例邮件，退出示例后自动清除。" });
+    case "/api/updates":
+      return response({
+        current: version,
+        latest: null,
+        ready: null,
+        size: 0,
+        received: 0,
+        checkedAt,
+        error: null,
+        phase: "idle",
+      });
+    default: {
+      const course = courses.find((c) => pathname === "/api/courses/" + c.id + "/inclusion");
+      if (course) {
+        course.inclusionStatus = body.inclusionStatus;
+        return response({ ok: true });
+      }
+      return disabled();
+    }
+  }
+}

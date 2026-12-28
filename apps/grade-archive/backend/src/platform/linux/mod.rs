@@ -1,9 +1,9 @@
+pub mod notifications;
 pub mod wifi;
 pub use wifi::interface;
 mod vault;
 use crate::{Error, Result, platform};
 use std::path::{Path, PathBuf};
-pub use vault::{delete, has, read, save};
 pub fn file_dialog() -> tokio::process::Command {
     let mut c = platform::command("zenity");
     c.args(["--file-selection", "--title=选择已下载的学习通资料"]);

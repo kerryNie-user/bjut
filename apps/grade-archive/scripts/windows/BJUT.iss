@@ -35,7 +35,7 @@ Source: "BJUT.ico"; DestDir: "{app}"; Flags: ignoreversion
 Type: filesandordirs; Name: "{app}\dist\assets"
 
 [Icons]
-Name: "{autoprograms}\BJUT"; Filename: "{app}\bjut-server.exe"; Parameters: "--open"; IconFilename: "{app}\BJUT.ico"; WorkingDir: "{app}"
+Name: "{autoprograms}\BJUT"; Filename: "{app}\bjut-server.exe"; Parameters: "--open"; IconFilename: "{app}\BJUT.ico"; WorkingDir: "{app}"; AppUserModelID: "cn.local.grade-archive"
 
 [Registry]
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "BJUT"; ValueData: """{app}\bjut-server.exe"" --serve"; Flags: uninsdeletevalue

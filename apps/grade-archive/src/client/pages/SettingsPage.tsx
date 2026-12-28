@@ -1,13 +1,13 @@
+import { Button, ControlLabel, ErrorState, Input, SettingsSection, Switch, TimeField, useToast } from "../components/ui";
+import { ReminderSettings } from "../components/ReminderSettings";
+import { HomeLayoutSettings } from "../components/HomeLayoutSettings";
 import { SoftwareUpdates } from "../components/SoftwareUpdates";
-import { Button } from '../components/ui/Button';
-import { AccountForm, SettingsSection } from '../components/SettingsSection';
-import { TimeField } from '../components/ui/TimeField';
+import { AccountForm } from "../components/AccountForm";
 import { LearningAccountSettings } from '../components/LearningAccountSettings';
 import { Globe2, KeyRound, RefreshCw, RotateCw, Clock3 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { getSettings, snapshots, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, startSync } from "../api";
-import { useToast } from "../components/ToastProvider";
 import { useApiQuery } from "../hooks/useApiQuery";
 import "../settings.css";
 
@@ -142,10 +142,10 @@ export function SettingsPage() {
   }
 
   const hasPassword = state.status === "success" && state.data.hasPassword;
-  if (state.status === "error") return <div className="error-state" role="alert">
+  if (state.status === "error") return <ErrorState>
     {state.error.message}<Button onClick={reload}>重试</Button>
     <SoftwareUpdates />
-  </div>;
+  </ErrorState>;
 
   return <div className="settings-stack" inert={state.status === "loading"} aria-busy={state.status === "loading"}>
     <SettingsSection title="教务凭据" icon={KeyRound} detail={<>
@@ -159,27 +159,26 @@ export function SettingsPage() {
     <LearningAccountSettings />
     <SettingsSection title="自动同步" icon={Clock3}>
       <div className="settings-form">
-        <label><span>每日同步时间</span><TimeField value={syncTime} onChange={value => { edited.current.add("sync"); setSyncTime(value); }} /></label>
-        <label><span>教务系统地址</span>
-          <input type="url" value={baseUrl} onChange={event => { edited.current.add("sync"); setBaseUrl(event.target.value); }} required />
-        </label>
+        <ControlLabel><span>每日同步时间</span><TimeField value={syncTime} onChange={value => { edited.current.add("sync"); setSyncTime(value); }} /></ControlLabel>
+        <ControlLabel><span>教务系统地址</span>
+          <Input type="url" value={baseUrl} onChange={event => { edited.current.add("sync"); setBaseUrl(event.target.value); }} required />
+        </ControlLabel>
         <Button variant="primary" disabled={busy !== null || !hasPassword} onClick={synchronizeNow}>
           <RefreshCw size={15} className={busy === "connect" ? "spin" : ""} />
           {busy === "connect" ? "正在联网" : "立即联网同步"}
         </Button>
       </div>
-      <label className="settings-check">
-        <input type="checkbox" checked={weightedOnly} disabled={busy !== null}
-          onChange={event => changeWeightedOnly(event.target.checked)} />只看计入最终加权
-      </label>
+      <Switch label="只看计入最终加权" checked={weightedOnly} disabled={busy !== null} onChange={changeWeightedOnly} />
     </SettingsSection>
+    <ReminderSettings />
+    <HomeLayoutSettings />
     <SettingsSection title="本地访问" icon={Globe2}
       detail={<span>{localDomain.trim() && `重启后访问 http://${localDomain.trim().toLowerCase()}`}</span>}>
       <div className="settings-form">
-        <label className="wide-field"><span>本地域名</span>
-          <input aria-label="本地域名" type="text" value={localDomain} disabled={busy === "localDomain"}
+        <ControlLabel className="wide-field"><span>本地域名</span>
+          <Input aria-label="本地域名" type="text" value={localDomain} disabled={busy === "localDomain"}
             onChange={event => { edited.current.add("domain"); setLocalDomain(event.target.value); }} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-        </label>
+        </ControlLabel>
         <Button disabled={busy !== null || !localDomain.trim()} onClick={() => void restartLocalService()}>
           <RotateCw className={busy === "restart" ? "spin" : undefined} size={15} />重启服务
         </Button>

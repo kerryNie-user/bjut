@@ -67,3 +67,26 @@ CREATE TABLE IF NOT EXISTS learning_directories (
   library TEXT NOT NULL, course_id TEXT NOT NULL, directory TEXT NOT NULL,
   PRIMARY KEY(library, course_id)
 ) STRICT;
+
+-- Only successful imports advance these watermarks. A change can be claimed by one visible tab.
+CREATE TABLE IF NOT EXISTS change_baselines (
+  owner TEXT NOT NULL, stream TEXT NOT NULL, snapshot TEXT NOT NULL,
+  PRIMARY KEY(owner, stream)
+) STRICT;
+CREATE TABLE IF NOT EXISTS pending_changes (
+  owner TEXT NOT NULL, stream TEXT NOT NULL, target TEXT NOT NULL, payload TEXT NOT NULL,
+  PRIMARY KEY(owner, stream, target)
+) STRICT;
+
+-- Keep notifications scoped to the user who synced the timetable.
+CREATE TABLE IF NOT EXISTS reminder_term_owners (
+  term TEXT PRIMARY KEY REFERENCES timetable_terms(code) ON DELETE CASCADE,
+  owner TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS reminder_tasks (
+  library TEXT NOT NULL, task_id TEXT NOT NULL, starts INTEGER NOT NULL, title TEXT NOT NULL,
+  PRIMARY KEY(library, task_id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS reminder_receipts (
+  identifier TEXT PRIMARY KEY, starts INTEGER NOT NULL
+) STRICT;

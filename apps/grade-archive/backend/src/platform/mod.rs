@@ -9,6 +9,37 @@ mod os;
 mod os;
 use crate::{Error, Result};
 pub use os::*;
+use zeroize::Zeroizing;
+
+// Keep legacy academic entries in place. Learning logins have their own
+// service even when the user entered the same phone number for both.
+#[derive(Clone, Copy)]
+pub enum Vault {
+    Academic,
+    Learning,
+}
+#[cfg(not(windows))]
+impl Vault {
+    fn service(self) -> &'static str {
+        match self {
+            Self::Academic => "cn.local.grade-archive",
+            Self::Learning => "cn.local.grade-archive.chaoxing",
+        }
+    }
+}
+
+pub async fn read(name: &str) -> Result<Zeroizing<String>> {
+    Vault::Academic.read(name).await
+}
+pub async fn save(name: &str, password: &str) -> Result<()> {
+    Vault::Academic.save(name, password).await
+}
+pub async fn has(name: &str) -> Result<bool> {
+    Vault::Academic.has(name).await
+}
+pub async fn delete(name: &str) -> Result<()> {
+    Vault::Academic.delete(name).await
+}
 use std::{
     env,
     path::{Path, PathBuf},
@@ -89,4 +120,36 @@ async fn disposable_vault_roundtrip() {
     delete(&name).await.unwrap();
     assert!(!has(&name).await.unwrap());
     result.unwrap();
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) async fn notification_command(
+    command: &mut Command,
+    notice: Option<&crate::reminders::Notice>,
+    seconds: u64,
+) -> Result<()> {
+    use crate::reminders::{permission, unavailable};
+    use tokio::io::AsyncWriteExt;
+    // Course titles and rooms never become shell commands or process arguments.
+    let bytes = notice
+        .map(serde_json::to_vec)
+        .transpose()?
+        .unwrap_or_default();
+    let output = tokio::time::timeout(Duration::from_secs(seconds), async {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        if let Some(mut input) = child.stdin.take() {
+            input.write_all(&bytes).await?;
+        }
+        child.wait_with_output().await
+    })
+    .await
+    .map_err(|_| unavailable())?
+    .map_err(|_| unavailable())?;
+    if !output.status.success() {
+        return Err(unavailable());
+    }
+    permission(&String::from_utf8_lossy(&output.stdout))
 }

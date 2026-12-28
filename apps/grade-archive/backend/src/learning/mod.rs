@@ -1,10 +1,12 @@
 mod content;
 mod control;
+mod credentials;
 mod job;
 mod library;
 mod scan;
 mod session;
 mod store;
+mod tasks;
 mod terms;
 #[cfg(test)]
 mod tests;
@@ -43,7 +45,9 @@ struct Inner {
     account: String,
     saved: bool,
     login_error: String,
+    vault_warning: Option<&'static str>,
     session: Option<Session>,
+    task_links: tasks::Links,
     courses: Vec<Course>,
     labels: Vec<Value>,
     suggested: Vec<String>,
@@ -81,6 +85,12 @@ impl Credentials {
     }
 }
 impl Learning {
+    pub fn active_library(&self) -> Option<String> {
+        self.inner.lock().library.as_ref().map(|l| l.id.clone())
+    }
+    pub fn scanning(&self) -> bool {
+        self.inner.lock().job.scanning()
+    }
     pub fn busy(&self) -> bool {
         self.operation.try_lock().is_err() || self.inner.lock().control.is_some()
     }
@@ -107,21 +117,6 @@ impl Learning {
             .try_lock_owned()
             .map_err(|_| Error::conflict("请等待当前操作完成"))
     }
-    fn credentials(&self) -> Result<Option<Credentials>> {
-        let invalid = || Error::invalid("学习通账号文件无法读取，请重新输入账号密码保存");
-        match std::fs::read(self.dir.join("credentials.json")) {
-            Ok(raw) => {
-                let raw = zeroize::Zeroizing::new(raw);
-                serde_json::from_slice::<Credentials>(&raw)
-                    .ok()
-                    .filter(Credentials::valid)
-                    .map(Some)
-                    .ok_or_else(invalid)
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(_) => Err(invalid()),
-        }
-    }
     fn write(&self, file: &str, content: &[u8]) -> Result<()> {
         std::fs::create_dir_all(&self.dir)?;
         #[cfg(unix)]
@@ -145,28 +140,36 @@ async fn connect(
         .await?;
     let list = scan::courses(&session).await?;
     control.checkpoint().await?;
-    let mut state = l.inner.lock();
-    let new_account = state.account != credentials.phone || state.library.is_none();
-    let library = if new_account {
-        Some(Library::open(&app.db, &credentials.phone, &state.root)?)
-    } else {
-        None
+    let (library, labels, suggested) = {
+        let state = l.inner.lock();
+        let new_account = state.account != credentials.phone || state.library.is_none();
+        let library = if new_account {
+            Some(Library::open(&app.db, &credentials.phone, &state.root)?)
+        } else {
+            None
+        };
+        let suggest = library
+            .as_ref()
+            .or(state.library.as_ref())
+            .is_some_and(|lib| lib.selected.is_none());
+        let (labels, suggested) = terms::labels(&list, &app.db, suggest)?;
+        (library, labels, suggested)
     };
-    let suggest = library
-        .as_ref()
-        .or(state.library.as_ref())
-        .is_some_and(|lib| lib.selected.is_none());
-    let (labels, suggested) = terms::labels(&list, &app.db, suggest)?;
     if persist {
-        let data = zeroize::Zeroizing::new(serde_json::to_vec(&credentials)?);
-        l.write("credentials.json", &data)?;
+        l.save_login(credentials).await?;
+    }
+    let mut state = l.inner.lock();
+    if persist {
         state.saved = true;
     }
-    if new_account {
+    if library.is_some() {
         state.library = library;
         if state.control.is_none() {
             state.job = Job::default()
         }
+    }
+    if state.account != credentials.phone {
+        state.task_links.clear();
     }
     state.account = credentials.phone.clone();
     state.courses = list;
@@ -179,7 +182,7 @@ async fn connect(
 async fn reconnect(app: &App) -> Result<()> {
     let l = &app.learning;
     let result = async {
-        let value = l.credentials()?;
+        let value = l.credentials().await?;
         l.inner.lock().saved = value.is_some();
         if let Some(credentials) = value {
             connect(app, &credentials, false, Arc::default()).await?;
@@ -284,6 +287,9 @@ async fn status(State(app): State<App>) -> Json<Value> {
         "job": job,
         "checks": {}
     });
+    if let Some(msg) = state.vault_warning {
+        response["vaultWarning"] = msg.into();
+    }
     if let Some(lib) = library {
         response["preferences"] = lib.preferences.clone();
         response["libraryId"] = lib.id.clone().into();
@@ -515,6 +521,8 @@ async fn restore(State(app): State<App>) -> Result<Json<Value>> {
 pub fn routes() -> Router<App> {
     Router::new()
         .route("/api/learning", get(status))
+        .route("/api/learning/tasks", post(tasks::list))
+        .route("/api/learning/tasks/{kind}/{id}", get(tasks::open))
         .route("/api/learning/settings", post(settings))
         .route("/api/learning/preferences", post(preferences))
         .route("/api/learning/selection", post(selection))

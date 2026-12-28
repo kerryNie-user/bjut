@@ -236,7 +236,7 @@ fn page_term(page: &str) -> Result<String> {
     term(year, semester)
 }
 const INDEX: &str = "/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151";
-async fn query(s: &Session, code: &str) -> Result<Value> {
+pub(super) async fn query(s: &Session, code: &str) -> Result<Value> {
     let (year, semester) = split(code);
     let v = s
         .query(
@@ -396,6 +396,11 @@ pub(super) fn save(db: &mut Connection, mut batch: Vec<Schedule>) -> Result<Valu
         }
         let stamp = now();
         tx.execute("INSERT INTO timetable_terms VALUES(?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET start_date=excluded.start_date,max_week=excluded.max_week,checked_at=excluded.checked_at",params![t.code,t.year,t.semester,t.start_date,t.max_week,stamp])?;
+        let owner = digest(db::get(&tx, "username")?.unwrap_or_default());
+        tx.execute(
+            "INSERT OR REPLACE INTO reminder_term_owners(term,owner) VALUES (?,?)",
+            params![t.code, owner],
+        )?;
         count += data.lessons.len();
         data.lessons.sort_by(|a, b| a.key.cmp(&b.key));
         data.periods

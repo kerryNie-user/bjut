@@ -267,6 +267,7 @@ async fn prepare(resources: &Path, support: &Path, stage: &Path) -> Result<Vec<u
     fs::copy(std::env::current_exe()?, &server)?;
     for file in [
         server,
+        stage.join("app/BJUT.app"),
         stage.join("network/network-watch"),
         stage.join("network/BJUT Wi-Fi.app"),
     ] {

@@ -1,4 +1,4 @@
-use super::portal::{DORM, body, jsonp, token};
+use super::portal::{DORM, body, http_error, jsonp, rejected, token};
 use crate::{
     Error, Result, Value, json,
     transport::{self, number, string},
@@ -97,8 +97,10 @@ async fn get(url: Url, ip: Option<&str>) -> Result<String> {
         c.get(url)
             .header("user-agent", "BJUTNetwork/0.1")
             .send()
-            .await?
-            .error_for_status()?,
+            .await
+            .map_err(http_error)?
+            .error_for_status()
+            .map_err(http_error)?,
     )
     .await
 }
@@ -204,26 +206,34 @@ fn outcome(r: &Value) -> Option<&'static str> {
         "6" | "8" | "10" => return Some("portal_timeout"),
         _ => (),
     }
-    let msg = string(&r["msg"]);
-    if re!(r"(?i)超时|\b(timeout|timed\s+out)\b").is_match(&msg) {
-        return Some("portal_timeout");
-    }
-    if re!(r"(?i)繁忙|系统忙|\bbusy\b").is_match(&msg) {
-        return Some("portal_busy");
-    }
-    if !re!(r"(?i)锁定|冻结|过期|首次|修改密码|策略|权限|绑定|policy|expired|locked|bind").is_match(&msg)&&
-        re!(r"(?i)(账号|帐号|账户|用户名|用户)((或|和|/)密码)?(错误|不正确|不存在)|(密码|口令)(错误|不正确|不匹配|校验失败)|(invalid|incorrect|wrong)\s+((username|user|account)\s*(or|and|/)\s*)?(password|credentials|username)|(username|user|account)\s+(not\s+found|does\s+not\s+exist)|password\s+(incorrect|invalid|mismatch)").is_match(&msg){return Some("credential_rejected")}
-    Some("login_failed")
+    Some(message_code(&string(&r["msg"])))
 }
-pub async fn login(c: &Value, user: &str, password: &str) -> Result<Option<&'static str>> {
+pub(super) fn message_code(msg: &str) -> &'static str {
+    if re!(r"(?i)超时|\b(timeout|timed\s+out)\b").is_match(msg) {
+        return "portal_timeout";
+    }
+    if re!(r"(?i)繁忙|系统忙|\bbusy\b").is_match(msg) {
+        return "portal_busy";
+    }
+    if !re!(r"(?i)锁定|冻结|过期|首次|修改密码|策略|权限|绑定|policy|expired|locked|bind").is_match(msg)&&
+        re!(r"(?i)(账号|帐号|账户|用户名|用户)((或|和|/)密码)?(错误|不正确|不存在)|(密码|口令)(错误|不正确|不匹配|校验失败)|(invalid|incorrect|wrong)\s+((username|user|account)\s*(or|and|/)\s*)?(password|credentials|username)|(username|user|account)\s+(not\s+found|does\s+not\s+exist)|password\s+(incorrect|invalid|mismatch)").is_match(msg){return "credential_rejected"}
+    "login_failed"
+}
+pub async fn login(c: &Value, user: &str, password: &str) -> Result<Option<Value>> {
     if c["loginMethod"] != "1" {
-        return Ok(Some("unsupported_login_method"));
+        return Ok(Some(super::portal::failure(
+            "dorm",
+            "unsupported_login_method",
+        )));
     }
     let suffix = string(&c["suffix"]);
     if let Some(i) = user.find('@')
         && user[i..] != suffix
     {
-        return Ok(Some("account_suffix_mismatch"));
+        return Ok(Some(super::portal::failure(
+            "dorm",
+            "account_suffix_mismatch",
+        )));
     }
     let prefix = if c["accountPrefix"] == 1 {
         if c["customPerceive"] == 1 {
@@ -250,13 +260,12 @@ pub async fn login(c: &Value, user: &str, password: &str) -> Result<Option<&'sta
         "jsVersion": c["jsVersion"],
         "terminal_type": 1
     });
-    Ok(outcome(
-        &request(
-            &c["eportalBase"],
-            "/eportal/portal/login",
-            data,
-            &c["clientIp"],
-        )
-        .await?,
-    ))
+    let reply = request(
+        &c["eportalBase"],
+        "/eportal/portal/login",
+        data,
+        &c["clientIp"],
+    )
+    .await?;
+    Ok(outcome(&reply).map(|code| rejected("dorm", code, &reply, user, password)))
 }

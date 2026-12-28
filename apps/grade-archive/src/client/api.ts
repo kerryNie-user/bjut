@@ -1,3 +1,4 @@
+import { localFetch } from "./runtime";
 import { clearPageCache, pageCache } from "./page-cache";
 import { trialDraftSchema, type TrialDraft } from "../domain/grade-trial";
 import { rankingHistorySchema } from "../domain/grade-rankings";
@@ -73,7 +74,20 @@ const syncRunSchema = z.object({
 });
 const networkStateSchema = z.enum(["online", "captive", "unknown"]);
 const networkEnvironmentSchema = z.enum(["campus", "dorm", "unknown"]);
-const networkStatusSchema = z.object({
+export const networkStatusSchema = z.object({
+  pause: z.object({
+    scope: z.enum(["campus", "dorm", "all"]),
+    until: z.number().nullable(),
+  }).nullable().optional(),
+  trafficMonitor: z.object({
+    threshold: z.number(),
+    unavailable: z.boolean(),
+    seconds: z.number().optional(),
+    mib: z.number().optional(),
+    alert: z.object({ at: z.string(), mib: z.number(), seconds: z.number() }).optional(),
+  }).optional(),
+  errorCode: z.string().optional(),
+  lastLoginCode: z.string().nullish(),
   configured: z.boolean(),
   state: networkStateSchema,
   environment: networkEnvironmentSchema,
@@ -96,8 +110,6 @@ const networkLoginSchema = z.object({
   code: z.string().optional(),
 });
 
-export type CourseDto = z.infer<typeof courseSchema>;
-export type DashboardDto = z.infer<typeof dashboardSchema>;
 export type InclusionStatus = z.infer<typeof inclusionSchema>;
 export type SettingsDto = z.infer<typeof settingsSchema>;
 export type NetworkStatus = z.infer<typeof networkStatusSchema> & { cached?: boolean };
@@ -121,7 +133,7 @@ async function responsePayload(response: Response): Promise<unknown> {
 }
 
 async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+  const response = await localFetch(path, init);
   const payload = await responsePayload(response);
   if (!response.ok) {
     const parsedError = errorSchema.safeParse(payload);
@@ -146,14 +158,20 @@ function getSession() {
   return sessionPromise;
 }
 
-async function mutationResponse(path: string, init: RequestInit): Promise<Response> {
-  const { csrfToken } = await getSession();
+async function mutationResponse(path: string, init: RequestInit, retry = true): Promise<Response> {
+  const session = getSession();
+  const { csrfToken } = await session;
   const headers = new Headers(init.headers);
   headers.set("x-csrf-token", csrfToken);
-  const response = await fetch(path, { ...init, headers });
+  const response = await localFetch(path, { ...init, headers });
   if (response.ok) return response;
   const payload = await responsePayload(response);
   const parsed = errorSchema.safeParse(payload);
+  // A server restart rotates this token. Retry only a request rejected before dispatch.
+  if (retry && response.status === 403 && parsed.success && parsed.data.code === "INVALID_CSRF") {
+    if (sessionPromise === session) sessionPromise = null;
+    return mutationResponse(path, init, false);
+  }
   if (parsed.success) throw new ApiError(parsed.data.code, parsed.data.message);
   throw new ApiError(`HTTP_${response.status}`, `请求失败：HTTP ${response.status}`);
 }
@@ -181,7 +199,10 @@ export const snapshots = {
   exams: pageCache("exams", examViewSchema),
   mail: pageCache("mail", mailIndex),
   billing: pageCache("billing", networkBillingSchema),
-  network: pageCache("network", networkStatusSchema.omit({ portalUrl: true, lastLoginError: true, monitorError: true, authenticating: true })),
+  network: pageCache("network", networkStatusSchema.omit({
+    portalUrl: true, lastLoginError: true, lastLoginCode: true, error: true,
+    errorCode: true, monitorError: true, authenticating: true, trafficMonitor: true,
+  }).extend({trafficMonitor: z.object({threshold:z.number(), unavailable:z.boolean()}).optional()})),
   syncStatus: pageCache("sync-status", syncRunSchema.shape.status),
 };
 
@@ -201,6 +222,12 @@ export function saveGradeTrial(owner: string, draft: TrialDraft) {
   }).catch(() => {});
   return write;
 }
+export const reminderSchema = z.object({
+  lessonMinutes: z.number().int().nonnegative().nullable(),
+  examMinutes: z.number().int().nonnegative().nullable(),
+  issue: z.string().nullable(),
+});
+export const getReminders = () => request("/api/reminders", reminderSchema);
 export const getSettings = () => request("/api/settings", settingsSchema);
 export const getSyncRuns = () => request("/api/sync-runs", z.array(syncRunSchema));
 export function getTimetable(term?:string) {
@@ -211,6 +238,7 @@ export function getExams(term?: string) {
   return request(`/api/exams${term ? `?term=${encodeURIComponent(term)}` : ""}`, examViewSchema);
 }
 
+export const CHANGES_READY = "bjut:changes";
 const pendingSchedules = new Map<string, Promise<void>>();
 function syncSchedule(scope: "timetable" | "exams", term: string | undefined, automatic: boolean) {
   const key = `${scope}:${term ?? "all"}`;
@@ -226,6 +254,7 @@ function syncSchedule(scope: "timetable" | "exams", term: string | undefined, au
       const query = term ? `?term=${encodeURIComponent(term)}` : "";
       await mutate(`/api/${scope}/sync${query}`, { method: "POST" });
       resumeAutomaticAcademicSync();
+      if (scope === 'exams' && typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGES_READY));
     } catch (error) {
       // An inconclusive response must not suppress the next visit to this semester.
       if (scope === "timetable" && error instanceof ApiError && error.code === "TIMETABLE_NOT_OPEN") {
@@ -319,16 +348,15 @@ export async function restartService(): Promise<z.infer<typeof restartResultSche
   return parsed.data;
 }
 
-export async function clearCredentials(): Promise<void> {
-  await mutate("/api/settings/credentials", { method: "DELETE" });
-  clearPageCache("academic");
-}
-
 let pendingSync: Promise<z.infer<typeof syncRunSchema>> | null = null;
 export function startSync(): Promise<z.infer<typeof syncRunSchema>> {
   if (pendingSync) return pendingSync;
   pendingSync = performSync().then(
-    result => { resumeAutomaticAcademicSync(); return result; },
+    result => {
+      resumeAutomaticAcademicSync();
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGES_READY));
+      return result;
+    },
     error => { pauseAutomaticAcademicSync(error); throw error; },
   ).finally(() => { pendingSync = null; });
   return pendingSync;
@@ -357,7 +385,7 @@ export async function requestWifiNameAccess(): Promise<void> {
   if (!result.success) throw new ApiError("INVALID_RESPONSE", "无法打开 Wi-Fi 名称授权窗口");
 }
 
-async function campusRequest<T>(path: string, body: object, schema: z.ZodType<T>): Promise<T> {
+export async function campusRequest<T>(path: string, body: object, schema: z.ZodType<T>): Promise<T> {
   const response = await mutationResponse(path, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });

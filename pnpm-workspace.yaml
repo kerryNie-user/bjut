@@ -3,4 +3,3 @@ packages:
   - packages/network
 allowBuilds:
   esbuild: true
-  msw: true

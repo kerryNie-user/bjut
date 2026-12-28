@@ -1,7 +1,7 @@
+import { ToastProvider } from "../components/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ToastProvider } from "../components/ToastProvider";
 import { SettingsPage } from "./SettingsPage";
 
 function renderPage() {
@@ -234,7 +234,7 @@ describe("SettingsPage", () => {
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "重启服务" }));
 
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("无法提交服务重启"));
+    expect((await screen.findByText("无法提交服务重启")).closest('[role="alert"]')).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "故障恢复" })).toHaveAttribute("href", "http://127.0.0.1:4319/settings");
   });
 

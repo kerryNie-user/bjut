@@ -34,7 +34,6 @@
 .network-details dt { font-size: 12px; color: var(--muted); }
 .network-details dd { margin: 8px 0 0; font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
 .network-details a { color: var(--accent); text-underline-offset: 4px; }
-.network-actions { display: flex; justify-content: flex-end; }
 .network-note { font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
 .network-note { color: var(--muted); margin: 0 0 18px; }
 @container (max-width: 720px) {
@@ -53,3 +52,53 @@
 .network-note { margin: 14px 0 0; }
 .network-details dd { min-height: 1.5em; }
 .network-actions button { min-width: 110px; }
+
+.network-actions, .devices-heading, .network-tools, .net-traffic > div, .network-diagnostic details > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.network-actions { justify-content: flex-end; min-height: 42px; }
+.devices-heading { flex-wrap: nowrap; color: var(--muted); font-size: 12px; min-height: var(--control-height); }
+.devices-heading > button { flex: none; }
+.sheet-content .sheet-row.device-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(42%);
+  gap: 4px 12px;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.device-address {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+.device-address > span:first-child { flex: 0 0 34px; color: var(--muted); font-size: 12px; }
+.device-address > :last-child { min-width: 0; overflow-wrap: anywhere; }
+.device-row > :last-child { font-size: 13px; text-align: right; }
+.network-tools { padding-top: 18px; margin-top: 20px; border-top: 1px solid var(--border); }
+.network-tools small { flex: 1; color: var(--muted); font-size: 12px; }
+.network-tools small:empty { display:none; }
+.net-message, .network-diagnostic strong { color: var(--warning); }
+.net-traffic { display: grid; gap: 16px; }
+.net-traffic p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.7; }
+.net-traffic .net-message { color: var(--danger); }
+.net-traffic label { display: flex; align-items:center; gap: 12px; }
+.net-traffic input { width: 106px; height: var(--control-height); text-align: center; border-radius: var(--control-radius); box-shadow:var(--inset-sm); }
+.net-traffic > div { justify-content: flex-end; }
+.network-diagnostic { padding: 16px 12px 0; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.network-diagnostic summary { width: fit-content; padding: 6px 0; color: var(--accent); }
+.network-diagnostic details > div { color: var(--muted); }
+@container campus (max-width: 485px) {
+  .network-tools { gap: 10px 8px; }
+  .network-tools small { order: 1; flex-basis: 100%; }
+  .network-tools button { padding-inline: 9px; font-size: 12px; gap: 6px; }
+}
+@container (max-width: 420px) {
+  .network-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .network-actions button { min-width: 0; padding-inline: 6px; font-size: 12px; gap: 5px; }
+}

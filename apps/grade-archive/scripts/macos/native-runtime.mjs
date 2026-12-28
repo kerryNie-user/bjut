@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { buildNetworkWatch } from "../../../../packages/network/scripts/build-network-watch.mjs";
 import { buildWifiHelper } from "../../../../packages/network/scripts/build-wifi-helper.mjs";
+import { buildNotificationHelper } from "./build-notification-helper.mjs";
 import { project, serverBinary } from "../build-server.mjs";
 import { createHttpdConfig, createLaunchDaemonPlist, createRootInstaller } from "./install-local-domain.mjs";
 
@@ -66,6 +67,7 @@ export function buildNativeRuntime(work, resources, executable, root = project) 
     throw new Error("请重新构建相同版本的 Rust 服务");
   buildNetworkWatch(join(network, "network-watch"));
   buildWifiHelper(join(network, "BJUT Wi-Fi.app"));
+  buildNotificationHelper({root,work,resources,app});
   validatePayload(payload);
   writeFileSync(join(resources, "configure-domain.sh"), domainScript(root));
   run("/usr/bin/tar", ["-cf", join(resources, "runtime.tar"), "app", "network"], payload);

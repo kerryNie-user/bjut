@@ -1,10 +1,16 @@
+:root {
+  --shell-gutter: clamp(22px, 2.2vw, 36px);
+  --shell-rail: clamp(180px, 15.5vw, 216px);
+  --shell-width: 1800px;
+}
+
 .app-shell {
-  --gutter: clamp(22px, 2.2vw, 36px);
+  --gutter: var(--shell-gutter);
   display: grid;
-  grid-template-columns: clamp(180px, 15.5vw, 216px) minmax(0,1fr);
+  grid-template-columns: var(--shell-rail) minmax(0,1fr);
   gap: 0 var(--gutter);
   min-height: 100dvh;
-  max-width: 1800px;
+  max-width: var(--shell-width);
   margin-inline: auto;
   padding: 0 var(--gutter);
 }
@@ -20,6 +26,7 @@
   color: white;
 }
 .skip-link:focus { transform: translateY(0); }
+#page-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 5px; }
 .sidebar {
   position: sticky;
   top: var(--gutter);
@@ -103,16 +110,8 @@
   margin: 0;
   letter-spacing: .015em;
 }
-.top-status {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  min-width: 0;
-  gap: 10px 16px;
-  color: var(--muted);
-  font-size: 12px;
-}
+.header-notices { flex: 1 1 0; min-width: 0; height: 43px; }
+.sidebar-notices { display: none; }
 .page { min-width: 0; }
 .download-status {
   display: flex;
@@ -136,7 +135,7 @@
 .download-status progress::-webkit-progress-bar { background: transparent; }
 .download-status progress::-webkit-progress-value { border-radius: 8px; background: var(--accent-fill); }
 .download-status progress::-moz-progress-bar { border-radius: 8px; background: var(--accent-fill); }
-.download-status button, .download-status summary {
+.download-status button {
   border-radius: 8px;
   padding: 5px 7px;
   font-size: 12px;
@@ -160,7 +159,7 @@
   .sidebar-status { gap: 8px; padding-top: 18px; }
 }
 @media (max-width: 1000px) {
-  .app-shell { --gutter: 20px; grid-template-columns: 162px minmax(0,1fr); }
+  :root { --shell-gutter: 20px; --shell-rail: 162px; }
   .sidebar { padding-inline: 10px; }
   .sidebar nav a { font-size: 13px; gap: 9px; }
   .brand { gap: 10px; }
@@ -186,7 +185,7 @@
     display: grid;
     grid-column: 1/-1;
     grid-row: 2;
-    grid-template-columns: .85fr 1.22fr .85fr 1.22fr 1.45fr repeat(3, .85fr);
+    grid-template-columns: repeat(8, minmax(0, 1fr));
     box-shadow: var(--raised-sm);
     border-radius: 15px;
     padding: 4px;
@@ -217,9 +216,17 @@
   .workspace { padding-top: 19px; }
   .topbar { flex-wrap: wrap; gap: 6px 10px; min-height: 32px; margin-bottom: 15px; }
   .topbar h2 { font-size: 20px; }
-  .top-status { justify-content: flex-start; }
+  .header-notices { display: none; }
+  .sidebar-notices {
+    display: block;
+    grid-column: 2;
+    grid-row: 1;
+    height: 43px;
+    min-width: 0;
+  }
+  .sidebar-notices[data-occupied] + .sidebar-status { visibility: hidden; }
 }
-@media (max-width: 630px) {
+@media (max-width: 760px) {
   .app-shell { --gutter: 14px; }
   .sidebar nav a { flex-direction: column; gap: 4px; font-size: 10px; }
   .sidebar nav a svg { width: 16px; height: 16px; }
@@ -227,7 +234,7 @@
   .download-status { gap: 4px; }
   .topbar h2 { font-size: 18px; }
 }
-@media (max-width: 480px) {
+@media (max-width: 535px) {
   .sidebar nav { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 3px; }
   .sidebar nav a { font-size: 11px; }
 }
@@ -247,7 +254,6 @@
     margin-inline: -18px calc(-1 * var(--gutter));
     overflow: clip;
   }
-  .top-status { position: relative; z-index: 5; }
   .sidebar { scrollbar-gutter: stable; }
   .sidebar-status > div { min-height: 18px; }
 }

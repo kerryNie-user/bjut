@@ -1,3 +1,4 @@
+import { Action } from "./ui";
 import { describeSemester } from "../../domain/semester.js";
 import "../semester-timeline.css";
 
@@ -22,9 +23,8 @@ export function SemesterTimeline({ items, selectedTermCode, disabled, onSelect }
       const title = display.season === null
         ? display.academicYear
         : `${display.academicYear} ${display.season}`;
-      return <button
+      return <Action
         className="semester-node"
-        type="button"
         key={item.termCode}
         aria-label={`${title}，${item.courseCount} 门课程`}
         aria-pressed={item.termCode === selectedTermCode}
@@ -34,7 +34,7 @@ export function SemesterTimeline({ items, selectedTermCode, disabled, onSelect }
         <i aria-hidden="true" />
         <span><strong>{display.academicYear}</strong>{display.season === null ? null : <small>{display.season}</small>}</span>
         <b>{item.courseCount} 门</b>
-      </button>;
+      </Action>;
     })}
   </nav>;
 }

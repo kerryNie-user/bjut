@@ -145,10 +145,3 @@ export function buildServer(options: BuildServerOptions = {}) {
   app.addHook("onClose", async () => scheduler?.stop());
   return app;
 }
-
-export function parsePort(value: string | undefined): number {
-  if (value === undefined) return 4319;
-  const port = Number(value);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`无效端口：${value}`);
-  return port;
-}

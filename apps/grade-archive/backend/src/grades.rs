@@ -42,7 +42,7 @@ pub fn rule(category: Option<&str>) -> &'static str {
     }
 }
 impl Course {
-    fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         let code = self.course_code.clone().unwrap_or_else(|| {
             self.name
                 .split_whitespace()
@@ -331,6 +331,7 @@ pub fn replace(
         history[kind] = json!({"rows":items,"stale":stale});
         incomplete |= stale;
     }
+    crate::changes::grades(&tx, username, &courses)?;
     db::set(&tx, "username", username)?;
     db::set(
         &tx,

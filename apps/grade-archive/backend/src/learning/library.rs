@@ -386,7 +386,19 @@ impl Library {
         self.snapshots.get(directory)?.sources.get(key)
     }
     pub fn save(&mut self, db: &Db, id: &str, snapshot: Snapshot) -> Result<()> {
-        db.lock().execute("INSERT OR REPLACE INTO learning_directories(library,course_id,directory) VALUES(?,?,?)",[&self.id,id,&serde_json::to_string(&snapshot)?])?;
+        let mut guard = db.lock();
+        let tx = guard.transaction()?;
+        tx.execute("INSERT OR REPLACE INTO learning_directories(library,course_id,directory) VALUES(?,?,?)",[&self.id,id,&serde_json::to_string(&snapshot)?])?;
+        crate::changes::materials(
+            &tx,
+            &self.id,
+            id,
+            snapshot
+                .sources
+                .iter()
+                .map(|(key, item)| (key, item.course_name.as_str())),
+        )?;
+        tx.commit()?;
         self.checks.insert(id.into(), snapshot.summarize());
         self.snapshots.insert(id.into(), snapshot);
         Ok(())

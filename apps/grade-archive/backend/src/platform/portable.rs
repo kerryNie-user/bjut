@@ -6,7 +6,7 @@ use tokio::time::sleep;
 pub async fn restore_network() -> Result<()> {
     Ok(())
 }
-pub async fn retry_login(_: &App, env: &str, _: &str, _: &str) -> Result<Value> {
+pub async fn retry_login(_: &App, env: &str, _: &str, _: &str, _: bool) -> Result<Value> {
     Ok(failure(env, "request_failed"))
 }
 

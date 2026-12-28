@@ -1,4 +1,6 @@
-import { PageLink } from "../components/PageLink";
+import { Action, DataTable, ErrorState, PageLink, Panel, PanelHeading, TableFrame } from "../components/ui";
+import { TodaySchedule, UpcomingTests } from "../components/HomeAgenda";
+import { useHomeLayout } from "../hooks/useHomeLayout";
 import { GradeRankings } from "../components/GradeRankings";
 import { AlertTriangle, ArrowRight, CalendarRange, ChartSpline, NotebookText, RotateCw } from "lucide-react";
 import { lazy, Suspense } from "react";
@@ -27,9 +29,25 @@ function termLabel(termCode: string, termName: string): string {
 }
 
 export function DashboardPage() {
+  const layout=useHomeLayout().filter(r=>r.visible);
+  if(!layout.length)return <Panel className="home-empty">首页模块已隐藏
+    <PageLink className="dashboard-link" href="/settings#home-layout">调整首页布局<ArrowRight size={14}/></PageLink>
+  </Panel>;
+  return <div className="home-layout">
+    {layout.map(({id},i)=>{
+      if(id==="grades")return <GradeOverview key={id}/>;
+      const paired=[layout[i-1],layout[i+1]].some(r=>r&&r.id!=="grades");
+      return <div key={id} className={paired?"home-half":"home-wide"}>
+        {id==="today"?<TodaySchedule/>:<UpcomingTests/>}
+      </div>
+    })}
+  </div>;
+}
+
+function GradeOverview() {
   const { state, reload } = useApiQuery(getDashboard, snapshots.dashboard);
   const loading = state.status === "loading";
-  if (state.status === "error") return <div className="error-state" role="alert"><AlertTriangle /><div><strong>无法读取成绩</strong><p>{state.error.message}</p><button type="button" onClick={reload}><RotateCw size={15} />重试</button></div></div>;
+  if (state.status === "error") return <ErrorState><AlertTriangle /><div><strong>无法读取成绩</strong><p>{state.error.message}</p><Action onClick={reload}><RotateCw size={15} />重试</Action></div></ErrorState>;
 
   const dashboard = state.status === "success" ? state.data : {
     weightedOnly: true, weightedAverage: null, completedCourseCount: 0, totalCourseCount: 0, pendingCount: 0,
@@ -47,7 +65,7 @@ export function DashboardPage() {
     <div className="dashboard" aria-busy={loading}>
       {dashboard.weightedOnly && dashboard.pendingCount > 0 ? <div className="notice"><AlertTriangle size={17} /><span>{dashboard.pendingCount} 门课程待确认</span><PageLink href="/courses">查看课程<ArrowRight size={13} aria-hidden="true" /></PageLink></div> : null}
       <section className="dashboard-overview" aria-label="成绩概况">
-        <div className="panel dashboard-summary" aria-label="成绩摘要">
+        <Panel as="div" className="dashboard-summary" aria-label="成绩摘要">
           <div className="score-dial">
             <svg viewBox="0 0 160 160" aria-hidden="true">
               <defs>
@@ -69,45 +87,45 @@ export function DashboardPage() {
             <div><dt>{creditLabel}</dt><dd>{dashboard.includedCredits ? Number(dashboard.includedCredits.toFixed(4)) : "—"}</dd></div>
             <div><dt>{courseLabel}</dt><dd>{dashboard.completedCourseCount}<small> 门</small></dd></div>
           </dl>
-        </div>
-        <div className="panel dashboard-trend">
-          <div className="panel-heading">
+        </Panel>
+        <Panel as="div" className="dashboard-trend">
+          <PanelHeading as="div">
             <h3><ChartSpline size={18} aria-hidden="true" />学期成绩趋势</h3>
             <div className="dashboard-legend" aria-label="成绩与排名图例">
               <span className="legend-term">本学期</span><span className="legend-cumulative">累计至本学期</span>
               {trend.some(point => point.majorRank !== null) &&
                 <span className="legend-rank">专业排名<small>（累计加权，含通识）</small></span>}
             </div>
-          </div>
+          </PanelHeading>
           <Suspense fallback={<ChartLoading />}>
             {loading ? <div className="chart-loading" /> : <GradeTrend points={trend} />}
           </Suspense>
-        </div>
+        </Panel>
       </section>
       <GradeRankings history={dashboard.rankings} semesters={dashboard.semesters.map(s => s.termCode)}
         loading={loading} reload={reload} />
       <div className="dashboard-details">
-        <section className="panel dashboard-courses">
-          <div className="panel-heading"><h3><NotebookText size={18} aria-hidden="true" />最近课程</h3><PageLink className="dashboard-link" href="/courses">全部课程<ArrowRight size={14} aria-hidden="true" /></PageLink></div>
-          {dashboard.recentCourses.length > 0 ? <div className="table-wrap"><table aria-label="最近课程成绩"><thead><tr><th scope="col">{sharedRecentTerm ? "课程" : "课程 / 学期"}</th><th scope="col">成绩</th><th scope="col">学分</th></tr></thead><tbody>
+        <Panel className="dashboard-courses">
+          <PanelHeading as="div"><h3><NotebookText size={18} aria-hidden="true" />最近课程</h3><PageLink className="dashboard-link" href="/courses">全部课程<ArrowRight size={14} aria-hidden="true" /></PageLink></PanelHeading>
+          {dashboard.recentCourses.length > 0 ? <TableFrame><DataTable aria-label="最近课程成绩"><thead><tr><th scope="col">{sharedRecentTerm ? "课程" : "课程 / 学期"}</th><th scope="col">成绩</th><th scope="col">学分</th></tr></thead><tbody>
             {dashboard.recentCourses.map((course) => <tr key={course.id}>
               <td><strong>{course.name}</strong>{!sharedRecentTerm && <small>{termLabel(course.termCode, course.termName)}</small>}</td>
               <td><span className="dashboard-course-score">{course.scoreText ?? "—"}</span></td><td>{course.credits.toFixed(1)}</td>
             </tr>)}
-          </tbody></table></div> : <div className="dashboard-no-data">{loading ? "正在读取课程…" : <>
+          </tbody></DataTable></TableFrame> : <div className="dashboard-no-data">{loading ? "正在读取课程…" : <>
             <p>{dashboard.weightedOnly ? "暂无计入加权的课程" : "暂无课程"}</p>
             <PageLink className="dashboard-link" href="/settings">{dashboard.weightedOnly ? "调整计算范围" : "配置账号"}</PageLink>
           </>}</div>}
-        </section>
-        <section className="panel dashboard-semesters">
-          <div className="panel-heading"><h3><CalendarRange size={18} aria-hidden="true" />学期摘要</h3><span className="dashboard-count">{!loading && `${dashboard.semesters.length} 学期`}</span></div>
+        </Panel>
+        <Panel>
+          <PanelHeading as="div"><h3><CalendarRange size={18} aria-hidden="true" />学期摘要</h3><span className="dashboard-count">{!loading && `${dashboard.semesters.length} 学期`}</span></PanelHeading>
           {dashboard.semesters.length > 0 ? <div className="dashboard-semester-list">
             {dashboard.semesters.toReversed().map((semester) => <div className="dashboard-semester-row" key={semester.termCode}>
               <div><strong>{termLabel(semester.termCode, semester.termName)}</strong><small>{semester.completedCourseCount} 门课程 · {semester.includedCredits.toFixed(1)} 学分</small></div>
               <b>{score(semester.weightedAverage)}</b>
             </div>)}
           </div> : <p className="dashboard-no-data">{loading ? "正在读取学期…" : "暂无学期记录"}</p>}
-        </section>
+        </Panel>
       </div>
     </div>
   );

@@ -1,0 +1,279 @@
+.toast-region {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 1000;
+  margin: 0;
+  width: auto;
+  height: 43px;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  border: none;
+  pointer-events: none;
+}
+
+.toast-region::backdrop {
+  background: transparent;
+  pointer-events: none;
+}
+.notice-track {
+  height: 100%;
+  position: relative;
+  /* Keep the overflow button's space clear while the viewport shrinks. */
+  clip-path: inset(-32px -32px -100vh 0);
+}
+.notice-track[data-paused] .toast,
+.notice-track[data-paused] .toast > * {
+  animation-play-state: paused;
+}
+.toast[data-queued] {
+  visibility: hidden;
+  pointer-events: none;
+  right: 0;
+}
+.toast {
+  position: absolute;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 430px;
+  top: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 43px;
+  padding: 10px 16px;
+  background: var(--surface);
+  box-shadow: var(--relief-up);
+  border-radius: 15px;
+  font-size: 13px;
+  line-height: 1.55;
+  pointer-events: auto;
+}
+:is(.toast, .notice-row).success {
+  color: var(--success);
+}
+:is(.toast, .notice-row).error {
+  color: var(--danger);
+}
+:is(.toast, .notice-row).info {
+  color: var(--accent-dark);
+}
+:is(.toast, .notice-row) svg {
+  flex: none;
+}
+.toast-link {
+  color: inherit;
+  display: flex;
+  text-align: left;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-decoration: none;
+  line-height: inherit;
+}
+.toast-message {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toast[data-compact] .toast-action {
+  display: none;
+}
+.toast[data-compact="small"] {
+  padding-inline: 10px;
+  justify-content: center;
+}
+.toast[data-compact="small"] > svg {
+  display: none;
+}
+.toast-action {
+  margin: -4px -6px -4px 0;
+  padding: 4px 7px;
+  color: inherit;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* A queued toast is measurable, but neither animation should run until it has a slot. */
+  .toast:not([data-queued]) {
+    animation-name: toast-relief;
+    animation-timing-function: var(--relief-ease);
+    animation-fill-mode: both;
+  }
+  .toast:not([data-queued]) > * {
+    animation-name: toast-content;
+    animation-timing-function: ease-in-out;
+    animation-duration: inherit;
+    animation-fill-mode: both;
+  }
+}
+@keyframes toast-relief {
+  0%,
+  100% {
+    box-shadow: var(--relief-flat);
+    scale: 0.973;
+    opacity: 0;
+  }
+  5%,
+  91% {
+    opacity: 1;
+  }
+  96% {
+    opacity: 0.64;
+    box-shadow: var(--relief-down);
+    scale: 0.948;
+  }
+  8% {
+    box-shadow: var(--relief-up);
+    scale: 1.016;
+  }
+  13%,
+  91% {
+    box-shadow: var(--relief-up);
+    scale: 1;
+    animation-timing-function: ease-in-out;
+  }
+}
+@keyframes toast-content {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  8%,
+  91% {
+    opacity: 1;
+  }
+}
+.progress-notice {
+  pointer-events: auto;
+  position: absolute;
+  top: 0;
+  width: min(432px, 100%);
+  box-sizing: border-box;
+  padding: 7px 12px;
+  color: var(--muted);
+  background: var(--surface);
+  border-radius: 15px;
+  box-shadow: var(--relief-up);
+  font-variant-numeric: tabular-nums;
+  container: task / inline-size;
+}
+
+.notice-overflow {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+.notice-more {
+  pointer-events: auto;
+  right: 0;
+  max-width: 100%;
+  position: absolute;
+  top: 0;
+  height: 43px;
+  border-radius: 15px;
+  color: var(--accent-dark);
+  background: var(--surface);
+  box-shadow: var(--relief-up);
+  display: grid;
+  place-items: center;
+}
+.notice-more > span {
+  font:
+    700 20px/1 system-ui,
+    sans-serif;
+  transform: translateY(-0.24em);
+  letter-spacing: 0.05em;
+}
+.notice-more[aria-expanded="true"] {
+  --lift: var(--relief-down);
+  box-shadow: var(--relief-down);
+}
+.notice-list {
+  pointer-events: auto;
+  position: fixed;
+  z-index: 1001;
+  inset: auto;
+  margin: 0;
+  border: none;
+  color: var(--text);
+  width: 336px;
+  padding: 6px 12px;
+  max-height: 340px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  border-radius: 18px;
+  box-shadow: var(--raised);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.notice-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 0;
+}
+.notice-list > * + * {
+  border-top: 1px solid var(--border);
+}
+.notice-list .progress-notice {
+  position: relative;
+  border-radius: 0;
+  box-shadow: none;
+  padding-inline: 0;
+}
+.notice-row .toast-link {
+  flex-wrap: wrap;
+  gap: 3px 9px;
+  flex: 1;
+}
+.notice-row .toast-message {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+.notice-row .toast-action {
+  padding: 0;
+  margin: 0;
+}
+.notice-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  color: var(--muted);
+  border-radius: 9px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notice-more {
+    animation: notice-fold 360ms var(--relief-ease);
+  }
+  .notice-list {
+    animation: reveal-menu 200ms var(--relief-ease);
+  }
+}
+@keyframes notice-fold {
+  0% {
+    opacity: 0;
+    scale: 0.9;
+    box-shadow: var(--relief-flat);
+  }
+  32% {
+    opacity: 0.92;
+    scale: 0.93;
+    box-shadow: var(--relief-down);
+  }
+  54% {
+    scale: 0.965;
+    box-shadow: var(--relief-flat);
+  }
+  85% {
+    scale: 1.018;
+    box-shadow: var(--relief-up);
+  }
+}

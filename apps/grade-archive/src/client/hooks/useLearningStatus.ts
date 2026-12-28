@@ -1,7 +1,8 @@
+import { useToast } from "../components/ui";
 import { createContext, createElement, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
-import { useToast } from '../components/ToastProvider';
-import { learningCall } from '../learning-api';
+import { CHANGES_READY } from '../api';
+import { learningCall, learningSettings } from '../learning-api';
 import { LEARNING_REFRESH_EVENT, isLearningJobActive, learningJobTitle, loadingLibrary, type LearningStatus } from '../learning-status';
 import { pageCache } from '../page-cache';
 import { learningScopes } from '../../domain/learning-materials';
@@ -17,6 +18,10 @@ const libraryCache = pageCache('library', z.object({
 }), 'learning');
 
 function initialLibrary(): LearningStatus | null {
+  // Strip the previously cached phone number, including for returning users
+  // who never reopen Settings.
+  const settings = learningSettings.read();
+  if (settings) learningSettings.write(settings);
   const last = libraryCache.read();
   if (!last) return null;
   return {
@@ -38,12 +43,18 @@ function useLearningSession() {
   const mutating = useRef(false);
   const running = useRef(false);
   const lastPoll = useRef({ value: '', at: 0 });
+  const lastWarning = useRef('');
   const accept = useCallback((next: LearningStatus) => {
+    if (next.vaultWarning && next.vaultWarning !== lastWarning.current) {
+      notify({ kind: 'error', message: next.vaultWarning, action: { label: '设置', href: '/settings#learning-account' } });
+    }
+    lastWarning.current = next.vaultWarning ?? '';
     const job = next.job;
     if (!job) return;
     if (isLearningJobActive(job)) running.current = true;
     else {
       if (running.current && job.state !== 'idle') {
+        window.dispatchEvent(new Event(CHANGES_READY));
         const failed = job.state === 'failed' || job.state === 'partial';
         const detail = failed ? job.errors?.[0] : job.state === 'completed' && job.mode === 'download'
           ? `新增 ${job.downloaded} 个文件` : '';
@@ -60,7 +71,7 @@ function useLearningSession() {
     if (value === lastPoll.current.value && now - lastPoll.current.at < 300_000) return;
     lastPoll.current = { value, at: now };
     if (reconnecting) {
-      setStatus(previous => previous?.loggedIn ? { ...previous, job, busy: true } : next);
+      setStatus(previous => previous?.loggedIn ? { ...previous, job, busy: true, loginError: next.loginError ?? '', vaultWarning: next.vaultWarning ?? '' } : next);
       return;
     }
     if (!next.loggedIn && !next.busy) libraryCache.remove();
@@ -124,7 +135,7 @@ function useLearningSession() {
     if (!status || disabled) return false;
     return send(path, { ...values, libraryId: status.libraryId });
   }
-  const control = (action: 'pause' | 'resume' | 'cancel') => send('/' + action, {});
+  const control = (action: 'pause' | 'resume' | 'cancel' | 'restore') => send('/' + action, {});
   return { status, disabled, pending, submit, control, pollError };
 }
 

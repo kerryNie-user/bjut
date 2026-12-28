@@ -1,8 +1,8 @@
+import { Action, Button, Checkbox, ControlLabel, Input, Panel } from "./ui";
 import { z } from 'zod';
 import { useStoredValue } from '../hooks/useStoredValue';
 import { Search, X } from 'lucide-react';
 import type { LearningCourse } from '../learning-status';
-import { Button } from './ui/Button';
 
 export function filterCourses(courses: LearningCourse[], query: string) {
   const normalize = (s: string) => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
@@ -12,8 +12,8 @@ export function filterCourses(courses: LearningCourse[], query: string) {
 export function CourseSearch({ query, onChange }: { query: string; onChange: (value: string) => void }) {
   return <div className="learning-search">
     <Search size={14} aria-hidden="true" />
-    <input type="search" placeholder="搜索课程" aria-label="搜索课程" value={query} onChange={event => onChange(event.target.value)} />
-    {query && <button type="button" aria-label="清空搜索" onClick={() => onChange('')}><X size={14} aria-hidden="true" /></button>}
+    <Input type="search" placeholder="搜索课程" aria-label="搜索课程" value={query} onChange={event => onChange(event.target.value)} />
+    {query && <Action aria-label="清空搜索" onClick={() => onChange('')}><X size={14} aria-hidden="true" /></Action>}
   </div>;
 }
 
@@ -37,7 +37,7 @@ export function LearningCoursePicker({ storageKey, courses, selected, disabled, 
     setIds([...next]);
   }
 
-  return <section className="panel learning-picker" aria-label="选择在学课程">
+  return <Panel aria-label="选择在学课程">
     <header className="learning-toolbar">
       <h3>选择在学课程</h3>
       <span className="course-check">已选 {draft.size} / {courses.length} 门</span>
@@ -48,14 +48,14 @@ export function LearningCoursePicker({ storageKey, courses, selected, disabled, 
     </header>
     <div className="learning-toolbar learning-search-row">
       <CourseSearch query={query} onChange={setQuery} />
-      <button type="button" className="learning-text-action" disabled={disabled || !draft.size} onClick={() => setIds([])}>清空选择</button>
+      <Action className="learning-text-action" disabled={disabled || !draft.size} onClick={() => setIds([])}>清空选择</Action>
     </div>
     <div className="learning-choices">
-      {shown.map(course => <label key={course.id}>
-        <input type="checkbox" checked={draft.has(course.id)} disabled={disabled} onChange={() => toggle(course.id)} />
+      {shown.map(course => <ControlLabel key={course.id}>
+        <Checkbox checked={draft.has(course.id)} disabled={disabled} onChange={() => toggle(course.id)} />
         <span>{course.name}</span>
-      </label>)}
+      </ControlLabel>)}
       {!shown.length && <p className="course-check">没有匹配的课程</p>}
     </div>
-  </section>;
+  </Panel>;
 }

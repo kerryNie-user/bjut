@@ -1,11 +1,13 @@
+import { ToastProvider } from "./components/ui";
+import { clientStorage, example } from "./runtime";
 import { LearningProvider } from "./hooks/useLearningStatus";
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { AppShell } from "./components/AppShell";
+import { ChangeMonitor } from "./components/ChangeMonitor";
 import { AppStartup } from "./components/AppStartup";
 import { FirstRun } from "./components/FirstRun";
-import { ToastProvider } from "./components/ToastProvider";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CoursesPage } from "./pages/CoursesPage";
 import { TimetablePage } from "./pages/TimetablePage";
@@ -24,7 +26,7 @@ function AppRoutes() {
   const [restore, setRestore] = useState(() => {
     if (location.pathname !== "/") return null;
     try {
-      const saved = localStorage.getItem("bjut:last-page");
+      const saved = clientStorage().getItem("bjut:last-page");
       return saved && saved !== "/" && rememberedPages.has(saved) ? saved : null;
     } catch { return null; }
   });
@@ -35,7 +37,7 @@ function AppRoutes() {
     }
     if (restore) setRestore(null);
     try {
-      if (rememberedPages.has(location.pathname)) localStorage.setItem("bjut:last-page", location.pathname);
+      if (rememberedPages.has(location.pathname)) clientStorage().setItem("bjut:last-page", location.pathname);
     } catch { /* Browser storage is optional. */ }
   }, [location.pathname, navigate, restore]);
 
@@ -43,10 +45,10 @@ function AppRoutes() {
     <Routes location={location.pathname === "/" && restore ? restore : location}>
       <Route element={<AppShell />}>
         <Route index element={<DashboardPage />} />
-        <Route path="courses" element={<CoursesPage />} />
+        <Route path="courses" element={<CoursesPage key={location.search} />} />
         <Route path="timetable" element={<TimetablePage />} />
-        <Route path="exams" element={<ExamsPage />} />
-        <Route path="learning" element={<LearningPage />} />
+        <Route path="exams" element={<ExamsPage key={location.search} />} />
+        <Route path="learning" element={<LearningPage key={location.search} />} />
         <Route path="mail" element={<MailPage />} />
         <Route path="network" element={<NetworkPage />} />
         <Route path="settings" element={<SettingsPage />} />
@@ -58,11 +60,12 @@ function AppRoutes() {
 
 export function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={example ? "/example" : "/"}>
       <ToastProvider>
         <FirstRun>
           <AppStartup />
           <LearningProvider>
+            {!example && <ChangeMonitor />}
             <AppRoutes />
           </LearningProvider>
         </FirstRun>

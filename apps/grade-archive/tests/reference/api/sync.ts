@@ -9,7 +9,5 @@ export function registerSyncRoutes(
   syncService: SyncService,
 ): void {
   app.get("/api/sync-runs", async () => syncRuns.list());
-  app.post("/api/sync", async (request) => {
-    return syncService.run();
-  });
+  app.post("/api/sync", async () => syncService.run());
 }

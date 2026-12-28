@@ -1,13 +1,11 @@
+import { Action, saveBlob } from "./ui";
 import { BookOpenText, ChevronRight, Download } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { LearningReading } from '../../domain/learning-materials';
 
 function saveText(title: string, text: string) {
-  const link = document.createElement('a');
-  link.download = title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 70) + '.txt';
-  link.href = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }));
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  const filename = title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 70) + '.txt';
+  saveBlob(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }), filename);
 }
 
 export function ChapterReading({ reading, read, asSection = false }: {
@@ -43,28 +41,28 @@ export function ChapterReading({ reading, read, asSection = false }: {
   const preview = open && <div id={id} className="chapter-copy" aria-live="polite" aria-busy={busy}>
       {busy ? '正在读取正文…' : text ? <>
         <p>{text}</p>
-        <button type="button" className="learning-text-action" onClick={() => saveText(title, text)}>
+        <Action className="learning-text-action" onClick={() => saveText(title, text)}>
           <Download size={14} aria-hidden="true" />保存为文本
-        </button>
+        </Action>
       </> : '本节暂无正文'}
     </div>;
 
   if (!asSection) return <>
-    <button type="button" className="chapter-toggle learning-text-action" {...trigger}>
+    <Action className="chapter-toggle learning-text-action" {...trigger}>
       <BookOpenText size={14} aria-hidden="true" />{action}
-    </button>
+    </Action>
     {preview}
   </>;
 
   return <li className="chapter-reading">
-    <button type="button" className="material-folder" {...trigger}>
+    <Action className="material-folder" {...trigger}>
       <span className="material-folder-label">
         <ChevronRight className="learning-chevron" size={14} aria-hidden="true" />
         <BookOpenText size={17} aria-hidden="true" />
         <span>{title}</span>
       </span>
       <small>{action}</small>
-    </button>
+    </Action>
     {preview}
   </li>;
 }

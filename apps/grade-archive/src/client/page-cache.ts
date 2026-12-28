@@ -1,3 +1,4 @@
+import { clientStorage, storageKeys } from "./runtime";
 import type { ZodType } from "zod";
 
 const prefix = "bjut:page:v1:";
@@ -5,7 +6,7 @@ type Group = "academic" | "learning";
 const generationKey = (group: Group) => prefix + group + ":generation";
 
 function generation(group: Group) {
-  try { return localStorage.getItem(generationKey(group)) ?? ""; }
+  try { return clientStorage().getItem(generationKey(group)) ?? ""; }
   catch { return ""; }
 }
 
@@ -13,12 +14,12 @@ function generation(group: Group) {
 export function clearPageCache(group: Group) {
   const marker = generationKey(group);
   try {
-    localStorage.setItem(marker, String(Date.now()));
+    clientStorage().setItem(marker, String(Date.now()));
   } catch { /* Still remove the old account's data if storage is full. */ }
   for (const name of ["localStorage", "sessionStorage"] as const) {
     try {
-      const storage = window[name];
-      for (const key of Object.keys(storage)) {
+      const storage = clientStorage(name);
+      for (const key of storageKeys(storage)) {
         if (key !== marker && key.startsWith(prefix + group + ":")) storage.removeItem(key);
       }
     } catch { /* Storage is optional. */ }
@@ -35,12 +36,12 @@ export function pageCache<T>(name: string, schema: ZodType<T>, group: Group = "a
     const storageKey = key(part);
     const raw = JSON.stringify({ generation: generation(group), data: parsed.data });
     try {
-      if (localStorage.getItem(storageKey) !== raw) localStorage.setItem(storageKey, raw);
+      if (clientStorage().getItem(storageKey) !== raw) clientStorage().setItem(storageKey, raw);
     } catch {
-      try { sessionStorage.setItem(storageKey, raw); } catch { /* Both stores unavailable. */ }
+      try { clientStorage("sessionStorage").setItem(storageKey, raw); } catch { /* Both stores unavailable. */ }
       return;
     }
-    try { sessionStorage.removeItem(storageKey); } catch { /* No tab storage. */ }
+    try { clientStorage("sessionStorage").removeItem(storageKey); } catch { /* No tab storage. */ }
   }
 
   return {
@@ -48,7 +49,7 @@ export function pageCache<T>(name: string, schema: ZodType<T>, group: Group = "a
       const storageKey = key(part);
       for (const store of ["localStorage", "sessionStorage"] as const) {
         try {
-          const raw = window[store].getItem(storageKey);
+          const raw = clientStorage(store).getItem(storageKey);
           if (!raw) continue;
           const entry = JSON.parse(raw);
           if (entry.generation !== generation(group)) continue;
@@ -63,7 +64,7 @@ export function pageCache<T>(name: string, schema: ZodType<T>, group: Group = "a
     write,
     remove(part = "") {
       for (const store of ["localStorage", "sessionStorage"] as const) {
-        try { window[store].removeItem(key(part)); } catch { /* Storage disabled. */ }
+        try { clientStorage(store).removeItem(key(part)); } catch { /* Storage disabled. */ }
       }
     },
   };

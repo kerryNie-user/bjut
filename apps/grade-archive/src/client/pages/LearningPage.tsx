@@ -1,14 +1,13 @@
-import { PageLink } from "../components/PageLink";
+import { Action, Button, CheckList, PageLink, Panel, useToast } from "../components/ui";
+import { clientStorage } from "../runtime";
+import { HomeworkList } from "../components/HomeworkList";
 import { usePageLoading } from "../hooks/usePageLoading";
-import { useToast } from '../components/ToastProvider';
 import { pageCache } from '../page-cache';
 import { z } from 'zod';
 import { directoryId, directoryIds, kindLabels, learningKinds, learningScopes, scopeKinds, toggleKind, type LearningScope } from '../../domain/learning-materials';
 import { useStoredValue } from '../hooks/useStoredValue';
 import { ChevronRight, Download, Folder, FolderOpen, ListChecks, Search } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { CheckList } from '../components/ui/Select';
-import { Button } from '../components/ui/Button';
 import { LearningCoursePicker, CourseSearch, filterCourses } from '../components/LearningCoursePicker';
 import { MaterialBrowser } from '../components/MaterialBrowser';
 import { useLearningStatus } from '../hooks/useLearningStatus';
@@ -48,7 +47,7 @@ function CourseCounts({ course, check, job, pendingOpen, togglePending, incomple
   return <span className={check.checking ? 'course-check checking' : 'course-check'} aria-live="polite">
     {check.checking ? progress + ' · ' : check.failed ? '查询未完成，可重试 · ' : incomplete}
     {check.missing && check.revision && !check.checking
-      ? <button className="learning-text-action" aria-expanded={pendingOpen} onClick={togglePending} aria-label={`查看${course.name}待下载的 ${check.missing} 项`}>待下载 {check.missing}</button>
+      ? <Action className="learning-text-action" aria-expanded={pendingOpen} onClick={togglePending} aria-label={`查看${course.name}待下载的 ${check.missing} 项`}>待下载 {check.missing}</Action>
       : <>待下载 {check.missing}</>}
     {' · '}已下载 {check.downloaded}{check.unavailable ? ` · 不可下载 ${check.unavailable}` : ''}
   </span>;
@@ -69,9 +68,9 @@ function scopeCheck(status: LearningStatus, courseId: string, scope: LearningSco
   };
 }
 
-type CourseProps = { scope: LearningScope; status: LearningStatus; course: LearningCourse; disabled: boolean; submit: Submit };
+type CourseProps = { workTitle?: string | undefined; scope: LearningScope; status: LearningStatus; course: LearningCourse; disabled: boolean; submit: Submit };
 
-function CourseFiles({ scope, status, course, pendingOnly, disabled, onViewChange, submit, id }: CourseProps & {
+function CourseFiles({ workTitle, scope, status, course, pendingOnly, disabled, onViewChange, submit, id }: CourseProps & {
   pendingOnly: boolean; onViewChange: (pendingOnly: boolean) => void; id: string;
 }) {
   const cacheKey = [status.libraryId, course.id, scope].join(':');
@@ -121,18 +120,19 @@ function CourseFiles({ scope, status, course, pendingOnly, disabled, onViewChang
   return <section id={id} className="learning-files" aria-label={`${course.name}资料`}>
     {readError && <Button onClick={() => setReload(value => value + 1)}>重新读取目录</Button>}
     {materials
-      ? <MaterialBrowser storageKey={`bjut:learning:${libraryId}:${courseId}:${scope}:folders`} materials={materials} disabled={disabled || readError} pendingOnly={pendingOnly}
+      ? <MaterialBrowser workTitle={workTitle} storageKey={`bjut:learning:${libraryId}:${courseId}:${scope}:folders`} materials={materials} disabled={disabled || readError} pendingOnly={pendingOnly}
           onRead={readChapter} onDownloadSelected={itemKeys => void submit('/download', { courseIds: [courseId], itemKeys, scope })}
           onAction={(item, action) => void fileAction(item, action)} onViewChange={onViewChange} />
       : !readError && <p className="learning-empty" role="status">{revision || check?.checking ? '正在读取目录…' : disabled ? '暂无目录，可在当前任务结束后查询' : '尚未查询'}</p>}
   </section>;
 }
 
-function CourseRow({ scope, course, status, disabled, submit, start }: CourseProps & {
+function CourseRow({ workTitle, scope, course, status, disabled, submit, start, focused=false }: CourseProps & {
+  focused?: boolean;
   start: (courses: LearningCourse[], checkOnly?: boolean) => void;
 }) {
-  const [view, setView] = useStoredValue(`bjut:learning:${status.libraryId}:${course.id}:view`,
-    z.enum(['folders', 'pending']).nullable(), null);
+  const [view, setView] = useStoredValue(focused ? undefined : `bjut:learning:${status.libraryId}:${course.id}:view`,
+    z.enum(['folders', 'pending']).nullable(), focused?'folders':null);
   const id = useId();
   const kinds = scopeKinds[scope];
   const missing = kinds.filter(kind => !status.checks?.[directoryId(course.id, kind)]);
@@ -147,12 +147,12 @@ function CourseRow({ scope, course, status, disabled, submit, start }: CoursePro
 
   return <div className="learning-course">
     <div className="learning-course-row">
-      <button type="button" className="learning-course-name" disabled={!kinds.length} aria-expanded={open} aria-controls={open ? id : undefined}
+      <Action className="learning-course-name" disabled={!kinds.length} aria-expanded={open} aria-controls={open ? id : undefined}
         aria-label={`${open ? '收起' : '打开'}${course.name}文件夹`} onClick={toggle}>
         <ChevronRight className="learning-chevron" size={15} aria-hidden="true" />
         <Icon className="learning-folder-icon" size={19} aria-hidden="true" />
         <span>{course.name}</span>
-      </button>
+      </Action>
       {kinds.length
         ? <CourseCounts incomplete={missing.length ? missing.map(kind => kindLabels[kind]).join('、') + '未查 · ' : ''}
             course={course} check={check} job={status.job} pendingOpen={view === 'pending'}
@@ -163,7 +163,7 @@ function CourseRow({ scope, course, status, disabled, submit, start }: CoursePro
         <Button disabled={disabled} onClick={() => start([course])} aria-label={`下载${course.name}`}><Download size={13} />下载</Button>
       </div>
     </div>
-    {open && <CourseFiles key={scope} scope={scope} id={id} status={status} course={course} disabled={disabled} submit={submit}
+    {open && <CourseFiles workTitle={workTitle} key={scope} scope={scope} id={id} status={status} course={course} disabled={disabled} submit={submit}
       pendingOnly={view === 'pending'} onViewChange={pending => setView(pending ? 'pending' : 'folders')} />}
   </div>;
 }
@@ -201,8 +201,8 @@ function CourseLibrary({ status, disabled, submit }: {
 
   function clearDraft() {
     try {
-      localStorage.removeItem(key + ':draft');
-      localStorage.removeItem(key + ':draftSearch');
+      clientStorage().removeItem(key + ':draft');
+      clientStorage().removeItem(key + ':draftSearch');
     } catch { /* Storage unavailable. */ }
   }
 
@@ -214,15 +214,15 @@ function CourseLibrary({ status, disabled, submit }: {
   if (editing) return <LearningCoursePicker storageKey={key} courses={status.courses} selected={status.selectedCourseIds}
     disabled={disabled} onSave={ids => void save(ids)} onCancel={() => { setEditing(false); clearDraft(); }} />;
 
-  return <section className="panel learning-courses" aria-label="课程资料">
+  return <Panel className="learning-courses" aria-label="课程资料">
     <header className="learning-toolbar">
       <div className="learning-switch" role="group" aria-label="课程列表">
-        <button disabled={!status.loggedIn} aria-pressed={!all} onClick={() => setAll(false)}>在学课程 <span>{selected.length}</span></button>
-        <button disabled={!status.loggedIn} aria-pressed={all} onClick={() => setAll(true)}>全部课程 <span>{status.courses.length}</span></button>
+        <Action disabled={!status.loggedIn} aria-pressed={!all} onClick={() => setAll(false)}>在学课程 <span>{selected.length}</span></Action>
+        <Action disabled={!status.loggedIn} aria-pressed={all} onClick={() => setAll(true)}>全部课程 <span>{status.courses.length}</span></Action>
       </div>
-      <button type="button" className="learning-text-action" disabled={disabled} onClick={() => { setEditing(true); }}>
+      <Action className="learning-text-action" disabled={disabled} onClick={() => { setEditing(true); }}>
         <ListChecks size={16} aria-hidden="true" />选择在学课程
-      </button>
+      </Action>
       <div className="learning-tools">
         {all ? <CourseSearch query={query} onChange={setQuery} /> : <>
           <Button variant="primary" disabled={disabled || scope === 'none' || !selected.length} onClick={() => start(selected, true)}><Search size={14} />查询在学课程</Button>
@@ -245,7 +245,7 @@ function CourseLibrary({ status, disabled, submit }: {
     </div>}
     {visible.map(course => <CourseRow scope={scope} key={course.id} status={status} course={course}
       disabled={disabled || scope === 'none'} submit={submit} start={start} />)}
-  </section>;
+  </Panel>;
 }
 
 export function LearningPage() {
@@ -257,9 +257,32 @@ export function LearningPage() {
   }, [notify, pollError]);
   usePageLoading(!status && !pollError);
   const library = status ?? loadingLibrary;
+  const params=new URLSearchParams(location.search);
+  const [tab,setTab]=useStoredValue("bjut:learning:view",z.enum(["files","work"]),"files");
+  const [focus,setFocus]=useState(()=>({id:params.get("courseId"),workTitle:"",scope:z.enum(learningKinds).safeParse(params.get("scope")).data??"materials"}));
+  const course=library.courses.find(c=>c.id===focus.id);
+  function reset(){
+    setFocus({id:null,scope:"materials",workTitle:""});
+    const url=new URL(location.href);
+    url.searchParams.delete("courseId");url.searchParams.delete("scope");
+    history.replaceState(history.state,"",url);
+  }
   return <div className="learning-page">
+    <div className="learning-switch learning-tabs" role="group" aria-label="学习通视图">
+      <Action aria-pressed={tab==="files"&&!course} onClick={()=>{reset();setTab("files")}}>资料目录</Action>
+      <Action aria-pressed={tab==="work"&&!course} onClick={()=>{reset();setTab("work")}}>作业清单</Action>
+    </div>
     <div aria-hidden={!status || undefined} inert={!status}>
-      <CourseLibrary key={library.libraryId} status={library} disabled={disabled} submit={submit} />
+      {course?<Panel className="learning-courses">
+        <header className="learning-toolbar"><h3>{focus.workTitle||kindLabels[focus.scope]}</h3><Action className="learning-text-action" onClick={reset}>返回{tab==="work"?"作业清单":"资料目录"}</Action></header>
+        <CourseRow workTitle={focus.workTitle} key={course.id+focus.scope} course={course} scope={focus.scope} status={library} disabled={disabled} submit={submit} focused
+          start={(_,checkOnly=false)=>void submit("/download",{courseIds:[course.id],scope:focus.scope,checkOnly})}/>
+      </Panel>:tab==="work"?<HomeworkList key={library.libraryId} libraryId={library.libraryId} showFiles={(id,workTitle)=>{
+        setFocus({id,workTitle,scope:"homework"});
+        if(!disabled&&!library.checks?.[directoryId(id,"homework")]?.revision)
+          void submit("/download",{courseIds:[id],scope:"homework",checkOnly:true});
+      }}/>
+      :<CourseLibrary key={library.libraryId} status={library} disabled={disabled} submit={submit} />}
     </div>
   </div>;
 }

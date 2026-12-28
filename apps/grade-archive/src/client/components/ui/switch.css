@@ -1,0 +1,39 @@
+.settings-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  justify-self: start;
+  cursor: pointer;
+  font-size: 13px;
+}
+.settings-check input[type="checkbox"] {
+  display: flex;
+  align-items: center;
+  width: 40px;
+  height: 23px;
+  border-radius: 15px;
+  padding: 3px;
+  box-shadow: var(--inset-sm);
+  transition:
+    background-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.settings-check input[type="checkbox"]:checked {
+  background: var(--accent);
+  box-shadow: inset 2px 2px 4px #2c3d9b;
+}
+.settings-check input[type="checkbox"]::after {
+  content: "";
+  width: 17px;
+  height: 17px;
+  border: 0;
+  background: linear-gradient(140deg, #fff, #dee6f2);
+  border-radius: 50%;
+  box-shadow: 1px 2px 4px #43598344;
+  transition:
+    transform 330ms var(--relief-release),
+    box-shadow 240ms ease;
+}
+.settings-check input[type="checkbox"]:checked::after {
+  transform: translateX(17px);
+}

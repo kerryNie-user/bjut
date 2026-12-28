@@ -1,4 +1,6 @@
-import { AlertTriangle, Calculator, RefreshCw, Search } from "lucide-react";
+import { Button, ControlLabel, DataTable, ErrorState, Input, Panel, Select, TableFrame, useToast } from "../components/ui";
+import { StudyPlan } from "../components/StudyPlan";
+import { AlertTriangle, GraduationCap, Calculator, RefreshCw, Search } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 
 import { isInclusionEditable } from "../../domain/course-inclusion.js";
@@ -7,8 +9,6 @@ import { snapshots, ApiError, getCourses, setCourseInclusion, startSync, type In
 import { PageTransition } from "../components/PageTransition";
 import { GradeTrial } from "../components/GradeTrial";
 import { SemesterTimeline, type SemesterTimelineItem } from "../components/SemesterTimeline";
-import { useToast } from "../components/ToastProvider";
-import { Select } from "../components/ui/Select";
 import "../course-status.css";
 import { useApiQuery } from "../hooks/useApiQuery";
 
@@ -27,8 +27,10 @@ export function CoursesPage() {
     else url.searchParams.delete("trial");
     history.replaceState(history.state, "", url);
   }
-  const [query, setQuery] = useState("");
-  const [selectedTerm, setSelectedTerm] = useState<string | null>(null);
+  const params=new URLSearchParams(location.search);
+  const [plan,setPlan]=useState(false);
+  const [query, setQuery] = useState(() => params.get("course")??"");
+  const [selectedTerm, setSelectedTerm] = useState<string | null>(()=>params.get("term"));
   const [savingId, setSavingId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase("zh-CN"));
@@ -53,8 +55,8 @@ export function CoursesPage() {
     ? selectedTerm
     : terms[0]?.termCode ?? null;
   useEffect(() => {
-    if (selectedTerm !== null && activeTerm !== selectedTerm) setSelectedTerm(activeTerm);
-  }, [activeTerm, selectedTerm]);
+    if (!params.get("term") && terms.length && selectedTerm !== null && activeTerm !== selectedTerm) setSelectedTerm(activeTerm);
+  }, [activeTerm, selectedTerm,terms.length]);
   const filtered = useMemo(() => courses.filter((course) => {
     const haystack = `${course.name} ${course.courseCode ?? ""}`.toLocaleLowerCase("zh-CN");
     return course.termCode === activeTerm && haystack.includes(deferredQuery);
@@ -96,16 +98,18 @@ export function CoursesPage() {
     }
   }
 
-  const details = state.status === "error" ? <div className="error-state" role="alert"><AlertTriangle /><div><strong>无法读取课程</strong><p>{state.error.message}</p></div></div>
-    : <section className="panel courses-panel"><div className="courses-layout">
+  const details = state.status === "error" ? <ErrorState><AlertTriangle /><div><strong>无法读取课程</strong><p>{state.error.message}</p></div></ErrorState>
+    : <Panel className="courses-panel"><div className="courses-layout">
     {!terms.length && <div className="semester-placeholder">{state.status === "loading" ? "读取中…" : "暂无学期"}</div>}
     <SemesterTimeline items={terms} selectedTermCode={activeTerm} disabled={syncing} onSelect={setSelectedTerm} />
     <div className="courses-main">
-      <div className="toolbar"><label className="search-field"><Search size={16} /><input aria-label="搜索课程" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索课程名称或代码" /></label>
+      <div className="toolbar"><ControlLabel className="search-field"><Search size={16} /><Input aria-label="搜索课程" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索课程名称或代码" /></ControlLabel>
         <span className="result-count">{state.status === "loading" ? "读取中…" : `${filtered.length} 门课程`}</span>
-        <button className="secondary-button" type="button" onClick={() => changeMode(true)}><Calculator size={16} />测试成绩</button>
-        <button className="primary-button" type="button" onClick={() => void synchronize()} disabled={syncing || savingId !== null}><RefreshCw size={16} className={syncing ? "spin" : ""} />{syncing ? "正在同步" : "立即同步"}</button></div>
-      <div className="table-wrap course-table"><table><thead><tr><th>课程</th><th>学期</th><th>成绩</th><th>学分</th><th>类别</th><th>计入状态</th></tr></thead><tbody>{filtered.map((course) => <tr key={course.id}><td><strong>{course.name}</strong>{course.courseCode ? <small>{course.courseCode}</small> : null}</td><td>{course.termName}</td><td>{course.scoreText ?? "--"}</td><td>{course.credits.toFixed(1)}</td><td>{course.category ?? "--"}</td><td>{isInclusionEditable(course.category)
+        <Button onClick={()=>setPlan(true)}><GraduationCap size={16}/>培养方案</Button>
+        {plan&&<StudyPlan close={()=>setPlan(false)}/>}
+        <Button onClick={() => changeMode(true)}><Calculator size={16} />测试成绩</Button>
+        <Button variant="primary" onClick={() => void synchronize()} disabled={syncing || savingId !== null}><RefreshCw size={16} className={syncing ? "spin" : ""} />{syncing ? "正在同步" : "立即同步"}</Button></div>
+      <TableFrame className="course-table"><DataTable><thead><tr><th>课程</th><th>学期</th><th>成绩</th><th>学分</th><th>类别</th><th>计入状态</th></tr></thead><tbody>{filtered.map((course) => <tr key={course.id}><td><strong>{course.name}</strong>{course.courseCode ? <small>{course.courseCode}</small> : null}</td><td>{course.termName}</td><td>{course.scoreText ?? "--"}</td><td>{course.credits.toFixed(1)}</td><td>{course.category ?? "--"}</td><td>{isInclusionEditable(course.category)
         ? <Select
             className={`status-select ${course.inclusionStatus}`}
             aria-label={`${course.name}计入状态`}
@@ -114,11 +118,11 @@ export function CoursesPage() {
             onChange={value => void update(course.id, value as InclusionStatus)}
             options={statusOptions}
           />
-        : <span className={`status-text ${course.inclusionStatus}`}>{statusLabel[course.inclusionStatus]}</span>}</td></tr>)}</tbody></table>
+        : <span className={`status-text ${course.inclusionStatus}`}>{statusLabel[course.inclusionStatus]}</span>}</td></tr>)}</tbody></DataTable>
         {!filtered.length && <p className="courses-empty">{state.status === "loading" ? "正在读取课程…" : query ? "没有匹配的课程" : "暂无课程"}</p>}
-      </div>
+      </TableFrame>
     </div>
-  </div></section>;
+  </div></Panel>;
 
   return <PageTransition name={testing ? "trial" : "list"}>
     {testing ? <GradeTrial onClose={() => changeMode(false)} /> : details}

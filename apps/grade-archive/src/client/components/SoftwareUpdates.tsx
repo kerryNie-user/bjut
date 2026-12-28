@@ -1,9 +1,7 @@
+import { Button, SettingsSection, useToast } from "./ui";
 import { ArrowDownToLine, PackageCheck, RefreshCw, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getUpdateStatus, softwareUpdate, updateCache, type SoftwareStatus, type UpdateAction } from "../api";
-import { SettingsSection } from "./SettingsSection";
-import { useToast } from "./ToastProvider";
-import { Button } from "./ui/Button";
 
 function description(data: SoftwareStatus | null) {
   if (!data) return "暂未检查";

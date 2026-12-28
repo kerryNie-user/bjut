@@ -13,7 +13,7 @@
 }
 
 /* Relief changes without reflowing adjacent controls. */
-button, summary:where(:not(.rank-summary)), .sidebar nav a, .campus-compact > a, .toast-action,
+button, summary, .sidebar nav a, .campus-compact > a, .toast-action,
 .learning-choices label, .choice-option, input[type=checkbox] {
   --lift: var(--relief-up);
   --press: var(--relief-down);
@@ -36,7 +36,7 @@ button.primary-button {
   --lift: var(--relief-low);
 }
 @media (hover: hover) and (pointer: fine) {
-  :is(button:enabled, summary:where(:not(.rank-summary)), .sidebar nav a, .campus-compact > a, .toast-action,
+  :is(button:enabled, summary, .sidebar nav a, .campus-compact > a, .toast-action,
     .learning-choices label:not(:has(:disabled))):hover:not(:active, .active, [aria-pressed=true],
     [aria-selected=true], .choice-select[aria-expanded=true], details[open] > summary) {
     box-shadow: var(--lift);
@@ -52,12 +52,12 @@ button.primary-button {
     box-shadow: var(--relief-low);
   }
 }
-:is(button:enabled, summary:where(:not(.rank-summary)), .sidebar nav a, .campus-compact > a, .toast-action):active {
+:is(button:enabled, summary, .sidebar nav a, .campus-compact > a, .toast-action):active {
   box-shadow: var(--press);
   transition-duration: 95ms;
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(button:enabled, summary:where(:not(.rank-summary)), .campus-compact > a, .toast-action):active {
+  :is(button:enabled, summary, .campus-compact > a, .toast-action):active {
     scale: .977;
   }
   @media (hover: hover) and (pointer: fine) {

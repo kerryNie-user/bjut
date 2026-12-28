@@ -1,4 +1,5 @@
 mod exams;
+mod plan;
 mod records;
 mod session;
 mod timetable;
@@ -19,6 +20,7 @@ use zeroize::Zeroizing;
 
 #[derive(Default)]
 pub struct Academic {
+    plan: tokio::sync::Mutex<Option<plan::Snapshot>>,
     pending: Mutex<HashMap<String, broadcast::Sender<Result<Value>>>>,
 }
 impl Academic {
@@ -61,6 +63,7 @@ fn split(code: &str) -> (&str, &str) {
 }
 pub fn routes() -> Router<App> {
     Router::new()
+        .route("/api/academic/plan", post(plan::view))
         .route("/api/sync", post(sync))
         .route("/api/timetable", get(timetable_view))
         .route("/api/timetable/sync", post(timetable_sync))

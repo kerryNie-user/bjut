@@ -21,6 +21,10 @@ impl Db {
         )? {
             tx.execute_batch(include_str!("migrate.sql"))?;
         }
+        // Bind legacy schedules once. Changing accounts must not retarget reminder history.
+        if let Some(user) = get(&tx, "username")?.filter(|v| !v.is_empty()) {
+            tx.execute("INSERT OR IGNORE INTO reminder_term_owners(term,owner) SELECT code,? FROM timetable_terms", [crate::digest(user)])?;
+        }
         tx.commit()?;
         Ok(Self(Mutex::new(db)))
     }

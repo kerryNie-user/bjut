@@ -1,11 +1,13 @@
+import AppKit
+import CoreGraphics
 import Darwin
 import Dispatch
 import Foundation
 import SystemConfiguration
 
-// This process only subscribes to SystemConfiguration notifications. It does not
-// read Wi-Fi identities, request Location permission, or change network settings.
+// Subscribe to power and network events without looking up the SSID or changing Wi-Fi.
 private let debounceMilliseconds = 250
+private let wakeDelay: DispatchTimeInterval = .seconds(3)
 
 private func emit(_ event: [String: Any]) {
     guard let encoded = try? JSONSerialization.data(withJSONObject: event, options: [.sortedKeys]) else { return }
@@ -60,9 +62,33 @@ private struct WiFiInventory: Equatable {
     }
 }
 
-private final class NetworkWatcher {
+// Keep screen sleep separate from system sleep. A closed lid with an active
+// external display is still a working desktop.
+private struct PowerState {
+    private(set) var sleeping = false
+
+    mutating func sleep() -> Bool {
+        guard !sleeping else { return false }
+        sleeping = true
+        return true
+    }
+
+    mutating func wake(activeDisplay: Bool) -> Bool {
+        guard sleeping, activeDisplay else { return false }
+        sleeping = false
+        return true
+    }
+}
+
+private func hasActiveDisplay() -> Bool {
+    var count: UInt32 = 0
+    return CGGetActiveDisplayList(0, nil, &count) == .success && count > 0
+}
+
+private final class NetworkWatcher: NSObject {
     private var store: SCDynamicStore?
-    private var inventory = WiFiInventory.read()
+    private var inventory = WiFiInventory(interfaces: [], services: [])
+    private var power = PowerState()
     private var pending: DispatchWorkItem?
     private var signals: [DispatchSourceSignal] = []
     private var parentExit: DispatchSourceProcess?
@@ -76,6 +102,16 @@ private final class NetworkWatcher {
         self.parentExit = parentExit
         // The parent may have exited between reading its PID and registration.
         if getppid() != parentPID { exit(0) }
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            center.addObserver(self, selector: #selector(didWake), name: name, object: nil)
+        }
+        if ProcessInfo.processInfo.environment["BJUT_NETWORK_SLEEPING"] == "1" {
+            _ = power.sleep()
+        } else {
+            inventory = WiFiInventory.read()
+        }
         var context = SCDynamicStoreContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
         let callback: SCDynamicStoreCallBack = { _, keys, info in
             guard let info else { return }
@@ -94,11 +130,40 @@ private final class NetworkWatcher {
         guard SCDynamicStoreSetNotificationKeys(store, keys as CFArray, patterns as CFArray),
               SCDynamicStoreSetDispatchQueue(store, DispatchQueue.main) else { return false }
         installSignalHandlers()
-        emit(["event": "ready", "interfaces": inventory.interfaces.sorted(), "debounceMs": debounceMilliseconds])
+        emit(["event": "ready", "interfaces": inventory.interfaces.sorted(), "debounceMs": debounceMilliseconds,
+              "sleeping": power.sleeping])
+        // A restarted watcher may have missed the actual wake notification.
+        if power.sleeping { scheduleWake() }
         return true
     }
 
+    @objc private func willSleep(_ notification: Notification) {
+        pending?.cancel()
+        pending = nil
+        if power.sleep() { emit(["event": "sleep"]) }
+    }
+
+    @objc private func didWake(_ notification: Notification) {
+        scheduleWake()
+    }
+
+    private func scheduleWake() {
+        guard power.sleeping, pending == nil else { return }
+        // Wait for the desktop and network to settle. Short maintenance wakes
+        // either return to sleep before this runs or have no active display.
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pending = nil
+            guard self.power.wake(activeDisplay: hasActiveDisplay()) else { return }
+            self.inventory = WiFiInventory.read()
+            emit(["event": "wake"])
+        }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wakeDelay, execute: work)
+    }
+
     private func receive(_ keys: [String]) {
+        guard !power.sleeping else { return }
         var relevant = false
         let oldInventory = inventory
         // Update hardware/service membership only in response to a notification,
@@ -121,7 +186,7 @@ private final class NetworkWatcher {
         // Coalesce each burst into one event. A fixed window avoids starvation
         // when a service emits a sustained series of configuration updates.
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, !self.power.sleeping else { return }
             self.pending = nil
             emit(["event": "network-change"])
         }
@@ -150,14 +215,21 @@ if CommandLine.arguments.contains("--self-test") {
     let accepted = ["State:/Network/Interface/en0/Link", "State:/Network/Interface/en0/AirPort", "State:/Network/Interface/en0/IPv4", "State:/Network/Interface/en0/IPv6", "State:/Network/Interface/en0/DNS", "State:/Network/Service/WIFI-SERVICE/DNS"]
     let rejected = ["State:/Network/Interface/utun3/IPv4", "State:/Network/Interface/en3/Link", "State:/Network/Service/VPN-SERVICE/DNS", "Setup:/Network/Interface/en0/AirPort", "State:/Network/Interface/en0/Unknown"]
     guard accepted.allSatisfy(inventory.containsStateKey), rejected.allSatisfy({ !inventory.containsStateKey($0) }) else { exit(1) }
-    emit(["event": "self-test-passed", "cases": accepted.count + rejected.count])
+    var power = PowerState()
+    let transitions = [
+        !power.wake(activeDisplay: true), power.sleep(), !power.sleep(),
+        !power.wake(activeDisplay: false), power.sleeping, power.wake(activeDisplay: true),
+        !power.wake(activeDisplay: true), !power.sleeping,
+    ]
+    guard transitions.allSatisfy({ $0 }) else { exit(1) }
+    emit(["event": "self-test-passed", "cases": accepted.count + rejected.count + transitions.count])
 } else if CommandLine.arguments.count == 1 {
     let watcher = NetworkWatcher()
     guard watcher.start() else {
         FileHandle.standardError.write(Data("无法订阅 macOS 网络状态通知：\(String(cString: SCErrorString(SCError())))\n".utf8))
         exit(1)
     }
-    withExtendedLifetime(watcher) { dispatchMain() }
+    withExtendedLifetime(watcher) { CFRunLoopRun() }
 } else {
     FileHandle.standardError.write(Data("用法：network-watch [--self-test]\n".utf8))
     exit(2)

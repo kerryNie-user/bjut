@@ -1,13 +1,11 @@
-import { IconTile } from "../components/ui/IconTile";
+import { Action, Anchor, Button, IconTile, useToast } from "../components/ui";
 import { ChevronDown, ExternalLink, Mail, MailOpen } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { withReadMessage } from "../../domain/campus";
 import type { Inbox, MailMessage, MailOverview } from "../../domain/campus";
-import { useToast } from "../components/ToastProvider";
 import { snapshots, getMailMessage, getMailOverview, openMailbox } from "../api";
 import { CampusPanel, campusError } from "../components/CampusPanel";
-import { Button } from "../components/ui/Button";
 import "../mail.css";
 
 const receivedTime = new Intl.DateTimeFormat("zh-CN", {
@@ -30,7 +28,7 @@ function MessageText({ text }: Pick<MailMessage, "text">) {
       if (url.username || url.password) continue;
     } catch { continue; }
     parts.push(text.slice(cursor, match.index),
-      <a key={match.index} href={href} target="_blank" rel="noopener noreferrer">{label?.trim() || href}</a>);
+      <Anchor key={match.index} href={href} target="_blank" rel="noopener noreferrer">{label?.trim() || href}</Anchor>);
     cursor = match.index + (target ? part.length : href.length);
   }
   return <div className="message-text" dir="auto">{parts}{text.slice(cursor)}</div>;
@@ -70,14 +68,14 @@ function Message({ mailboxId, message, onRead, onToggle }: {
   }
 
   return <li className={unread ? "is-unread" : undefined}>
-    <button className="message-row" type="button" aria-expanded={expanded}
+    <Action className="message-row" aria-expanded={expanded}
       aria-controls={expanded ? bodyId : undefined} onClick={toggle}>
       <span className="message-state" role="img" aria-label={unread ? "未读" : "已读"} />
       <span className="message-from">{from || "发件人未知"}</span>
       <span className="message-subject">{subject || "无主题"}</span>
       <time dateTime={receivedAt}>{Number.isFinite(sent) ? receivedTime.format(sent) : "时间未知"}</time>
       <ChevronDown size={15} aria-hidden="true" />
-    </button>
+    </Action>
     {expanded && <article id={bodyId} className="message-body" aria-label="邮件正文">
       {content?.status === "loading" && <div className="message-hint" role="status">正在读取全文…</div>}
       {content?.status === "failed" && <>
@@ -117,8 +115,8 @@ function InboxList({ box, multiple, onRead }: { onRead: ReadHandler; box: MailOv
         {inbox && <span>最近 {messages.length} 封 · 共 {inbox.total} 封</span>}
       </div>
       <div className="inbox-filter" role="group" aria-label="筛选最近来信">
-        <button type="button" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>全部</button>
-        <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>未读</button>
+        <Action aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>全部</Action>
+        <Action aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>未读</Action>
       </div>
     </div>
     {notice && <p className="notice">{notice}</p>}
@@ -166,7 +164,6 @@ function Mailboxes({ data, onRead }: { data: MailOverview; onRead: ReadHandler }
         </div>
       </div>
       <div className="campus-items">
-        <h4>已绑定邮箱</h4>
         {data.mailboxes.length === 0 && <p>暂无绑定邮箱，请前往 MY 门户绑定。</p>}
         {data.mailboxes.map(box => (
           <div className="campus-item mailbox" key={box.id}>
@@ -202,7 +199,7 @@ export function MailPage() {
   return (
     <CampusPanel cache={snapshots.mail} reconcile={reconcileMail} title="我的邮箱" placeholder={<div className="campus-summary" aria-hidden="true">
       <div className="campus-metric"><IconTile icon={Mail} /><div><span>未读邮件</span><strong>—</strong></div></div>
-      <div className="campus-items"><h4>已绑定邮箱</h4><p>—</p></div>
+      <div className="campus-items" />
     </div>} refreshLabel="刷新邮箱" load={getMailOverview}
       portal={{ href: "https://my.bjut.edu.cn/", label: "MY 门户" }}>
       {(data, update) => <Mailboxes data={data} onRead={(box, id) =>

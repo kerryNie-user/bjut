@@ -405,7 +405,10 @@ test("按钮悬停浮起、按下凹进、移开复原，减少动态效果时�
   const button = page.getByRole("button", { name: "测试成绩", exact: true });
   await expect(button).toBeEnabled();
   const box = await button.boundingBox();
-  const shadow = () => page.evaluate<string>('getComputedStyle(document.querySelector(".courses-main .secondary-button")).boxShadow');
+  const shadow = () => button.evaluate(node => {
+    const browser = globalThis as typeof globalThis & { getComputedStyle(el: unknown): {boxShadow: string} };
+    return browser.getComputedStyle(node).boxShadow;
+  });
   const initial = await shadow();
   expect(initial).toContain("rgb");
   await button.hover();
@@ -508,8 +511,8 @@ test("课表合并每两节的起止时间，单节课和跨组连堂仍按实�
   const axis = page.locator(".tt-period");
   await expect(axis.locator("b")).toHaveText(["1–2", "3–4", "5"]);
   await expect(axis.first().locator("small")).toHaveText("08:00 09:35", { useInnerText: true });
-  const single = page.locator(".tt-desktop article").filter({ hasText: "单节课" });
-  const block = page.locator(".tt-desktop article").filter({ hasText: "连堂课" });
+  const single = page.locator(".tt-desktop button.tt-lesson").filter({ hasText: "单节课" });
+  const block = page.locator(".tt-desktop button.tt-lesson").filter({ hasText: "连堂课" });
   await expect(page.locator(".tt-desktop .tt-lesson-period")).toHaveCount(0);
   await expect(single).toHaveAccessibleName("单节课，1 节 08:00–08:45");
   await expect(block).toHaveAccessibleName("连堂课，1–4 节 08:00–11:30");
@@ -523,6 +526,7 @@ test("课表合并每两节的起止时间，单节课和跨组连堂仍按实�
   expect(Math.abs(span.y + span.height - last.y)).toBeLessThan(8);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole("tab", { name: "周二" }).click();
+  await expect(page.locator(".tt-lesson .tt-lesson-period")).toHaveCount(0);
   await expect(page.locator(".tt-agenda .tt-lesson-period")).toHaveText("1–4 节 08:00–11:30");
 });
 
@@ -624,15 +628,25 @@ test("排名曲线和明细均截至开学前一学期，离线重开保留筛�
   };
   await page.goto("/");
   const rows = page.locator(".grade-rankings tbody tr");
-  const summary = page.locator(".rank-summary");
+  const summary = page.getByRole("button", { name: /^专业排名/ });
   await expect(summary).toContainText("7 / 100");
   await expect(page.locator(".grade-rankings")).not.toContainText(/上升|下降|持平|较上次/);
+  await expect(summary).not.toContainText(/截至|累计加权|历史明细/);
+  await expect(summary).toHaveAttribute("aria-expanded", "false");
   await summary.hover();
-  await expect(summary).toHaveCSS("box-shadow", "none");
-  await expect(summary.locator(".rank-open")).not.toHaveCSS("box-shadow", "none");
+  await expect(summary).not.toHaveCSS("box-shadow", "none");
+  const card = (await page.locator(".grade-rankings").boundingBox())!;
+  const toggle = (await summary.boundingBox())!;
+  expect(toggle.width).toBeCloseTo(card.width, 0);
+  expect(toggle.height).toBeCloseTo(card.height, 0);
   expect((await page.locator(".grade-rankings").boundingBox())!.height).toBeLessThan(80);
   await expect(rows.first()).not.toBeVisible();
-  await summary.click();
+  await summary.click({ position: { x: 4, y: toggle.height / 2 } });
+  await expect(summary).toHaveAttribute("aria-expanded", "true");
+  await expect(rows.first()).toBeVisible();
+  await summary.click({ position: { x: toggle.width - 4, y: toggle.height / 2 } });
+  await expect(rows.first()).toBeHidden();
+  await summary.press("Enter");
   await expect(rows.first()).toBeVisible();
   await expect(rows).toHaveCount(2);
   await expect(rows.locator("td:first-child")).toHaveText(["2025–2026 秋季", "2024–2025 春季"]);

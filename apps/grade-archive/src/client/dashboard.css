@@ -98,3 +98,29 @@
 @container (max-width: 500px) {
   .dashboard-details .dashboard-courses { height: 328px; }
 }
+
+.home-layout { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--section-gap); }
+.home-layout > :is(.dashboard, .home-wide, .error-state) { grid-column: 1 / -1; }
+.home-empty { display: flex; justify-content: center; align-items: center; flex-direction: column; gap: 14px; min-height: 210px; color: var(--muted); }
+.home-agenda { container-type: inline-size; padding: var(--panel-padding); }
+.home-agenda .panel-heading { margin-bottom: 10px; min-height: 24px; }
+.home-agenda h3 { display: inline-flex; align-items: center; gap: 9px; }
+.home-agenda h3 svg { color: var(--accent); }
+.home-appointments { height: 156px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.home-appointments > p { margin: 0; display: grid; place-items: center; height: 100%; color: var(--muted); font-size: 13px; }
+.home-appointments > a { display: grid; grid-template-columns: 95px minmax(0,1fr) minmax(66px,26%); gap: 12px; align-items: center; height: 52px; padding-right: 4px; color: var(--text); text-decoration: none; font-size: 13px; }
+.home-appointments > a + a { border-top: 1px solid var(--border); }
+.home-appointments > a > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-appointments time, .home-appointments span, .home-appointments .past { color: var(--muted); font-size: 12px; }
+.home-appointments strong { font-size: 14px; font-weight: 600; }
+.home-appointments span { text-align: right; }
+.home-appointments a:hover, .home-appointments a.ongoing strong { color: var(--accent); }
+.home-appointments .ongoing time { color: var(--success); }
+@container (max-width: 355px) {
+  .home-appointments > a { grid-template-columns: 84px minmax(0,1fr); gap: 2px 10px; align-content: center; }
+  .home-appointments time { grid-row: span 2; }
+  .home-appointments span { text-align: left; }
+}
+@media (max-width: 1030px) {
+  .home-layout { grid-template-columns: minmax(0,1fr); }
+}

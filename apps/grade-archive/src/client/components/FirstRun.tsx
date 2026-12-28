@@ -1,9 +1,9 @@
+import { Action, Panel, useToast } from "./ui";
 import { BookOpen, LockKeyhole } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { getSettings, saveCredentials, snapshots, type SettingsDto } from "../api";
 import { pauseAutomaticAcademicSync } from "../academic-sync-policy";
-import { AccountForm } from "./SettingsSection";
-import { useToast } from "./ToastProvider";
+import { AccountForm } from "./AccountForm";
 import "./first-run.css";
 
 function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => void }) {
@@ -28,7 +28,7 @@ function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => vo
   }
 
   return <main className="welcome">
-    <section className="panel" aria-labelledby="welcome-title">
+    <Panel aria-labelledby="welcome-title">
       <div className="welcome-brand"><span className="brand-mark"><BookOpen size={23} aria-hidden="true" /></span>BJUT</div>
       <h1 id="welcome-title">连接教务系统</h1>
       <p>输入学校统一身份认证账号和密码，首次连接将自动同步成绩。</p>
@@ -36,11 +36,12 @@ function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => vo
         password={password} onPassword={setPassword} busy={busy} saved={false}
         submitLabel="连接并同步" onSubmit={() => void connect()} />
       <small><LockKeyhole size={14} aria-hidden="true" />密码保存在本机，供教务、MY 邮箱和校园网使用。</small>
-      <button type="button" className="welcome-later" disabled={busy} onClick={() => {
+      <div className="welcome-options"><Action className="welcome-later" disabled={busy} onClick={() => window.location.assign("/example/")}>体验示例</Action>
+      <Action className="welcome-later" disabled={busy} onClick={() => {
         pauseAutomaticAcademicSync({ code: "MISSING_CREDENTIALS" });
         finish();
-      }}>稍后设置</button>
-    </section>
+      }}>稍后设置</Action></div>
+    </Panel>
   </main>;
 }
 

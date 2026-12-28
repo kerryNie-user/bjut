@@ -28,6 +28,11 @@ pub struct Job {
     file: String,
     errors: Vec<String>,
 }
+impl Job {
+    pub(super) fn scanning(&self) -> bool {
+        self.state == "running" && self.phase == "scanning"
+    }
+}
 impl Default for Job {
     fn default() -> Self {
         Self {
@@ -149,7 +154,7 @@ impl Plan {
     async fn run(&self, app: &App, control: &Arc<Control>) -> Result<()> {
         let l = &app.learning;
         control.checkpoint().await?;
-        let session = if let Some(credentials) = l.credentials()? {
+        let session = if let Some(credentials) = l.credentials().await? {
             if credentials.phone != l.inner.lock().account {
                 return Err(Error::conflict("学习通账号已变化，请重新登录"));
             }
