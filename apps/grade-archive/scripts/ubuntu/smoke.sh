@@ -16,6 +16,10 @@ systemctl --user is-enabled bjut.service
 systemctl --user is-active bjut.service
 systemctl is-active bjut-http.socket
 verify_local() {
+    /usr/lib/bjut/bjut-server --verify-ui /usr/lib/bjut/dist
+    cmp dist/ui.bjut /usr/lib/bjut/dist/ui.bjut
+    cmp backend/target/release/bjut-server /usr/lib/bjut/bjut-server
+    echo "Installed encrypted UI and native server verified"
     grep -E '^127\.0\.0\.1 bjut\.com' /etc/hosts
     curl --retry 12 --retry-connrefused -fsS --noproxy '*' http://127.0.0.1:4319/api/updates | jq -e ".current == \"$version\""
     curl -fsS --noproxy '*' http://bjut.com/settings | grep -q 'id="root"'

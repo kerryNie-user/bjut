@@ -1,3 +1,4 @@
+mod enrollment;
 mod exams;
 mod plan;
 mod records;
@@ -20,11 +21,18 @@ use zeroize::Zeroizing;
 
 #[derive(Default)]
 pub struct Academic {
+    enrollment: enrollment::Service,
     plan: tokio::sync::Mutex<Option<plan::Snapshot>>,
     pending: Mutex<HashMap<String, broadcast::Sender<Result<Value>>>>,
 }
 impl Academic {
+    pub fn credentials_changed(&self) {
+        self.enrollment.invalidate();
+    }
     pub fn busy(&self) -> bool {
+        self.enrollment.busy() || self.syncing()
+    }
+    pub fn syncing(&self) -> bool {
         !self.pending.lock().is_empty()
     }
 }
@@ -63,6 +71,7 @@ fn split(code: &str) -> (&str, &str) {
 }
 pub fn routes() -> Router<App> {
     Router::new()
+        .merge(enrollment::routes())
         .route("/api/academic/plan", post(plan::view))
         .route("/api/sync", post(sync))
         .route("/api/timetable", get(timetable_view))

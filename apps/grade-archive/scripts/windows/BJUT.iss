@@ -29,6 +29,7 @@ RestartApplications=no
 [Files]
 Source: "..\..\backend\target\release\bjut-server.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\dist\*"; DestDir: "{app}\dist"; Flags: ignoreversion recursesubdirs
+Source: "..\..\dist\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "BJUT.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]

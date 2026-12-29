@@ -47,6 +47,7 @@ fn validate(v: &Value) -> Result<(&str, &str)> {
     Ok((name, password))
 }
 fn changed(s: &App) {
+    s.academics.credentials_changed();
     s.campus.clear();
     network::credentials_changed(s);
 }
@@ -82,7 +83,7 @@ fn flag(v: &Value) -> Result<&'static str> {
         None => Err(Error::invalid("显示设置无效")),
     }
 }
-fn store(s: &App, v: &Value, full: bool) -> Result<StatusCode> {
+async fn store(s: &App, v: &Value, full: bool) -> Result<StatusCode> {
     let time = v["syncTime"].as_str().unwrap_or_default();
     let base = v["baseUrl"].as_str().unwrap_or_default();
     if !re!(r"^([01][0-9]|2[0-3]):[0-5][0-9]$").is_match(time) {
@@ -94,6 +95,8 @@ fn store(s: &App, v: &Value, full: bool) -> Result<StatusCode> {
     {
         return Err(Error::invalid("教务地址必须使用 HTTPS"));
     }
+    let _account = s.account.lock().await;
+    let changed = s.db.base()?.trim_end_matches('/') != base.trim_end_matches('/');
     let mut db = s.db.lock();
     let tx = db.transaction()?;
     db::set(&tx, "sync_time", time)?;
@@ -102,14 +105,18 @@ fn store(s: &App, v: &Value, full: bool) -> Result<StatusCode> {
         db::set(&tx, "weighted_only", flag(v)?)?
     }
     tx.commit()?;
+    drop(db);
+    if changed {
+        s.academics.credentials_changed();
+    }
     s.reschedule.notify_one();
     Ok(StatusCode::NO_CONTENT)
 }
 async fn update(State(s): State<App>, Input(v): Input) -> Result<StatusCode> {
-    store(&s, &v, true)
+    store(&s, &v, true).await
 }
 async fn sync(State(s): State<App>, Input(v): Input) -> Result<StatusCode> {
-    store(&s, &v, false)
+    store(&s, &v, false).await
 }
 async fn weighted(State(s): State<App>, Input(v): Input) -> Result<StatusCode> {
     s.db.set("weighted_only", flag(&v)?)?;

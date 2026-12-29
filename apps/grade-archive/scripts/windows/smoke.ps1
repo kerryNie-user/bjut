@@ -24,6 +24,11 @@ function Invoke-BjutInstaller($path) {
     }
 }
 function Test-BjutServer {
+    $check = Start-Process -FilePath "$dir\bjut-server.exe" -ArgumentList "--verify-ui","dist" -WorkingDirectory $dir -Wait -PassThru
+    if ($check.ExitCode -ne 0) { throw "Installed encrypted resources failed validation" }
+    if ((Get-FileHash "$dir\dist\ui.bjut").Hash -ne (Get-FileHash "dist\ui.bjut").Hash) { throw "UI package mismatch" }
+    if ((Get-FileHash "$dir\bjut-server.exe").Hash -ne (Get-FileHash "backend\target\release\bjut-server.exe").Hash) { throw "Server mismatch" }
+    Write-Output "Installed encrypted UI and native server verified"
     for ($i = 0; $i -lt 40; $i++) {
         try {
             $status = Invoke-RestMethod "http://127.0.0.1:4319/api/updates" -TimeoutSec 2 -NoProxy

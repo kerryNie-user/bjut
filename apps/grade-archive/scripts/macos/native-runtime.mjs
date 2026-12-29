@@ -38,6 +38,7 @@ export function buildNativeRuntime(work, resources, executable, root = project) 
       env: { ...process.env, COPYFILE_DISABLE: "1" },
     });
   for (const dir of [resources, app, network]) mkdirSync(dir, { recursive: true });
+  run(serverBinary(root), ["--verify-ui", join(root, "dist")]);
   cpSync(join(root, "dist"), join(app, "dist"), { recursive: true });
   writeFileSync(
     join(app, "package.json"),

@@ -1,7 +1,7 @@
-import { ToastProvider } from "./components/ui";
+import { Panel, ToastProvider } from "./components/ui";
 import { clientStorage, example } from "./runtime";
 import { LearningProvider } from "./hooks/useLearningStatus";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { AppShell } from "./components/AppShell";
@@ -11,13 +11,22 @@ import { FirstRun } from "./components/FirstRun";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CoursesPage } from "./pages/CoursesPage";
 import { TimetablePage } from "./pages/TimetablePage";
+import { EnrollmentProvider } from "./hooks/useEnrollment";
+import { usePageLoading } from "./hooks/usePageLoading";
 import { ExamsPage } from "./pages/ExamsPage";
 import { LearningPage } from "./pages/LearningPage";
 import { MailPage } from "./pages/MailPage";
 import { NetworkPage } from "./pages/NetworkPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
-const rememberedPages = new Set(['/', '/courses', '/timetable', '/exams', '/learning', '/mail', '/network', '/settings']);
+const rememberedPages = new Set(['/', '/courses', '/timetable', '/enrollment', '/exams', '/learning', '/mail', '/network', '/settings']);
+
+const EnrollmentPage = lazy(async () => ({ default: (await import("./pages/EnrollmentPage")).EnrollmentPage }));
+
+function LoadingPage() {
+  usePageLoading(true);
+  return <Panel className="loading">正在加载自主选课…</Panel>;
+}
 
 function AppRoutes() {
   const location = useLocation();
@@ -47,6 +56,7 @@ function AppRoutes() {
         <Route index element={<DashboardPage />} />
         <Route path="courses" element={<CoursesPage key={location.search} />} />
         <Route path="timetable" element={<TimetablePage />} />
+        <Route path="enrollment" element={<Suspense fallback={<LoadingPage />}><EnrollmentPage /></Suspense>} />
         <Route path="exams" element={<ExamsPage key={location.search} />} />
         <Route path="learning" element={<LearningPage key={location.search} />} />
         <Route path="mail" element={<MailPage />} />
@@ -66,7 +76,7 @@ export function App() {
           <AppStartup />
           <LearningProvider>
             {!example && <ChangeMonitor />}
-            <AppRoutes />
+            <EnrollmentProvider><AppRoutes /></EnrollmentProvider>
           </LearningProvider>
         </FirstRun>
       </ToastProvider>

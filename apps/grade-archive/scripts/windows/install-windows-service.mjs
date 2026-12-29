@@ -65,6 +65,8 @@ export function installWindowsService(projectRoot = resolve(fileURLToPath(new UR
   for (const path of ["dist/index.html", "backend/target/release/bjut-server.exe"]) {
     if (!existsSync(win32.join(projectRoot, path))) throw new Error(`缺少运行所需目录：${path}；请先执行 pnpm build`);
   }
+  execFileSync(win32.join(projectRoot, "backend", "target", "release", "bjut-server.exe"),
+    ["--verify-ui", win32.join(projectRoot, "dist")], { windowsHide: true });
   mkdirSync(support, { recursive: true });
   const commandPath = win32.join(support, "start-grade-archive.cmd");
   const launcherPath = win32.join(support, "start-grade-archive.vbs");

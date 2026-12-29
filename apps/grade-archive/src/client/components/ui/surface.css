@@ -8,17 +8,22 @@
     inset 1px 1px 2px #ffffffbd, inset -1px -1px 2px #94a9c32b;
   --relief-down: 0 0 0 #fff0, 0 0 0 #a3b7d000,
     inset -3px -3px 6px #ffffffdf, inset 3px 4px 7px #a7b9d390;
+  --relief-pressed: 0 0 0 #fff0, 0 0 0 #a3b7d000,
+    inset -4px -4px 8px #fffffff5, inset 4px 5px 9px #93a8c7ba;
   --relief-ease: cubic-bezier(.22, .82, .28, 1);
   --relief-release: cubic-bezier(.22, 1.22, .36, 1);
+  --relief-duration: 310ms;
+  --press-duration: 65ms;
 }
 
 /* Relief changes without reflowing adjacent controls. */
-button, summary, .sidebar nav a, .campus-compact > a, .toast-action,
+button, summary, .sidebar nav a, .campus-compact > a, .change-links a, a.sheet-row, .toast-action,
 .learning-choices label, .choice-option, input[type=checkbox] {
   --lift: var(--relief-up);
-  --press: var(--relief-down);
-  transition: box-shadow 310ms var(--relief-ease), scale 290ms var(--relief-release),
-    color 180ms ease, background-color 210ms ease, background-position 310ms var(--relief-ease), opacity 180ms ease;
+  --press: var(--relief-pressed);
+  --shadow-time: var(--relief-duration);
+  transition: box-shadow var(--shadow-time) var(--relief-ease), scale var(--scale-time, 290ms) var(--relief-release),
+    color 180ms ease, background-color 210ms ease, background-position var(--relief-duration) var(--relief-ease), opacity 180ms ease;
 }
 button.primary-button:enabled {
   background-size: 100% 140%;
@@ -32,40 +37,51 @@ button.primary-button {
 }
 :where(.trial-row button, .toast-action) { border-radius: 8px; }
 :is(.message-row, .learning-course-name, .material-folder, .material-location, .learning-text-action,
-  .learning-switch button, .inbox-filter button, .tt-day-tabs button, .material-actions button, .password-toggle) {
+  .segmented button, .material-actions button, .password-toggle, .choice-option, .change-links a, a.sheet-row) {
   --lift: var(--relief-low);
 }
+
+/* A latched control stays inset, even when the pointer is still over it.
+   A new press goes one step deeper. A row can pass its shadow to an inner
+   label by setting --frame-shadow to none and using --control-shadow there. */
+button:is([aria-expanded=true], [aria-pressed=true], [role=tab][aria-selected=true]),
+details[open] > summary, .sidebar nav a[aria-current=page], .choice-option[aria-selected=true],
+:is(.learning-choices label, .choice-option):has(:checked) {
+  --control-shadow: var(--relief-down);
+  box-shadow: var(--frame-shadow, var(--control-shadow));
+}
 @media (hover: hover) and (pointer: fine) {
-  :is(button:enabled, summary, .sidebar nav a, .campus-compact > a, .toast-action,
-    .learning-choices label:not(:has(:disabled))):hover:not(:active, .active, [aria-pressed=true],
-    [aria-selected=true], .choice-select[aria-expanded=true], details[open] > summary) {
-    box-shadow: var(--lift);
+  :is(button:enabled, summary, .sidebar nav a, .campus-compact > a, .change-links a, a.sheet-row, .toast-action,
+    :is(.learning-choices label, .choice-option):not(:has(:disabled, :checked))):hover:not(:active, .active, [aria-pressed=true],
+    [aria-selected=true], [aria-expanded=true], details[open] > summary) {
+    --control-shadow: var(--lift);
+    box-shadow: var(--frame-shadow, var(--control-shadow));
   }
   button.primary-button:enabled:hover:not(:active) {
     background-position: 0 0;
-  }
-  :is(.learning-switch, .inbox-filter, .tt-day-tabs) button:enabled:hover {
-    background-color: var(--surface);
   }
   .settings-check:hover input:enabled::after { box-shadow: var(--relief-low); }
   input[type=checkbox]:enabled:not(:checked, :indeterminate, .settings-check input):hover {
     box-shadow: var(--relief-low);
   }
 }
-:is(button:enabled, summary, .sidebar nav a, .campus-compact > a, .toast-action):active {
-  box-shadow: var(--press);
-  transition-duration: 95ms;
+:is(button:enabled, summary, .sidebar nav a, .campus-compact > a, .change-links a, a.sheet-row, .toast-action,
+  :is(.learning-choices label, .choice-option):not(:has(:disabled))):active {
+  --shadow-time: var(--press-duration);
+  --scale-time: var(--press-duration);
+  --control-shadow: var(--press);
+  box-shadow: var(--frame-shadow, var(--control-shadow));
 }
 @media (prefers-reduced-motion: no-preference) {
   :is(button:enabled, summary, .campus-compact > a, .toast-action):active {
-    scale: .977;
+    scale: var(--press-scale, .977);
   }
   @media (hover: hover) and (pointer: fine) {
-    :is(.primary-button, .secondary-button, .icon-button):enabled:hover:not(:active, [aria-pressed=true]) {
+    :is(.primary-button, .secondary-button, .icon-button):enabled:hover:not(:active, [aria-pressed=true], [aria-expanded=true]) {
       scale: 1.012;
     }
   }
-  :is(.message-row, .learning-course-name, .material-folder):enabled:active { scale: 1; }
+  :is(.message-row, .learning-course-name, .material-folder, .rank-summary) { --press-scale: none; }
   .choice-list, .learning-task-popover {
     animation: reveal-menu 235ms var(--relief-ease);
     transform-origin: center;

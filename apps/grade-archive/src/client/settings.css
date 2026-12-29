@@ -94,9 +94,14 @@
 
 .settings-vault-warning { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--warning, #965212); }
 
-.home-settings { display: grid; align-items: start; grid-template-columns: minmax(0,1fr) auto; gap: 16px 32px; }
-.home-settings > button { margin-top: 6px; }
-@container (max-width: 540px) {
-  .home-settings { grid-template-columns: minmax(0,1fr); }
-  .home-settings > button { margin-top: 0; }
+.home-settings {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  gap: 4px clamp(24px, 6cqi, 72px);
+}
+.home-settings .settings-check { min-height: 40px; }
+#home-layout .settings-heading { align-items: center; }
+@container (max-width: 610px) {
+  .home-settings { grid-template-columns: minmax(0, 1fr); }
+  .home-settings .settings-check { justify-self: stretch; min-height: 44px; }
 }

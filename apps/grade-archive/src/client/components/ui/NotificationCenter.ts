@@ -49,4 +49,9 @@ export class NotificationCenter {
   dismiss = (id: number) => {
     if (this.items.some((item) => item.id === id)) this.publish(this.items.filter((item) => item.id !== id));
   };
+
+  dismissOperation = (operation: string) => {
+    const remaining = this.items.filter(item => item.operation !== operation);
+    if (remaining.length !== this.items.length) this.publish(remaining);
+  };
 }

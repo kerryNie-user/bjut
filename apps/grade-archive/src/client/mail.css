@@ -9,25 +9,8 @@
 .inbox-heading span, .inbox p[role=status] { font-size: 12px; color: var(--muted); }
 .inbox p[role=status] { margin: 24px 0 14px; text-align: center; }
 .inbox .notice:last-child { margin: 0; }
-.inbox-heading .inbox-filter {
-  flex: none;
-  padding: 4px;
-  gap: 4px;
-  box-shadow: var(--inset-sm);
-  border-radius: 13px;
-}
-.inbox-filter button {
-  border-radius: 10px;
-  padding: 5px 14px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.inbox-filter button:hover, .inbox-filter button[aria-pressed=true] { color: var(--accent); }
-.inbox-filter button[aria-pressed=true] {
-  background: var(--surface);
-  box-shadow: var(--raised-sm);
-  font-weight: 650;
-}
+.inbox-heading .inbox-filter { flex: none; gap: 4px; }
+.inbox-filter button { padding: 5px 14px; font-size: 12px; }
 .inbox ul { list-style: none; padding: 0; margin: 0; }
 .inbox li + li { border-top: 1px solid var(--border); }
 .message-row {

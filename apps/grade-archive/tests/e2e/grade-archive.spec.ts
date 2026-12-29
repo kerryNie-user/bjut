@@ -124,7 +124,10 @@ test("MY 邮箱按需展开完整正文、未读筛选和新窗口入口", async
     return route.fulfill({ json: { text: body, readSynced: true } });
   });
   await page.route("**/api/mail/open", route => route.fulfill({ json: { path: "/api/mail/launch/" + key } }));
-  await page.context().route("**/api/mail/launch/" + key, route => route.fulfill({ contentType: "text/html; charset=utf-8", body: "<p>校园邮箱测试入口</p>" }));
+  await page.context().route("**/api/mail/launch/" + key, route => route.fulfill({
+    contentType: "text/html; charset=utf-8",
+    body: '<!doctype html><meta charset="utf-8"><p>校园邮箱测试入口</p>',
+  }));
   await page.goto("/mail");
   await page.getByRole("button", { name: "未读", exact: true }).click();
   await expect(page.getByText("旧通知")).toHaveCount(0);
@@ -798,7 +801,12 @@ test("章节正文就地展开，空目录不显示，窄屏数量和操作不�
   const heading = button("收起文件夹 1.1 课程简介");
   await heading.hover();
   await expect(heading).toHaveCSS("box-shadow", "none");
-  await expect(heading.locator(".material-folder-label")).not.toHaveCSS("box-shadow", "none");
+  const label = heading.locator(".material-folder-label");
+  await expect(label).not.toHaveCSS("box-shadow", "none");
+  await page.mouse.move(2, 2);
+  const inset = await page.evaluate<string>("getComputedStyle(document.querySelector('.sidebar [aria-current=page]')).boxShadow");
+  await expect(label).toHaveCSS("box-shadow", inset);
+  await expect(heading).toHaveCSS("box-shadow", "none");
   for (const width of [1280, 820, 576, 390, 375, 350, 320, 350, 410, 820, 1280]) {
     await page.setViewportSize({ width, height: 850 });
     for (const row of await page.locator(".material-folder-row").all()) {

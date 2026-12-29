@@ -1,3 +1,4 @@
+import type { EnrollmentAction } from "../domain/enrollment";
 import { localFetch } from "./runtime";
 import { clearPageCache, pageCache } from "./page-cache";
 import { trialDraftSchema, type TrialDraft } from "../domain/grade-trial";
@@ -314,6 +315,7 @@ export async function saveCredentials(username: string, password: string, initia
   });
   if (initial || snapshots.settings.read()?.username !== username) clearPageCache("academic");
   resetAutomaticAcademicSync();
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("bjut:account-changed"));
 }
 
 export async function saveSyncSettings(syncTime: string, baseUrl: string): Promise<void> {
@@ -392,6 +394,19 @@ export async function campusRequest<T>(path: string, body: object, schema: z.Zod
   const parsed = schema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) throw new ApiError("INVALID_RESPONSE", "校园服务返回了无法识别的数据，请稍后刷新");
   return parsed.data;
+}
+
+export async function getEnrollment() {
+  const { enrollmentSchema } = await import("../domain/enrollment");
+  return request("/api/enrollment", enrollmentSchema);
+}
+export async function queryEnrollment(command: EnrollmentAction) {
+  const { enrollmentSchema } = await import("../domain/enrollment");
+  switch (command.action) {
+    case "search": return campusRequest("/api/enrollment/search", command.filter, enrollmentSchema);
+    case "more": return campusRequest("/api/enrollment/more", { revision: command.revision }, enrollmentSchema);
+    case "timetable": return campusRequest("/api/enrollment/timetable", {}, enrollmentSchema);
+  }
 }
 
 export const getMailOverview = (refresh = false) => campusRequest("/api/mail", { refresh }, mailOverviewSchema);

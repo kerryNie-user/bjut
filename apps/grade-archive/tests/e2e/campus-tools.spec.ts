@@ -30,7 +30,7 @@ test("示例入口、退出及页面切换均隔离真实缓存和请求", async
   await expect(page.locator(".study-course")).toHaveCount(5);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link")).toHaveText([
-    "总览", "成绩明细", "课表", "考试安排", "学习通资料", "邮箱", "网络", "设置",
+    "总览", "成绩明细", "课表", "自主选课", "考试安排", "学习通资料", "邮箱", "网络", "设置",
   ]);
   await nav(page, "邮箱").click();
   await expect(button(page, "进入邮箱")).toBeVisible();
@@ -42,76 +42,52 @@ test("示例入口、退出及页面切换均隔离真实缓存和请求", async
   await expect(page.getByRole("dialog")).toContainText("2001:db8:1234:5678:90ab:cdef:1234:5678");
   await button(page, "关闭").click();
   await nav(page, "设置").click();
-  await button(page, "调整近期考试顺序").dragTo(button(page, "调整今日安排顺序"));
   await page.getByRole("checkbox", { name: "成绩总览" }).uncheck();
   await nav(page, "总览").click();
-  await expect(page.locator(".home-agenda h3")).toHaveText(["近期考试", "今日安排"]);
+  await expect(page.locator(".home-agenda h3")).toHaveText(["今日安排", "近期考试"]);
   expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(before);
   expect(hits).toEqual([]);
   await page.getByRole("link", { name: "退出示例" }).click();
   await expect(button(page, "稍后设置")).toBeVisible();
 });
 
-test("首页排序和隐藏跨刷新生效，隐藏全部后仍可恢复默认", async ({ page }) => {
+test("首页三个开关独立保存，全部关闭后可以单独打开一项", async ({ page }) => {
   await page.goto("/settings");
-  const today = button(page, "调整今日安排顺序");
-  await today.press("ArrowUp");
-  await expect(today).toBeFocused();
-  await page.getByRole("checkbox", { name: "成绩总览" }).uncheck();
+  const section = page.locator("#home-layout");
+  const toggle = (name: string) => section.getByRole("checkbox", { name });
+  await expect(section.getByRole("checkbox")).toHaveCount(3);
+  await expect(section.getByRole("button")).toHaveCount(0);
+  await toggle("成绩总览").uncheck();
   await page.reload();
-  await expect(page.locator("#home-layout li").first()).toContainText("今日安排");
-  await page.getByRole("checkbox", { name: "今日安排" }).uncheck();
-  await page.getByRole("checkbox", { name: "近期考试" }).uncheck();
+  await expect(toggle("成绩总览")).not.toBeChecked();
+  await expect(toggle("今日安排")).toBeChecked();
+  await toggle("今日安排").uncheck();
+  await toggle("近期考试").uncheck();
   await nav(page, "总览").click();
-  await page.getByText("调整首页布局").click();
-  await expect(button(page, "恢复默认布局")).toBeInViewport();
-  await button(page, "恢复默认布局").click();
+  await page.getByRole("link", { name: "设置首页显示" }).click();
+  await expect(section).toBeInViewport();
+  await toggle("近期考试").check();
   await nav(page, "总览").click();
-  await expect(page.locator(".dashboard-summary")).toBeVisible();
-  await expect(page.locator(".home-agenda h3")).toHaveText(["今日安排", "近期考试"]);
+  await expect(page.locator(".home-agenda h3")).toHaveText(["近期考试"]);
+  await expect(page.locator(".dashboard-summary")).toHaveCount(0);
 });
 
-test("首页布局拖动支持跨行、取消和刷新，拖动名称不切换显隐", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 690 });
-  await page.goto("/settings#home-layout");
-  const section = page.locator("#home-layout");
-  const labels = section.locator("li label");
-  const top = button(page, "调整成绩总览顺序");
-  const bottom = button(page, "调整近期考试顺序");
-  const stored = () => page.evaluate(() => localStorage.getItem("bjut:home-layout"));
-  await expect(section.getByRole("button", { name: /上移|下移/ })).toHaveCount(0);
-  await expect(labels).toHaveText(["成绩总览", "今日安排", "近期考试"]);
-  await section.scrollIntoViewIfNeeded();
-  await top.hover();
-  const last = (await bottom.boundingBox())!;
-  const saved = await stored();
-  await page.mouse.down();
-  await page.mouse.move(last.x + 10, last.y + 20, { steps: 8 });
-  await expect(section.locator("[data-moving]")).toContainText("成绩总览");
-  expect(await stored()).toBe(saved);
-  await page.keyboard.press("Escape");
-  await page.mouse.up();
-  await expect(section.locator("[data-moving]")).toHaveCount(0);
-  expect(await stored()).toBe(saved);
-  await top.dragTo(bottom);
-  await expect(labels).toHaveText(["今日安排", "近期考试", "成绩总览"]);
-  await expect(page.getByRole("checkbox", { name: "成绩总览" })).toBeChecked();
+test("窄屏按固定顺序展示，保留旧版每项的开关", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 690 });
+  await page.goto("/settings");
+  await page.evaluate(() => localStorage.setItem("bjut:home-layout", JSON.stringify([
+    { id: "exams", visible: true }, { id: "grades", visible: false }, { id: "today", visible: true },
+  ])));
   await page.reload();
-  await expect(labels).toHaveText(["今日安排", "近期考试", "成绩总览"]);
-  await section.scrollIntoViewIfNeeded();
-  const name = labels.filter({ hasText: "成绩总览" });
-  const box = (await name.boundingBox())!;
-  await name.dragTo(labels.first(), { sourcePosition: { x: box.width - 9, y: 10 } });
-  await expect(labels).toHaveText(["成绩总览", "今日安排", "近期考试"]);
-  await expect(page.getByRole("checkbox", { name: "成绩总览" })).toBeChecked();
-  await labels.filter({ hasText: "近期考试" }).click({ position: { x: box.width - 9, y: 10 } });
-  await expect(page.getByRole("checkbox", { name: "近期考试" })).not.toBeChecked();
-  await bottom.press("Home");
-  await expect(labels).toHaveText(["近期考试", "成绩总览", "今日安排"]);
-  await expect(bottom).toBeFocused();
-  await bottom.press("End");
-  await expect(labels).toHaveText(["成绩总览", "今日安排", "近期考试"]);
-  await expect(page.getByRole("checkbox", { name: "近期考试" })).not.toBeChecked();
+  const section = page.locator("#home-layout");
+  await expect(section.locator("label")).toHaveText(["成绩总览", "今日安排", "近期考试"]);
+  await expect(section.getByRole("checkbox", {name: "成绩总览"})).not.toBeChecked();
+  await expect(section.getByRole("checkbox", {checked: true})).toHaveCount(2);
+  await expect(section.getByRole("button")).toHaveCount(0);
+  expect(await section.evaluate(el => { const rect = el as { scrollWidth: number; clientWidth: number }; return rect.scrollWidth <= rect.clientWidth; })).toBe(true);
+  await nav(page, "总览").click();
+  await expect(page.locator(".home-agenda h3")).toHaveText(["今日安排", "近期考试"]);
+  await expect(page.locator(".dashboard-summary")).toHaveCount(0);
 });
 
 test("按周复制，按学期导出白底黑字课表，收起周末和切周不改变导出内容", async ({ page }) => {

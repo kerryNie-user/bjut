@@ -1,4 +1,4 @@
-import { Action, Button, Panel, Select, copyText, useToast } from "../components/ui";
+import { Action, Button, Panel, SegmentedControl, Select, copyText, useToast } from "../components/ui";
 import { z } from "zod";
 import { activeExams, copyLine, lessonRange, periodRange, visibleDays, weekdays } from "../../domain/agenda";
 import { useExamPreview } from "../hooks/useAgenda";
@@ -390,7 +390,7 @@ export function TimetablePage() {
             </div>
           </div>
           <div className="tt-mobile">
-            <div
+            <SegmentedControl
               className="tt-day-tabs"
               style={{ "--day-count": days.length } as CSSProperties}
               role="tablist"
@@ -402,7 +402,7 @@ export function TimetablePage() {
                   {dateFor(number) ? <small>{dateFor(number)!.slice(5)}</small> : null}
                 </Action>
               ))}
-            </div>
+            </SegmentedControl>
             <div className="tt-agenda">
               {lessons
                 .filter((l) => l.day === shownDay)

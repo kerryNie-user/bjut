@@ -62,6 +62,8 @@ jobs:
         run: cargo test --locked --manifest-path apps/grade-archive/backend/Cargo.toml disposable_vault_roundtrip -- --ignored
       - name: Build native installer
         run: pnpm release:${{ matrix.target }}
+      - name: Verify protected resources and license files
+        run: pnpm --dir apps/grade-archive test:protected
       - name: Verify Ubuntu installation, domain, keyring and removal
         if: runner.os == 'Linux'
         run: bash apps/grade-archive/scripts/ubuntu/smoke.sh

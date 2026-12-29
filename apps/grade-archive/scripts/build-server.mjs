@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { existsSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { prepareUI } from "./protect-ui.mjs";
 
 export const project = resolve(import.meta.dirname, "..");
 export function serverBinary(root = project, platform = process.platform) {
@@ -24,20 +25,29 @@ export function buildServer(root = project) {
   ].join("\x1f");
   delete env.RUSTFLAGS;
   if (process.platform === "darwin") env.MACOSX_DEPLOYMENT_TARGET = "13.5";
-  execFileSync(
-    "cargo",
-    [
-      "build",
-      "--locked",
-      "--release",
-      "--manifest-path",
-      "backend/Cargo.toml",
-      "--target-dir",
-      "backend/target",
-    ],
-    { cwd: root, env, stdio: "inherit" },
-  );
-  cleanServerOutput(root);
-  return serverBinary(root);
+  const work = mkdtempSync(join(root, "backend/target/ui-build-"));
+  const dist = join(root, "dist");
+  const output = join(work, "dist");
+  const old = join(work, "previous");
+  try {
+    env.BJUT_UI_BINDING_FILE = prepareUI(root, work);
+    rmSync(join(root, "backend/target/ui-input"), { recursive: true, force: true });
+    execFileSync("cargo", [
+      "build", "--locked", "--release", "--features", "protected-ui",
+      "--manifest-path", "backend/Cargo.toml", "--target-dir", "backend/target",
+    ], { cwd: root, env, stdio: "inherit" });
+    execFileSync(serverBinary(root), ["--verify-ui", output], { stdio: "inherit" });
+    if (existsSync(dist)) renameSync(dist, old);
+    try {
+      renameSync(output, dist);
+    } catch (error) {
+      if (existsSync(old)) renameSync(old, dist);
+      throw error;
+    }
+    cleanServerOutput(root);
+    return serverBinary(root);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) buildServer();

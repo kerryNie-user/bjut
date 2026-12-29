@@ -1,9 +1,12 @@
 {
   "name": "bjut-app",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "packageManager": "pnpm@11.9.0",
   "scripts": {
+    "release:private": "pnpm --dir apps/grade-archive release:private",
     "release:mac": "pnpm --dir apps/grade-archive release:mac",
+    "release:mac:private": "pnpm --dir apps/grade-archive release:mac:private",
     "grades:dev": "pnpm --dir apps/grade-archive dev",
     "grades:check": "pnpm --dir apps/grade-archive check",
     "grades:install-agent": "pnpm --dir apps/grade-archive install-agent",

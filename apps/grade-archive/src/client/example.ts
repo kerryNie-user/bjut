@@ -1,3 +1,4 @@
+import { exampleEnrollment } from "./example-enrollment";
 import { version } from "../../package.json";
 import { shanghaiDate } from "../domain/timetable";
 import { loadingLibrary } from "./learning-status";
@@ -15,6 +16,7 @@ const terms = Array.from({ length: 5 }, (_, i) => {
   return `${y}-${y + 1}-${1 + ((offset + 4) % 2)}`;
 });
 const term = { code: terms[4]!, year, semester, startDate: date(-42 - dayOfWeek), maxWeek: 16 };
+const enrollment = exampleEnrollment(term.code);
 const courses = Array.from({ length: 20 }, (_, i) => {
   const termCode = terms[Math.floor(i / 5)]!;
   const name = "课程" + (16 - Math.floor(i / 5) * 5 + (i % 5));
@@ -210,9 +212,10 @@ const disabled = () =>
   Response.json({ code: "EXAMPLE", message: "示例模式不会操作真实账号或设备" }, { status: 403 });
 
 // This module is loaded only for /example. Unknown requests never fall through to the backend.
-export function exampleResponse(path: string, init?: RequestInit): Response {
+export function exampleResponse(path: string, init?: RequestInit): Response | Promise<Response> {
   const { pathname, searchParams } = new URL(path, location.origin);
   const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+  if (pathname === "/api/enrollment" || pathname.startsWith("/api/enrollment/")) return enrollment(pathname, body);
   switch (pathname) {
     case "/api/session":
       return response({ csrfToken: "example".repeat(6) });

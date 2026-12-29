@@ -262,6 +262,9 @@ async fn prepare(resources: &Path, support: &Path, stage: &Path) -> Result<Vec<u
     )
     .await
     .map_err(|_| message("无法读取安装包"))?;
+    #[cfg(all(feature = "protected-ui", not(test)))]
+    crate::protected_ui::Site::verify_package(&stage.join("app/dist"))
+        .map_err(|_| message("安装包网页资源校验失败"))?;
     let index = fs::read(stage.join("app/dist/index.html"))?;
     let server = stage.join("app/bjut-server");
     fs::copy(std::env::current_exe()?, &server)?;

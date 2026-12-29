@@ -14,7 +14,14 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 use tokio_util::sync::CancellationToken;
+#[cfg(any(test, not(feature = "protected-ui")))]
 use tower_http::services::{ServeDir, ServeFile};
+#[cfg(any(test, not(feature = "protected-ui")))]
+type StaticSite = PathBuf;
+#[cfg(all(feature = "protected-ui", not(test)))]
+mod protected_ui;
+#[cfg(all(feature = "protected-ui", not(test)))]
+use protected_ui::Site as StaticSite;
 
 macro_rules! re {
     ($pattern:literal) => {{
@@ -146,7 +153,7 @@ async fn missing() -> Response {
     )
         .into_response()
 }
-fn router(app: App, dist: Option<PathBuf>) -> Router {
+fn router(app: App, dist: Option<StaticSite>) -> Router {
     let mut router = Router::new()
         .route(
             "/api/health",
@@ -167,9 +174,19 @@ fn router(app: App, dist: Option<PathBuf>) -> Router {
         .merge(reminders::routes())
         .route("/api/{*path}", axum::routing::any(missing));
     if let Some(dist) = dist {
-        router = router.fallback_service(
-            ServeDir::new(&dist).fallback(ServeFile::new(dist.join("index.html"))),
-        );
+        #[cfg(any(test, not(feature = "protected-ui")))]
+        {
+            router = router.fallback_service(
+                ServeDir::new(&dist).fallback(ServeFile::new(dist.join("index.html"))),
+            );
+        }
+        #[cfg(all(feature = "protected-ui", not(test)))]
+        {
+            router = router.fallback(get(move |uri: axum::http::Uri| {
+                let site = dist.clone();
+                async move { site.serve(uri) }
+            }));
+        }
     }
     router
         .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -216,6 +233,12 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 packaged = true;
                 tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             }
+            #[cfg(all(feature = "protected-ui", not(test)))]
+            Some("--verify-ui") => {
+                let dir = PathBuf::from(args.next().ok_or("缺少网页资源目录")?);
+                StaticSite::verify_package(&dir)?;
+                return Ok(());
+            }
             Some("--version") => {
                 println!("BJUT {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
@@ -254,6 +277,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     } else {
         dist
     };
+    #[cfg(all(feature = "protected-ui", not(test)))]
+    let dist = dist.as_deref().map(StaticSite::load).transpose()?;
     let listener =
         tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port.get())).await?;
     let app = Server::open(db, data)?;

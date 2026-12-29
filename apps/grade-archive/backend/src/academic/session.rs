@@ -115,7 +115,7 @@ fn parse_form(source: &str, base: &Url) -> Result<Form> {
         policy,
     })
 }
-fn verify_page(source: &str) -> Result<()> {
+pub(super) fn verify_page(source: &str) -> Result<()> {
     let doc = Html::parse_document(source);
     let hint = doc
         .select(&selector("#tips"))
@@ -263,6 +263,7 @@ impl Session {
                 }
                 continue;
             }
+            check_access(code)?;
             if !response.status().is_success() {
                 return Err(Error::remote());
             }
@@ -303,6 +304,19 @@ impl Session {
             req = req.header("referer", self.base.join(referer)?.as_str())
         }
         self.json(req).await
+    }
+}
+pub(super) fn check_access(code: u16) -> Result<()> {
+    match code {
+        429 => Err(Error::new(
+            429,
+            "JWGL_RATE_LIMITED",
+            "教务限制了请求频率，请稍后再试。",
+        )),
+        401 | 403 => Err(Error::auth(
+            "教务拒绝访问，请先到教务网站检查登录状态与权限。",
+        )),
+        _ => Ok(()),
     }
 }
 pub fn millis() -> String {

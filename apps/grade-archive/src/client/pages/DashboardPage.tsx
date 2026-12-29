@@ -31,7 +31,7 @@ function termLabel(termCode: string, termName: string): string {
 export function DashboardPage() {
   const layout=useHomeLayout().filter(r=>r.visible);
   if(!layout.length)return <Panel className="home-empty">首页模块已隐藏
-    <PageLink className="dashboard-link" href="/settings#home-layout">调整首页布局<ArrowRight size={14}/></PageLink>
+    <PageLink className="dashboard-link" href="/settings#home-layout">设置首页显示<ArrowRight size={14}/></PageLink>
   </Panel>;
   return <div className="home-layout">
     {layout.map(({id},i)=>{

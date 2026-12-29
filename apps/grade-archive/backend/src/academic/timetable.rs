@@ -15,7 +15,7 @@ fn unopened() -> Error {
         "本次未获取到该学期课表，请稍后重试。",
     )
 }
-fn weeks(raw: &str) -> Result<Vec<usize>> {
+pub(super) fn weeks(raw: &str) -> Result<Vec<usize>> {
     let normalized = raw
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '周')

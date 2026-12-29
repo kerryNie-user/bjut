@@ -90,3 +90,9 @@ CREATE TABLE IF NOT EXISTS reminder_tasks (
 CREATE TABLE IF NOT EXISTS reminder_receipts (
   identifier TEXT PRIMARY KEY, starts INTEGER NOT NULL
 ) STRICT;
+
+-- Keep the last read-only catalog and timetable per account and term.
+CREATE TABLE IF NOT EXISTS enrollment_queries (
+  owner TEXT NOT NULL, term TEXT NOT NULL, snapshot TEXT NOT NULL,
+  PRIMARY KEY(owner, term)
+) STRICT;

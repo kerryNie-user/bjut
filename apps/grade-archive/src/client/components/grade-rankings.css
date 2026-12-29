@@ -18,7 +18,6 @@
 .rank-title { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); }
 .rank-title svg { color: var(--accent); }
 .rank-summary > svg { margin-left: auto; transition: transform .24s ease; }
-.grade-rankings .rank-summary[aria-expanded="true"] { --lift: var(--relief-down); box-shadow: var(--relief-down); }
 .rank-summary[aria-expanded="true"] > svg { transform: rotate(180deg); }
 .rank-details { padding: 0 var(--panel-padding) 16px; }
 .grade-rankings .panel-heading { padding-top: 18px; display: grid; grid-template-columns: 1fr auto auto; gap: 12px; }

@@ -1,4 +1,4 @@
-import { Action, Button, Checkbox } from "./ui";
+import { Action, Button, Checkbox, SegmentedControl } from "./ui";
 import { z } from 'zod';
 import { useStoredValue } from '../hooks/useStoredValue';
 import { ChevronRight, Download, FileText, Folder, FolderOpen, Link2, Undo2 } from 'lucide-react';
@@ -213,10 +213,10 @@ export function MaterialBrowser({ workTitle, storageKey, onRead, onDownloadSelec
 
   return <div ref={browser} className="material-browser">
     <header className="material-header">
-      <div className="learning-switch material-switch" role="group" aria-label="资料视图">
+      <SegmentedControl className="learning-switch material-switch" aria-label="资料视图">
         <Action aria-pressed={!pendingOnly} onClick={() => onViewChange(false)}>文件夹</Action>
         <Action aria-pressed={pendingOnly} onClick={() => onViewChange(true)}>全课待下载 {pending.length}</Action>
-      </div>
+      </SegmentedControl>
       {onDownloadSelected && <Button className="download-selected" disabled={disabled || !selected.length}
         onClick={() => onDownloadSelected(selected)}><Download size={13} />下载所选 ({selected.length})</Button>}
       <small>{materials.files.length > 0 && <>{materials.files.length} 个文件 · </>}上次查询 {new Date(materials.checkedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>

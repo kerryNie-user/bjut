@@ -1,6 +1,5 @@
 .learning-top-progress { min-width: 0; position: relative; }
 .learning-progress-status { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
-.learning-task-details[aria-expanded="true"] { --lift: var(--relief-down); box-shadow: var(--relief-down); }
 .learning-task-popover {
   position: fixed;
   z-index: 1002;
@@ -27,20 +26,10 @@
 
 .learning-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
 .learning-page .panel { padding: var(--panel-padding); container: learning / inline-size; }
-.learning-toolbar, .learning-tools, .learning-switch, .learning-course-actions, .learning-search { display: flex; align-items: center; }
+.learning-toolbar, .learning-tools, .learning-course-actions, .learning-search { display: flex; align-items: center; }
 .learning-toolbar { gap: 14px 18px; flex-wrap: wrap; padding-bottom: 20px; }
 .learning-toolbar h3 { font-size: 16px; margin: 0; overflow-wrap: anywhere; min-width: 0; }
 .learning-tools { margin-left: auto; flex-wrap: wrap; gap: 12px; }
-.learning-switch { gap: 3px; padding: 4px; border-radius: 14px; box-shadow: var(--inset-sm); }
-.learning-switch button {
-  padding: 8px 13px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--muted);
-}
-.learning-switch button:hover { color: var(--accent); }
-.learning-switch button[aria-pressed=true] { background: var(--surface); color: var(--accent-dark); font-weight: 650; box-shadow: var(--raised-sm); }
 .learning-switch span { font-size: 12px; margin-left: 3px; }
 .learning-text-action { display: inline-flex; align-items: center; gap: 6px; border-radius: 7px; color: var(--accent); font-size: 13px; min-height: 34px; }
 .learning-text-action:hover:enabled { color: var(--accent-dark); }
@@ -81,7 +70,7 @@
   border-radius: var(--control-radius);
 }
 .learning-choices label:hover { background: #ffffff4a; }
-.learning-choices label:has(:checked) { box-shadow: var(--inset-sm); color: var(--accent-dark); background: #dfe7f6; }
+.learning-choices label:has(:checked) { color: var(--accent-dark); background: #dfe7f6; }
 .learning-choices label:has(:disabled) { cursor: not-allowed; }
 
 .learning-course { border-top: 1px solid var(--border); }

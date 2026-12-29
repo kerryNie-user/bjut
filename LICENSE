@@ -1,0 +1,91 @@
+BJUT 校园助手专有软件许可协议
+BJUT Campus Assistant Proprietary Software License
+Version 1.0 · 2026-12-29
+
+© 2026 BJUT 校园助手各著作权人。保留所有未明确授予的权利。
+© 2026 The respective copyright holders of BJUT Campus Assistant.
+All rights not expressly granted are reserved.
+
+1. 适用范围 / Scope
+
+本协议适用于随附本协议的 BJUT 校园助手原创源代码、目标代码、界面资源及文档
+（统称“本软件”）。许可人是对相应部分拥有授权权利的权利人。用户自行产生的
+数据不在本协议范围内。
+
+This license covers the original source code, object code, interface assets and
+documentation of BJUT Campus Assistant distributed with this license
+(the “Software”). Each licensor is the party entitled to license the relevant
+part. Users retain their rights in their own data.
+
+2. 个人使用 / Personal use
+
+合法取得本软件的个人可在本人控制的设备上为个人、非商业目的查看源码、编译、
+安装和运行本软件，并制作必要的自用备份。此许可非独占、不可转让，不含再许可权。
+本协议不授予访问学校系统、使用他人账号或规避第三方服务规则的权限。
+
+An individual who lawfully obtains the Software may inspect the source,
+compile, install and run it on devices under their control for personal,
+noncommercial use and make necessary personal backups. This license is
+nonexclusive, nontransferable and does not permit sublicensing. It grants no
+right to access university systems, use another person's account or bypass
+third-party service rules.
+
+3. 复制、改写与再分发 / Copying, adaptation and redistribution
+
+除第 2 条和第 5 条允许的情形外，未经相应权利人事先书面授权，不得复制、改写、
+翻译、移植、合并、反汇编、反编译或以其他方式逆向工程本软件的全部或部分内容，
+不得绕过其技术保护措施或移除权利声明。不得以原版、修改版或衍生版本的形式
+发布、镜像、出售、再分发本软件，或将其作为托管服务提供给他人。
+
+Except as allowed by Sections 2 and 5, prior written authorization from the
+relevant rights holders is required to copy, rewrite, translate, port, merge,
+disassemble, decompile or otherwise reverse engineer any part of the Software,
+circumvent its technical protections or remove rights notices. The same
+authorization is required to publish, mirror, sell, redistribute or provide
+the Software as a hosted service, whether in original, modified or derivative form.
+
+4. 人工智能使用限制 / Restrictions on AI use
+
+除第 5 条规定外，未经相应权利人事先书面授权，禁止使用人工智能模型、编程助手、
+智能体或其他 AI 系统复制、改写、重构、翻译、移植、复现或再分发本软件或其任何
+受保护部分。禁止将这些内容作为提示词、附件、代码上下文或数据集提供给此类
+系统，也不得用于模型训练、微调、蒸馏、评测或检索增强生成。该限制同样适用于
+本地模型和云端服务。人工审核、改名、变更编程语言或使用多次生成均不构成授权。
+
+Subject to Section 5, without prior written authorization from the relevant
+rights holders, you may not use AI models, coding assistants, agents or
+other AI systems to copy, rewrite, refactor, translate, port, reproduce or
+redistribute the Software or any protected portion of it. You may not supply
+such material to these systems as prompts, attachments, code context or
+datasets, or use it for training, fine-tuning, distillation, evaluation or
+retrieval-augmented generation. This applies to local models and cloud services
+alike. Human review, renaming, changing programming languages or repeated
+generation does not constitute authorization.
+
+5. 保留的权利与例外 / Preserved rights and exceptions
+
+本协议不限制适用法律规定的不可排除的权利，也不撤销已有效授予的其他许可。
+单独标明许可的部分及第三方组件按各自许可使用。其中 packages/network 适用其
+随附的 MIT 许可证。代码托管平台条款明确授予的权限在其适用范围内保留。
+
+This license does not restrict rights that applicable law does not permit
+parties to exclude or revoke other valid licenses already granted. Separately
+licensed material and third-party components remain subject to their own
+terms. In particular, packages/network is covered by its accompanying MIT
+license. Permissions expressly granted by the hosting platform's terms remain
+in effect within their scope.
+
+6. 授权与终止 / Authorization and termination
+
+另行授权应载明适用的版本、用途和范围。违反本协议时，许可人可终止本协议授予的
+许可。终止后应停止使用并删除本协议项下的副本，但依法或依其他有效许可可以
+保留的副本除外。在适用法律允许的范围内，本软件按现状提供，不附带任何保证。
+中英文文本如有歧义，以中文文本为准，但适用法律另有规定的除外。
+
+Separate written permission should identify the versions, purposes and scope
+it covers. A licensor may terminate the rights it granted under this license
+if you breach these terms. Upon termination, stop using the Software and
+delete copies held under this license, except those you may retain under law
+or another valid license. To the extent permitted by applicable law, the
+Software is provided as is, without warranties. If the texts differ, the
+Chinese text prevails unless applicable law requires otherwise.

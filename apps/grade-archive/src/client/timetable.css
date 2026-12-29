@@ -45,7 +45,7 @@
   margin-left: auto;
 }
 
-.tt-toolbar button:not(.choice-select) {
+.tt-toolbar :where(button:not(.choice-select)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -55,7 +55,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--control-radius);
-  box-shadow: var(--raised-sm);
+  box-shadow: var(--relief-low);
   background: var(--surface);
   color: var(--text);
 }
@@ -303,10 +303,6 @@
   .tt-day-tabs {
     display: grid;
     grid-template-columns: repeat(var(--day-count,7), minmax(0, 1fr));
-    gap: 4px;
-    padding: 5px;
-    border-radius: 16px;
-    box-shadow: var(--inset);
   }
 
   .tt-day-tabs button {
@@ -315,18 +311,7 @@
     gap: 4px;
     padding: 10px 0;
     min-width: 0;
-    border: 0;
-    border-radius: var(--control-radius);
     font-size: 12px;
-    background: transparent;
-    color: var(--muted);
-  }
-
-  .tt-day-tabs button[aria-selected="true"] {
-    background: var(--surface);
-    box-shadow: var(--raised-sm);
-    color: var(--accent);
-    font-weight: 650;
   }
 
   .tt-day-tabs small {
@@ -403,7 +388,6 @@
   padding-inline: 10px;
   font-size: 12px;
   color: var(--muted);
-  box-shadow: none;
 }
 .tt-switch {
   display: inline-flex;

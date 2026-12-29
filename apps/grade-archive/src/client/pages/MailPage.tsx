@@ -1,4 +1,4 @@
-import { Action, Anchor, Button, IconTile, useToast } from "../components/ui";
+import { Action, Anchor, Button, IconTile, SegmentedControl, useToast } from "../components/ui";
 import { ChevronDown, ExternalLink, Mail, MailOpen } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
@@ -114,10 +114,10 @@ function InboxList({ box, multiple, onRead }: { onRead: ReadHandler; box: MailOv
         <h4>{multiple ? address : "收件箱"}</h4>
         {inbox && <span>最近 {messages.length} 封 · 共 {inbox.total} 封</span>}
       </div>
-      <div className="inbox-filter" role="group" aria-label="筛选最近来信">
+      <SegmentedControl className="inbox-filter" aria-label="筛选最近来信">
         <Action aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>全部</Action>
         <Action aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>未读</Action>
-      </div>
+      </SegmentedControl>
     </div>
     {notice && <p className="notice">{notice}</p>}
     {shown.length ? (

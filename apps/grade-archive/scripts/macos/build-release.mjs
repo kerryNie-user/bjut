@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { basename, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { buildNativeRuntime } from "./native-runtime.mjs";
 
 const project = resolve(import.meta.dirname, "../..");
-const output = resolve(project, "../../outputs/release");
+const privateImage = process.argv.includes("--private");
+const output = resolve(project, privateImage ? "../../outputs/private" : "../../outputs/release");
 const manifest = JSON.parse(readFileSync(join(project, "package.json")));
 const version = manifest.version;
 const name = "BJUT-" + version + "-macOS-" + process.arch;
@@ -51,10 +52,12 @@ function installer(work) {
     join(contents, "MacOS/BJUTInstaller"),
   ]);
   buildNativeRuntime(work, resources, join(contents, "Helpers/bjut-server"));
+  copyFileSync(join(project, "dist/LICENSE.txt"), join(volume, "LICENSE.txt"));
   run("/usr/bin/codesign", ["--force", "--sign", "-", bundle]);
   run("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
-  const dmg = join(work, name + ".dmg");
-  run("/usr/bin/hdiutil", [
+  const filename = privateImage ? name + "-private-" + randomBytes(6).toString("hex") : name;
+  const dmg = join(work, filename + ".dmg");
+  const create = [
     "create",
     "-quiet",
     "-volname",
@@ -65,9 +68,25 @@ function installer(work) {
     "HFS+",
     "-format",
     "UDZO",
-    dmg,
-  ]);
-  run("/usr/bin/hdiutil", ["verify", "-quiet", dmg]);
+  ];
+  if (privateImage) {
+    const keys = join(homedir(), "Library/Application Support/BJUT Build Keys");
+    mkdirSync(keys, { recursive: true, mode: 0o700 });
+    const keyFile = join(keys, filename + ".txt");
+    const password = randomBytes(24).toString("base64url");
+    const input = Buffer.from(password + "\0");
+    try {
+      execFileSync("/usr/bin/hdiutil", [...create, "-encryption", "AES-256", "-stdinpass", dmg], { input });
+      execFileSync("/usr/bin/hdiutil", ["verify", "-quiet", "-stdinpass", dmg], { input });
+      writeFileSync(keyFile, password + "\n", { flag: "wx", mode: 0o600 });
+      console.log("本机口令文件", keyFile);
+    } finally {
+      input.fill(0);
+    }
+  } else {
+    run("/usr/bin/hdiutil", [...create, dmg]);
+    run("/usr/bin/hdiutil", ["verify", "-quiet", dmg]);
+  }
   mkdirSync(output, { recursive: true });
   const dest = join(output, basename(dmg));
   copyFileSync(dmg, dest);

@@ -23,7 +23,6 @@
 }
 .semester-node:hover:enabled { color: var(--accent); }
 .semester-node[aria-pressed=true] {
-  box-shadow: var(--relief-down);
   color: var(--accent-dark);
 }
 .semester-node i {

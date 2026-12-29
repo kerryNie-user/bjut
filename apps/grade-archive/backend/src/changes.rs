@@ -162,7 +162,7 @@ pub async fn take(State(app): State<App>, Input(body): Input) -> Result<Json<Val
     if body != json!({}) {
         return Err(crate::Error::invalid("提醒参数无效"));
     }
-    if app.academics.busy() || app.learning.scanning() {
+    if app.academics.syncing() || app.learning.scanning() {
         return Ok(Json(json!({"busy":true,"items":[]})));
     }
     let library = app.learning.active_library();

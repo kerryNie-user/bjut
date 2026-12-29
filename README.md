@@ -8,6 +8,10 @@
 
 *非官方项目，界面截图均使用模拟数据。*
 
+**[专有软件许可 · Proprietary license](LICENSE)**　仅授权个人非商业使用。未经权利人事先书面授权，禁止用 AI 复制、改写或再分发受保护的内容。适用范围及例外见协议。[网络工具](packages/network/LICENSE)继续使用 MIT 许可。
+
+Personal, noncommercial use only. AI-assisted copying, rewriting and redistribution require prior written permission. See the license for scope and exceptions.
+
 ## 把一门课的成绩从 90 改成 95，累计加权会变多少？
 
 打开「成绩明细 → 测试成绩」，可以修改已有课程的测试分，也可以添加还没出分的课程。示例里有 20 门课，每门 3 学分，成绩都是 90 分。只把「课程1」的测试分改成 95，累计加权就从 **90.00** 变成 **90.25**。
@@ -23,13 +27,14 @@
 
 ## 从选课到出分
 
+- **查已选课程和教学班。** 在「自主选课」查看已选课表，按课程类别、星期和关键词查班。系统标出已选和冲突课程，选课和退课请在教务系统办理。
 - **查课表和考试。** 按周查看课程，导出整学期的白底黑字课表。教务考试和学习通测验按时间排列，上课和考试可以分别设置系统提醒。
 - **查作业和下载学习通资料。** 按截止时间和提交状态筛选作业。选择资料、作业或章节，再勾选整个文件夹或单个附件。正文可展开阅读或另存，已下载并校验通过的文件会跳过。
 - **看成绩和专业排名。** 在培养方案中查看各类课程的学分完成情况。同图比较学期加权、累计加权和专业排名。排名包含通识课，开学时公布的名次显示在上一学期。
 - **读 MY 邮件。** 正文加载成功后，已读状态会同步回 MY 邮箱。同步失败可在邮件里重试。
 - **连校园网。** 在教学区和宿舍之间切换时按需认证，还能查看可用流量、网费余额和套餐。
 
-在「设置 → 首页布局」拖动模块，选择先看今日安排、近期考试还是成绩总览。关掉浏览器再打开，先看到上次成功同步的结果。后台刷新成功后再替换，教务系统暂时连不上时也能看课表和成绩。
+在「设置 → 首页显示」分别打开或关闭成绩总览、今日安排和近期考试。关掉浏览器再打开，先看到上次成功同步的结果。后台刷新成功后再替换，教务系统暂时连不上时也能看课表和成绩。
 
 <details>
 <summary>查看一周课表</summary>
@@ -47,13 +52,13 @@
 
 ## 下载安装
 
-下表可直接下载 [v0.5.0](https://github.com/kerryNie-user/bjut/releases/tag/v0.5.0) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
+下表可直接下载 [v0.5.1](https://github.com/kerryNie-user/bjut/releases/tag/v0.5.1) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
 
 | 系统 | 安装包 |
 | --- | --- |
-| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.5.0/BJUT-0.5.0-macOS-arm64.dmg) · [Intel 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.5.0/BJUT-0.5.0-macOS-x64.dmg) |
-| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.5.0/BJUT-0.5.0-Windows-x64.exe) |
-| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.5.0/BJUT-0.5.0-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.5.0/BJUT-0.5.0-Ubuntu-arm64.deb) |
+| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.5.1/BJUT-0.5.1-macOS-arm64.dmg) · [Intel 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.5.1/BJUT-0.5.1-macOS-x64.dmg) |
+| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.5.1/BJUT-0.5.1-Windows-x64.exe) |
+| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.5.1/BJUT-0.5.1-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.5.1/BJUT-0.5.1-Ubuntu-arm64.deb) |
 
 Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubuntu 用户用软件安装程序打开 DEB，或在下载目录运行 `sudo apt install ./文件名.deb`。
 
@@ -90,6 +95,8 @@ pnpm grades:dev
 | `pnpm check` | 检查类型，运行 Rust、前端、接口兼容性和网络测试，构建生产版本 |
 | `pnpm --dir apps/grade-archive test:e2e` | 使用 Playwright 在隔离环境测试各页面 |
 | `pnpm release:mac` | 用 Xcode Command Line Tools 为当前 Mac 构建 DMG |
+| `pnpm release:private` | 在装有 7-Zip 的 Mac 上核验已签名的发布清单，将五个平台的安装包分别加密到 `outputs/private`，每个包使用独立口令 |
+| `pnpm release:mac:private` | 在 `outputs/private` 生成加密 DMG，独立口令保存在 `~/Library/Application Support/BJUT Build Keys/`，请分开保管和传递 |
 | `pnpm release:windows` | 用 Inno Setup 6 构建 Windows x64 安装包 |
 | `pnpm release:ubuntu` | 在 Ubuntu 24.04 上为当前架构构建 DEB |
 | `pnpm --dir apps/grade-archive build` 与 `pnpm agents:install` | 依次执行，构建应用并注册登录启动项 |

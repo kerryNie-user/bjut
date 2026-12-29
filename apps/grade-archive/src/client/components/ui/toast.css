@@ -187,10 +187,6 @@
   transform: translateY(-0.24em);
   letter-spacing: 0.05em;
 }
-.notice-more[aria-expanded="true"] {
-  --lift: var(--relief-down);
-  box-shadow: var(--relief-down);
-}
 .notice-list {
   pointer-events: auto;
   position: fixed;

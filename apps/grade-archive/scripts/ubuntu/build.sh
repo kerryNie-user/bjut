@@ -5,6 +5,7 @@ arch=$(dpkg --print-architecture)
 case "$arch" in amd64|arm64) ;; *) echo "Unsupported processor $arch"; exit 1;; esac
 version=$(node -p 'require("./package.json").version')
 test "$(backend/target/release/bjut-server --version)" = "BJUT $version"
+backend/target/release/bjut-server --verify-ui dist
 if grep -aFq "$HOME/" backend/target/release/bjut-server; then echo "Build path found in binary"; exit 1; fi
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
@@ -13,6 +14,8 @@ mkdir -p "$out" "$root/DEBIAN" "$root/usr/lib/bjut" "$root/usr/lib/systemd/user"
 chmod 755 "$root"
 install -m755 backend/target/release/bjut-server "$root/usr/lib/bjut/"
 cp -R dist "$root/usr/lib/bjut/dist"
+install -d "$root/usr/share/doc/bjut"
+cat dist/LICENSE.txt dist/LICENSE.network.txt dist/THIRD-PARTY.txt > "$root/usr/share/doc/bjut/copyright"
 cd scripts/ubuntu
 cat > "$root/DEBIAN/control" <<EOF
 Package: bjut

@@ -49,8 +49,7 @@
 .material-folder-row > input:indeterminate { background: var(--accent-fill); box-shadow: var(--accent-raised); }
 .material-folder-row > input:indeterminate::after { content: ""; width: 9px; height: 2px; background: white; }
 .material-browser .material-folder {
-  --lift: none;
-  --press: none;
+  --frame-shadow: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 14px;
@@ -73,7 +72,8 @@
   min-width: 0;
   padding: 7px 10px 7px 7px;
   border-radius: 9px;
-  transition: box-shadow 280ms var(--relief-ease), color 180ms ease;
+  box-shadow: var(--control-shadow, none);
+  transition: box-shadow var(--shadow-time) var(--relief-ease), color 180ms ease;
 }
 .material-folder-row > .material-folder { display: flex; padding-right: 0; }
 .material-folder-label > span { min-width: 0; }
@@ -85,10 +85,6 @@
 }
 .material-folder[aria-expanded=true] .learning-chevron { transform: rotate(90deg); color: var(--accent); }
 .material-folder:hover, .material-folder[aria-expanded=true] { color: var(--accent-dark); }
-@media (hover: hover) and (pointer: fine) {
-  .material-folder:hover:not(:active) .material-folder-label { box-shadow: var(--relief-low); }
-}
-.material-folder:active .material-folder-label { box-shadow: var(--relief-down); transition-duration: 95ms; }
 .chapter-reading { padding-left: 27px; }
 .chapter-reading .material-folder-label > svg:nth-child(2) { color: var(--accent); }
 .chapter-copy {

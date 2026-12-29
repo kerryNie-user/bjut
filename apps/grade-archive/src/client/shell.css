@@ -81,7 +81,6 @@
 .sidebar nav a:hover { color: var(--accent); }
 .sidebar nav a.active {
   color: var(--accent-dark);
-  box-shadow: var(--relief-down);
   font-weight: 650;
 }
 .sidebar nav a.active svg { stroke-width: 2.35; }
@@ -121,7 +120,7 @@
   min-width: 0;
   font-size: 12px;
 }
-.download-status progress {
+.download-status progress, .enroll-progress progress {
   appearance: none;
   -webkit-appearance: none;
   overflow: hidden;
@@ -132,9 +131,9 @@
   background: var(--surface);
   box-shadow: var(--inset-sm);
 }
-.download-status progress::-webkit-progress-bar { background: transparent; }
-.download-status progress::-webkit-progress-value { border-radius: 8px; background: var(--accent-fill); }
-.download-status progress::-moz-progress-bar { border-radius: 8px; background: var(--accent-fill); }
+:is(.download-status, .enroll-progress) progress::-webkit-progress-bar { background: transparent; }
+:is(.download-status, .enroll-progress) progress::-webkit-progress-value { border-radius: 8px; background: var(--accent-fill); }
+:is(.download-status, .enroll-progress) progress::-moz-progress-bar { border-radius: 8px; background: var(--accent-fill); }
 .download-status button {
   border-radius: 8px;
   padding: 5px 7px;
@@ -149,15 +148,45 @@
   background: #8293ad;
 }
 .status-dot.working { background: var(--accent); animation: status-pulse 1.2s infinite; }
+.enroll-progress {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  gap: 8px;
+  padding: 5px 2px;
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: none;
+}
+.enroll-progress-text { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.enroll-progress-count { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.enroll-progress progress { flex: none; }
+.enroll-spin { flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .enroll-spin { animation: spin .86s linear infinite; }
+  .enroll-progress progress::-webkit-progress-value { transition: width .18s ease; }
+}
+@container task (max-width: 304px) {
+  .enroll-progress { gap: 5px; }
+  .enroll-progress progress { width: 44px; }
+}
+@container task (max-width: 220px) {
+  .enroll-progress:has(progress) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 17px 4px;
+    row-gap: 4px;
+    padding-block: 2px;
+  }
+  .enroll-progress progress { grid-column: 1 / -1; width: 100%; height: 4px; }
+}
+@container task (max-width: 145px) {
+  .enroll-progress { gap: 3px; font-size: 11px; }
+  .enroll-progress svg { width: 12px; }
+}
 @keyframes status-pulse { 50% { opacity: .3; } }
 
-@media (min-width: 821px) and (max-height: 780px) {
-  .brand { padding-bottom: 20px; }
-  .sidebar nav { gap: 16px; }
-  .nav-group { gap: 4px; }
-  .sidebar nav a { min-height: 38px; padding-block: 8px; }
-  .sidebar-status { gap: 8px; padding-top: 18px; }
-}
 @media (max-width: 1000px) {
   :root { --shell-gutter: 20px; --shell-rail: 162px; }
   .sidebar { padding-inline: 10px; }
@@ -185,7 +214,7 @@
     display: grid;
     grid-column: 1/-1;
     grid-row: 2;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(9, minmax(0, 1fr));
     box-shadow: var(--raised-sm);
     border-radius: 15px;
     padding: 4px;
@@ -199,16 +228,19 @@
     padding: 6px 0;
     border-radius: 11px;
     justify-content: center;
-    font-size: 12px;
-    gap: 5px;
+    flex-direction: column;
+    font-size: 10px;
+    gap: 4px;
   }
+  .sidebar nav a svg { width: 16px; height: 16px; }
   .sidebar-status {
     grid-column: 2;
     grid-row: 1;
-    display: flex;
+    /* Keep each short status on a single line as navigation changes rows. */
+    grid-template-columns: repeat(2, max-content);
     align-items: center;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    align-content: center;
+    justify-content: end;
     gap: 2px 13px;
     margin: 0;
     padding: 0;
@@ -228,15 +260,13 @@
 }
 @media (max-width: 760px) {
   .app-shell { --gutter: 14px; }
-  .sidebar nav a { flex-direction: column; gap: 4px; font-size: 10px; }
-  .sidebar nav a svg { width: 16px; height: 16px; }
-  .sidebar-status { flex-direction: column; align-items: flex-start; justify-self: end; }
+  .sidebar-status { grid-template-columns: max-content; }
   .download-status { gap: 4px; }
   .topbar h2 { font-size: 18px; }
 }
 @media (max-width: 535px) {
-  .sidebar nav { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 3px; }
-  .sidebar nav a { font-size: 11px; }
+  .sidebar nav { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 3px; }
+  .sidebar nav a { flex-direction: row; min-height: 36px; font-size: 11px; }
 }
 
 @media (min-width: 821px) {
@@ -254,8 +284,32 @@
     margin-inline: -18px calc(-1 * var(--gutter));
     overflow: clip;
   }
-  .sidebar { scrollbar-gutter: stable; }
+  /* Measure the space left after the shell gutters and the rail padding.
+     Retain native scrolling for very short windows and zoomed text. */
+  .sidebar {
+    container: rail / size;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    scrollbar-color: auto;
+  }
+  .sidebar::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .sidebar-status > div { min-height: 18px; }
+}
+@container rail (height < 732px) {
+  .brand { padding-bottom: 20px; }
+  .sidebar nav { gap: 16px; }
+  .nav-group { gap: clamp(4px, 2cqh - 8px, 7px); }
+  .sidebar nav a { min-height: clamp(36px, 6cqh + 3px, 44px); padding-block: 6px; }
+  .sidebar-status { gap: 8px; padding-top: 18px; }
+}
+@container rail (height < 626px) {
+  .brand { padding-bottom: 14px; }
+  .sidebar nav { gap: 12px; }
+  .sidebar-status { gap: 6px; padding-top: 14px; }
+}
+@container rail (height < 555px) {
+  .nav-group-label, .sidebar-status-label { display: none; }
 }
 .sidebar nav a, .topbar h2, .page button { overflow-wrap: anywhere; }
 .page :is(button, h3, a) > svg { flex: none; }

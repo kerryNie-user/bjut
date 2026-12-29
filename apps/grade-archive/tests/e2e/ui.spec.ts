@@ -1,6 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+// The default macOS WebKit keyboard mode includes buttons and links with Option-Tab.
+const nextControl = (browser: string) => browser === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 const stamp = "2026-12-27T04:30:00Z";
 const settings = {
   username: "student",
@@ -37,6 +39,45 @@ test.beforeEach(async ({ page }) => {
     };
     return r.fulfill({ json: mock[path] ?? {} });
   });
+});
+
+test("桌面侧栏随可用高度排布，短窗口无滚动条仍能键盘访问全部导航", async ({ page, browserName }) => {
+  await page.goto("/example/enrollment");
+  const rail = page.locator(".sidebar");
+  const links = rail.getByRole("link");
+  await expect(links).toHaveCount(9);
+  for (const [width, height] of [[1470, 900], [1470, 792], [1728, 781], [1440, 720],
+    [1024, 700], [825, 650], [1440, 604]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(rail).toHaveCSS("scrollbar-width", "none");
+    await expect(rail).toHaveCSS("scrollbar-gutter", "auto");
+    const overflow = await rail.evaluate(node => {
+      const {scrollHeight, clientHeight} = node as {scrollHeight: number; clientHeight: number};
+      return scrollHeight - clientHeight;
+    });
+    expect(overflow).toBe(0);
+    const sidebar = (await rail.boundingBox())!;
+    const status = (await rail.getByLabel("教务同步状态").boundingBox())!;
+    expect(sidebar.y + sidebar.height - status.y - status.height).toBeGreaterThan(10);
+    expect((await links.last().boundingBox())!.height).toBeGreaterThanOrEqual(36);
+  }
+  await page.setViewportSize({ width: 1024, height: 420 });
+  await links.first().focus();
+  for (let i = 1; i < 9; i++) {
+    await page.keyboard.press(nextControl(browserName));
+    await expect(links.nth(i)).toBeFocused();
+  }
+  await expect(links.last()).toBeInViewport({ratio: .9});
+  await expect(rail).toHaveCSS("overflow-y", "auto");
+  await rail.getByLabel("教务同步状态").scrollIntoViewIfNeeded();
+  await expect(rail.getByLabel("教务同步状态")).toBeInViewport();
+  for (const width of [820, 760, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(rail).toHaveCSS("overflow-y", "visible");
+    const status = (await rail.locator(".sidebar-status").boundingBox())!;
+    expect(status.height).toBeLessThanOrEqual(43);
+    await expect(links.last()).toBeInViewport();
+  }
 });
 
 test("通知逐个从右向左分配，原有位置保持不变，右边可重用，窄屏留出更多入口", async ({ page }) => {
@@ -227,7 +268,7 @@ test("标题变长时折叠气泡，缩短后恢复，更多列表支持键盘�
   await expect(list.locator(".toast-message").first()).toHaveText("已复制课程1的上课信息");
 });
 
-test("窄屏学期列表贴边定位，已登录设备显示完整地址并可用键盘关闭", async ({ page }) => {
+test("窄屏学期列表贴边定位，已登录设备显示完整地址并可用键盘关闭", async ({ page, browserName }) => {
   await page.setViewportSize({ width: 360, height: 690 });
   await page.goto("/example/timetable");
   const term = page.getByRole("combobox", { name: "学期", exact: true });
@@ -255,7 +296,7 @@ test("窄屏学期列表贴边定位，已登录设备显示完整地址并可�
     return box.scrollWidth <= box.clientWidth;
   });
   expect(fits).toBe(true);
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(nextControl(browserName));
   await expect(button(page, "关闭")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);

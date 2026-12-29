@@ -27,7 +27,7 @@ describe("application shell", () => {
 
     expect(await screen.findByRole("heading", { name: "BJUT" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("status", { name: "网络状态" })).toHaveTextContent("已联网"));
-    expect(screen.getByRole("status", { name: "网络状态" })).toHaveClass("online");
+    expect(screen.getByRole("status", { name: "网络状态" })).toHaveAttribute("data-tone", "online");
     expect(screen.queryByRole("link", { name: "同步记录" })).not.toBeInTheDocument();
   });
 

@@ -1,4 +1,4 @@
-import { Action, Button, CheckList, PageLink, Panel, useToast } from "../components/ui";
+import { Action, Button, CheckList, PageLink, Panel, SegmentedControl, useToast } from "../components/ui";
 import { clientStorage } from "../runtime";
 import { HomeworkList } from "../components/HomeworkList";
 import { usePageLoading } from "../hooks/usePageLoading";
@@ -216,10 +216,10 @@ function CourseLibrary({ status, disabled, submit }: {
 
   return <Panel className="learning-courses" aria-label="课程资料">
     <header className="learning-toolbar">
-      <div className="learning-switch" role="group" aria-label="课程列表">
+      <SegmentedControl className="learning-switch" aria-label="课程列表">
         <Action disabled={!status.loggedIn} aria-pressed={!all} onClick={() => setAll(false)}>在学课程 <span>{selected.length}</span></Action>
         <Action disabled={!status.loggedIn} aria-pressed={all} onClick={() => setAll(true)}>全部课程 <span>{status.courses.length}</span></Action>
-      </div>
+      </SegmentedControl>
       <Action className="learning-text-action" disabled={disabled} onClick={() => { setEditing(true); }}>
         <ListChecks size={16} aria-hidden="true" />选择在学课程
       </Action>
@@ -268,10 +268,10 @@ export function LearningPage() {
     history.replaceState(history.state,"",url);
   }
   return <div className="learning-page">
-    <div className="learning-switch learning-tabs" role="group" aria-label="学习通视图">
+    <SegmentedControl className="learning-switch learning-tabs" aria-label="学习通视图">
       <Action aria-pressed={tab==="files"&&!course} onClick={()=>{reset();setTab("files")}}>资料目录</Action>
       <Action aria-pressed={tab==="work"&&!course} onClick={()=>{reset();setTab("work")}}>作业清单</Action>
-    </div>
+    </SegmentedControl>
     <div aria-hidden={!status || undefined} inert={!status}>
       {course?<Panel className="learning-courses">
         <header className="learning-toolbar"><h3>{focus.workTitle||kindLabels[focus.scope]}</h3><Action className="learning-text-action" onClick={reset}>返回{tab==="work"?"作业清单":"资料目录"}</Action></header>

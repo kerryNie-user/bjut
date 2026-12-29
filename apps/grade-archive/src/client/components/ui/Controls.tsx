@@ -13,6 +13,13 @@ export function Checkbox(props: InputProps) {
 export function ControlLabel(props: ComponentPropsWithRef<"label">) {
   return <label {...props} />;
 }
+type SegmentProps = ComponentPropsWithRef<"div"> & {
+  "aria-label": string;
+  role?: "group" | "tablist";
+};
+export function SegmentedControl({ className = "", role = "group", ...props }: SegmentProps) {
+  return <div className={`segmented ${className}`.trim()} role={role} {...props} />;
+}
 export function Form(props: ComponentPropsWithRef<"form">) {
   return <form {...props} />;
 }

@@ -15,9 +15,9 @@
   background: #98a7bf;
   box-shadow: inset 1px 1px 2px #ffffff77, 1px 1px 3px #8da0baaa, -1px -1px 3px white;
 }
-.network-status.online i, .academic-status.green i { background: #21a789; }
-.network-status.captive i, .academic-status.yellow i { background: #dd962e; }
-.network-status.unknown i, .network-status.error i, .academic-status.red i { background: #d25163; }
+.network-status[data-tone=online] i, .academic-status[data-tone=green] i { background: #21a789; }
+.network-status[data-tone=captive] i, .academic-status[data-tone=yellow] i { background: #dd962e; }
+.network-status:is([data-tone=unknown], [data-tone=error]) i, .academic-status[data-tone=red] i { background: #d25163; }
 @media (max-width: 820px) {
   .network-status, .academic-status { padding-left: 0; gap: 6px; font-size: 10px; }
 }

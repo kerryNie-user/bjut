@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getSyncRuns, snapshots } from "../api";
 import { PageTransition } from "./PageTransition";
 import { LearningProgress } from './LearningProgress';
-import { BookOpen, TableProperties, CalendarDays, ClipboardList, LayoutDashboard, Mail, Settings, Wifi } from "lucide-react";
+import { BookOpen, ListPlus, TableProperties, CalendarDays, ClipboardList, LayoutDashboard, Mail, Settings, Wifi } from "lucide-react";
 import { useOutlet, useLocation } from "react-router-dom";
 
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
@@ -21,6 +21,7 @@ const navigationGroups = [
       { to: "/", label: "总览", icon: LayoutDashboard },
       { to: "/courses", label: "成绩明细", icon: TableProperties },
       { to: "/timetable", label: "课表", icon: CalendarDays },
+      { to: "/enrollment", label: "自主选课", icon: ListPlus },
       { to: "/exams", label: "考试安排", icon: ClipboardList },
       { to: "/learning", label: "学习通资料", icon: BookOpen },
     ],
@@ -39,6 +40,7 @@ const titles: Readonly<Record<string, string>> = {
   "/": "成绩总览",
   "/courses": "成绩明细",
   "/timetable": "课表",
+  "/enrollment": "自主选课",
   "/exams": "考试安排",
   "/mail": "MY 邮箱",
   "/network": "网络连接",
@@ -50,7 +52,7 @@ function NetworkStatus() {
   const { state } = useNetworkStatus();
   const tone = state.status === "success" ? (state.data.error ? "error" : state.data.cached ? "loading" : state.data.state === "unknown" && state.data.checking ? "loading" : state.data.state) : state.status;
   const label = state.status === "loading" ? "检查中" : state.status === "error" ? "状态不可用" : networkLabel(state.data);
-  return <div className={`network-status ${tone}`} role="status" aria-label="网络状态"><i />{label}</div>;
+  return <div className="network-status" data-tone={tone} role="status" aria-label="网络状态"><i />{label}</div>;
 }
 
 const academicStates = {
@@ -88,7 +90,7 @@ function AcademicStatus() {
     };
   }, []);
   const [tone, label] = academicStates[state];
-  return <div className={`academic-status ${tone}`} role="status" aria-label="教务同步状态"><i />{label}</div>;
+  return <div className="academic-status" data-tone={tone} role="status" aria-label="教务同步状态"><i />{label}</div>;
 }
 
 export function AppShell() {

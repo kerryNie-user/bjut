@@ -1,0 +1,119 @@
+/* Segments share the same pressed and selected states as individual actions. */
+.segmented {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--relief-low);
+}
+.segmented > button {
+  border-radius: 10px;
+  padding: 8px 13px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.segmented > button:enabled:hover { color: var(--accent); }
+.segmented > button:is([aria-pressed=true], [aria-selected=true]) {
+  color: var(--accent-dark);
+  font-weight: 650;
+}
+
+/* The first grid track ends exactly one gap before the actions. The heading
+   can grow across both tracks without moving either of the action buttons. */
+.panel-heading.disclosure-bar {
+  --bar-pad: 16px;
+  --bar-gap: 12px;
+  --bar-control: 44px;
+  --bar-height: 70px;
+  container: disclosure / inline-size;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--bar-gap);
+  min-height: var(--bar-height);
+  margin: 0;
+}
+.disclosure-bar > h3 {
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+.disclosure-bar > h3 > button {
+  --press-scale: none;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--bar-control);
+  padding-inline: var(--bar-pad);
+  border-radius: var(--control-radius);
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--relief-low);
+  transition: box-shadow var(--shadow-time) var(--relief-ease),
+    width var(--relief-duration) var(--relief-ease), height 240ms var(--relief-ease),
+    border-radius 240ms var(--relief-ease), color 180ms ease;
+}
+/* The transparent hit area also covers the outer margins and gaps. Only
+   the sibling actions intercept it. No nested buttons or click forwarding. */
+.disclosure-bar > h3 > button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--panel-radius);
+}
+.disclosure-bar > h3 > button:disabled { opacity: 1; cursor: default; }
+.disclosure-bar > h3 > button:is(:focus-visible, :enabled:active, [aria-expanded=true]) {
+  width: 100cqi;
+  height: 100%;
+  border-radius: var(--panel-radius);
+}
+@media (hover: hover) and (pointer: fine) {
+  .disclosure-bar:hover > h3 > button:enabled {
+    width: 100cqi;
+    height: 100%;
+    border-radius: var(--panel-radius);
+  }
+}
+.disclosure-bar > h3 > button svg { flex: none; color: var(--accent); transition: transform 220ms var(--relief-ease); }
+.disclosure-bar > h3 > button[aria-expanded=false] svg { transform: rotate(-90deg); }
+.disclosure-bar > h3 > button span {
+  padding: 1px 8px;
+  border-radius: 7px;
+  color: var(--accent-dark);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--inset-sm);
+}
+.disclosure-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--bar-gap);
+  z-index: 1;
+  margin-inline-end: var(--bar-pad);
+  pointer-events: none;
+}
+.disclosure-actions > button {
+  pointer-events: auto;
+  min-height: var(--bar-control);
+  white-space: nowrap;
+}
+@container (max-width: 395px) {
+  .panel-heading.disclosure-bar { --bar-pad: 9px; --bar-gap: 8px; --bar-control: 40px; --bar-height: 62px; }
+}
+@container disclosure (max-width: 395px) {
+  .disclosure-bar > h3 > button { gap: 5px; font-size: 14px; }
+  .disclosure-bar > h3 > button span { padding-inline: 6px; }
+  .disclosure-actions > button { padding-inline: 8px; font-size: 12px; gap: 4px; }
+}
+@container disclosure (max-width: 335px) {
+  .disclosure-actions > button svg { display: none; }
+  .disclosure-bar > h3 > button { gap: 4px; }
+}

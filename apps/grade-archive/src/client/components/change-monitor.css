@@ -18,7 +18,6 @@
 .change-links a:hover,
 .change-links a:focus-visible {
   color: var(--accent);
-  box-shadow: var(--relief-down);
 }
 .change-links small {
   color: var(--muted);
