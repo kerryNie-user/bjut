@@ -151,3 +151,61 @@ test("刷新页面后接收本机尚在处理的查课结果，不重复查询",
   await expect(button(page,"校选专业课")).toHaveAttribute("aria-pressed","true");
   expect(calls).toEqual([]);
 });
+
+test("周课表与选课双向连续缩放，返回时保留周次", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date("2026-12-23T09:10:00+08:00"));
+  await page.goto("/example/timetable");
+  await page.locator('.view-layer[data-phase="current"] .tt-board').waitFor();
+  await button(page, "下一周").click();
+  await expect(combo(page, "教学周")).toHaveText("第 8 周");
+  await page.locator(".tt-desktop .tt-day-exam").first().waitFor();
+  const weekly = (await page.locator(".tt-desktop").boundingBox())!;
+  await page.evaluate(() => {
+    type Rect = { x: number; y: number; width: number; height: number };
+    type Node = { dataset: {phase: string}; querySelector(s: string): Node | null; getBoundingClientRect(): Rect };
+    const w = globalThis as unknown as {
+      document: { querySelector(s: string): Node | null };
+      requestAnimationFrame(cb:()=>void):void;
+      layers: string[];
+      travel: { phase: string; width: number; error: number }[];
+    };
+    w.layers = [];
+    w.travel = [];
+    function sample() {
+      const layer = w.document.querySelector('.view-layer[data-view="/enrollment"]');
+      if (layer) {
+        w.layers.push(layer.dataset.phase);
+        const moving = w.document.querySelector(".view-stack[data-shared]");
+        const a = moving?.querySelector(".tt-desktop")?.getBoundingClientRect();
+        const b = moving?.querySelector(".class-week")?.getBoundingClientRect();
+        if (a && b) w.travel.push({
+          phase: layer.dataset.phase, width: a.width,
+          error: Math.max(Math.abs(a.x-b.x), Math.abs(a.y-b.y), Math.abs(a.width-b.width), Math.abs(a.height-b.height)),
+        });
+      }
+      w.requestAnimationFrame(sample);
+    }
+    sample();
+  });
+  await button(page, "选课").click();
+  const compact = (await page.locator('.view-layer[data-phase="current"] .class-week').boundingBox())!;
+  expect(compact.width).toBeLessThan(weekly.width * .9);
+  expect(Math.hypot(compact.x - weekly.x, compact.y - weekly.y)).toBeGreaterThan(15);
+  await button(page, "周课表").click();
+  await page.locator('.view-layer[data-phase="current"] .tt-board').waitFor();
+  await expect(combo(page, "教学周")).toHaveText("第 8 周");
+  await expect(page.locator(".view-layer")).toHaveCount(1);
+  const report = await page.evaluate(() => {
+    const w = globalThis as unknown as {layers: string[];
+      travel: { phase: string; width: number; error: number }[]};
+    return { phases: [...new Set(w.layers)], travel: w.travel };
+  });
+  expect(report.phases).toEqual(expect.arrayContaining(["entering", "leaving"]));
+  for (const phase of ["entering", "leaving"]) {
+    const frames = report.travel.filter(frame => frame.phase === phase);
+    expect(frames.some(f => f.width > compact.width + 1 && f.width < weekly.width - 1)).toBe(true);
+    expect(Math.max(...frames.map(f => f.error))).toBeLessThan(3);
+  }
+});

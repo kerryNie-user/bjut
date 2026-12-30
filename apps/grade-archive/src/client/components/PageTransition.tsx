@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useContext, useLayoutEffect, useState } from "react";
+import { type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { PageReadiness } from "../hooks/usePageLoading";
 import "../page-transition.css";
 
@@ -29,17 +29,25 @@ function Layer({ name, content, phase, activate, finish }: LayerProps) {
   </div>;
 }
 
+export interface PageMotion {
+  matches: (from: string, to: string) => boolean;
+  play: (stack: HTMLElement, finish: () => void) => () => void;
+}
+
 interface Props {
   name: string;
   children: ReactNode;
   onActivate?: (name: string) => void;
+  motion?: PageMotion;
 }
 
-export function PageTransition({ name, children, onActivate }: Props) {
+export function PageTransition({ name, children, onActivate, motion }: Props) {
+  const stack = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState<View>({ name, content: children });
   const [leaving, setLeaving] = useState<View | null>(null);
   const [entering, setEntering] = useState(false);
   const preparing = current.name !== name;
+  const shared = entering && leaving && motion?.matches(leaving.name, current.name) ? motion : null;
   // Keep the latest filters and edits in the departing view.
   if (!preparing && current.content !== children) setCurrent({ name, content: children });
 
@@ -57,15 +65,17 @@ export function PageTransition({ name, children, onActivate }: Props) {
 
   useLayoutEffect(() => {
     if (!entering) return;
+    const complete = () => finish("entering");
+    const stop = shared && stack.current ? shared.play(stack.current, complete) : null;
     // Also release the previous tree if CSS animations are cancelled.
-    const timeout = window.setTimeout(() => finish("entering"), 650);
-    return () => window.clearTimeout(timeout);
-  }, [entering, current.name, finish]);
+    const timeout = window.setTimeout(complete, 650);
+    return () => { window.clearTimeout(timeout); stop?.(); };
+  }, [entering, current.name, finish, shared]);
 
   const layer = (view: View, phase: Phase) => (
     <Layer key={view.name} {...view} phase={phase} activate={activate} finish={finish} />
   );
-  return <div className="view-stack" aria-busy={preparing}>
+  return <div ref={stack} className="view-stack" data-shared={shared ? "" : undefined} aria-busy={preparing}>
     {leaving && layer(leaving, "leaving")}
     {layer(current, entering ? "entering" : "current")}
     {/* A burst of clicks only stages the latest destination after the old layer sinks. */}

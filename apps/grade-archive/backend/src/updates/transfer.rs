@@ -33,9 +33,14 @@ async fn get(url: &str, limit: u64, secs: u64) -> Result<Response> {
     Ok(response)
 }
 
-pub async fn check() -> Result<Signed> {
+pub async fn check(previous: Option<&str>) -> Result<Signed> {
+    let path = match previous {
+        None => "latest/download".to_owned(),
+        Some(v) if rollback::allowed(v) => format!("download/v{v}"),
+        Some(_) => return Err(invalid()),
+    };
     let mut resp = get(
-        &format!("{GITHUB}/latest/download/BJUT-release.json"),
+        &format!("{GITHUB}/{path}/BJUT-release.json"),
         MAX_MANIFEST as u64,
         45,
     )

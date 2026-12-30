@@ -26,6 +26,7 @@ fn only_atomically_replaces_a_verified_download() {
     let data = b"example package";
     let package = Package {
         version: "2.1.0".into(),
+        summary: String::new(),
         asset: Asset {
             name: format!("BJUT-2.1.0-{}", target().unwrap()),
             size: data.len() as u64,
@@ -65,8 +66,8 @@ fn rejects_unsigned_metadata_and_persists_install_preference() {
         signature: "e30=".into(),
     };
     assert!(m.accept(forged).is_err());
-    m.begin(Task::Daily).unwrap();
-    assert!(m.begin(Task::Check).is_err());
+    m.begin(Task::Daily, "").unwrap();
+    assert!(m.begin(Task::Check, "").is_err());
     m.finish(Err(invalid()));
     assert_eq!(m.view()["phase"], "idle");
     assert!(m.view()["error"].is_string());
@@ -115,4 +116,120 @@ fn signed_release_matches_local_installer() {
     let mut damaged = signed.clone();
     damaged.data.replace_range(4..6, "AT");
     assert!(damaged.verify().is_err());
+}
+
+#[tokio::test]
+async fn rollback_accepts_only_known_older_targets_and_requires_confirmation() {
+    let (_dir, app) = fixture();
+    let download = "/api/updates/rollback/download";
+    let install = "/api/updates/rollback/install";
+    assert!(rollback::allowed("0.6.1"));
+    for body in [
+        json!({"version":CURRENT}),
+        json!({"version":"99.0.0"}),
+        json!({"version":"0.1.2"}),
+        json!({"version":"0.6.1/../other"}),
+        json!({"version":"0.6.1","url":"file:///example"}),
+    ] {
+        assert_eq!(call(&app, download, "POST", body).await.0, 400);
+    }
+    for body in [
+        json!({"version":"0.6.1"}),
+        json!({"version":"0.6.1","confirm":false}),
+    ] {
+        assert_eq!(call(&app, install, "POST", body).await.0, 400);
+    }
+    let confirmed = json!({"version":"0.6.1","confirm":true});
+    assert_eq!(call(&app, install, "POST", confirmed).await.0, 409);
+    app.updates.begin(Task::DownloadPrevious, "0.6.1").unwrap();
+    let status = app.updates.view();
+    assert_eq!(status["rollbackTarget"], "0.6.1");
+    assert_eq!(status["phase"], "downloading");
+    assert!(status["ready"].is_null());
+    assert_eq!(
+        call(&app, download, "POST", json!({"version":"0.6.0"}))
+            .await
+            .0,
+        409
+    );
+    assert_eq!(
+        call(
+            &app,
+            "/api/updates/automatic",
+            "POST",
+            json!({"enabled":true})
+        )
+        .await
+        .0,
+        409
+    );
+}
+
+#[tokio::test]
+async fn rollback_snapshots_wal_data_before_disabling_auto_install() {
+    let (_dir, app) = fixture();
+    app.db.set("test.entry", "before").unwrap();
+    app.updates.edit(|s| s.auto_install = true).unwrap();
+    let path = app.updates.folder.join("backups");
+    fs::write(&path, b"not a folder").unwrap();
+    assert!(
+        rollback::install(&app, "0.6.1", async { panic!("backup failed") })
+            .await
+            .is_err()
+    );
+    assert_eq!(app.updates.view()["autoInstall"], true);
+    fs::remove_file(&path).unwrap();
+    assert!(
+        rollback::install(&app, "0.6.1", async {
+            assert_eq!(app.updates.view()["autoInstall"], false);
+            Err(Error::internal())
+        })
+        .await
+        .is_err()
+    );
+    assert_eq!(app.updates.view()["autoInstall"], true);
+    rollback::install(&app, "0.6.1", async { Ok(()) })
+        .await
+        .unwrap();
+    app.db.set("test.entry", "after").unwrap();
+    let copy =
+        rusqlite::Connection::open(path.join(format!("before-{CURRENT}-to-0.6.1.sqlite"))).unwrap();
+    assert_eq!(
+        crate::db::get(&copy, "test.entry").unwrap().as_deref(),
+        Some("before")
+    );
+    assert_eq!(app.db.get("test.entry").unwrap().as_deref(), Some("after"));
+    let reloaded = Updates::new(app.updates.folder.clone());
+    assert_eq!(reloaded.view()["autoInstall"], false);
+}
+
+#[test]
+#[ignore = "local release packages only"]
+fn signed_previous_release_is_offline_only_in_its_own_slot() {
+    let source = PathBuf::from(std::env::var_os("BJUT_PACKAGE_DIR").unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let target = "0.6.1";
+    let signed: Signed =
+        serde_json::from_slice(&fs::read(source.join("manifests/BJUT-0.6.1.json")).unwrap())
+            .unwrap();
+    let package = signed.verify().unwrap();
+    let path = dir.path().join(&package.asset.name);
+    fs::copy(source.join(&package.asset.name), &path).unwrap();
+    save(
+        dir.path(),
+        &Saved {
+            rollback: Some(signed),
+            ..Saved::default()
+        },
+    )
+    .unwrap();
+    let m = Updates::new(dir.path().to_owned());
+    assert_eq!(m.view()["rollbackReady"], target);
+    assert!(m.view()["ready"].is_null());
+    assert!(m.verified(Channel::Upgrade, target).is_err());
+    assert!(m.verified(Channel::Previous, "0.6.0").is_err());
+    assert_eq!(m.verified(Channel::Previous, target).unwrap(), path);
+    fs::write(&path, b"incorrect package").unwrap();
+    assert!(m.verified(Channel::Previous, target).is_err());
+    assert!(m.view()["rollbackReady"].is_null());
 }

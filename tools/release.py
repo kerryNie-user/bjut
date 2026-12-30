@@ -22,7 +22,8 @@ PLATFORMS = {
     "ubuntu-24.04": "Ubuntu-amd64.deb",
     "ubuntu-24.04-arm": "Ubuntu-arm64.deb",
 }
-VERSION_FILES = [APP + p for p in ("package.json", "backend/Cargo.toml", "backend/Cargo.lock")] + ["README.md"]
+NOTES = APP + "src/domain/release-notes.json"
+VERSION_FILES = [APP + p for p in ("package.json", "backend/Cargo.toml", "backend/Cargo.lock")] + ["README.md", NOTES]
 
 
 def require(condition, message):
@@ -62,9 +63,13 @@ def package_names(version):
 
 
 def validate_versions(files):
-    package, cargo, lock, readme = [files[name] for name in VERSION_FILES]
+    package, cargo, lock, readme, notes = [files[name] for name in VERSION_FILES]
     version = json.loads(package)["version"]
     version_tuple(version)
+    entries = json.loads(notes)
+    require(isinstance(entries, dict) and version in entries and all(
+        version_tuple(v) <= version_tuple(version) and isinstance(text, str) and len(text) <= 320
+        for v, text in entries.items()), "版本记录或更新简介无效")
     marker = f'name = "bjut-server"\nversion = "{version}"'
     require(all(text.count(marker) == 1 for text in (cargo, lock)), "Rust 和前端版本不一致")
     base = f"https://github.com/{REPO}/releases"
@@ -74,11 +79,13 @@ def validate_versions(files):
     return version
 
 
-def prepare(target):
+def prepare(target, summary=""):
     files = {name: (ROOT / name).read_text(encoding="utf-8") for name in VERSION_FILES}
     old = validate_versions(files)
     require(version_tuple(target) > version_tuple(old), "版本号必须递增")
-    package, cargo, lock, readme = VERSION_FILES
+    package, cargo, lock, readme, notes = VERSION_FILES
+    previous = json.loads(files[notes])
+    files[notes] = json.dumps({target: summary.strip(), **previous}, indent=2, ensure_ascii=False) + "\n"
     files[package] = files[package].replace(f'"version": "{old}"', f'"version": "{target}"', 1)
     for name in (cargo, lock):
         marker = 'name = "bjut-server"\nversion = '
@@ -109,6 +116,7 @@ def audit(tree):
     def read(name):
         return output("git", "show", tree + ":" + name)
     version = validate_versions({name: read(name) for name in VERSION_FILES})
+    require(json.loads(read(NOTES))[version].strip(), f"请在 {NOTES} 填写 v{version} 的更新简介")
     audit_courses(paths, read(ENROLLMENT + "mod.rs"), read(ENROLLMENT + "portal.rs"))
     used = output("git", "grep", "-hIEo", "/api/enrollment/[[:alnum:]_-]+|/xsxk/[[:alnum:]_.-]+",
                   tree, "--", "apps", "packages").splitlines()
@@ -342,6 +350,7 @@ def main():
     parser = argparse.ArgumentParser(description="默认只检查暂存区，提交和发布均需明确指定。")
     parser.add_argument("--commit", metavar="MESSAGE", help="只提交已经暂存的文件")
     parser.add_argument("--title", help="新建 GitHub 草稿时使用的标题")
+    parser.add_argument("--summary", default="", help="随 --prepare 写入应用内的更新简介")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--prepare", metavar="VERSION", help="仅更新版本号和下载链接")
     actions.add_argument("--build", action="store_true", help="推送构建分支并显示进度链接")
@@ -349,7 +358,7 @@ def main():
     actions.add_argument("--publish", type=Path, metavar="NOTES", help="核对草稿后发布正式版")
     args = parser.parse_args()
     if args.prepare:
-        prepare(args.prepare)
+        prepare(args.prepare, args.summary)
     else:
         ship(args)
 

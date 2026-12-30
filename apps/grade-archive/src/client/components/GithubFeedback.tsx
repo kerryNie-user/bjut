@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Github, Inbox, Sparkles, Star, Trash2 } from "lucide-react";
+import { ArrowUpRight, Github, Inbox, MessageCircle, Sparkles, Star, Trash2 } from "lucide-react";
 import { getGithubStatus, githubAction, type GithubStatus } from "../api";
 import { example } from "../runtime";
 import {
@@ -167,9 +167,9 @@ export function GithubFeedback() {
     account: "GitHub 账号",
   };
   return (
-    <SettingsSection title="意见反馈" id="feedback" icon={Github}>
+    <SettingsSection title="意见反馈" id="feedback" icon={MessageCircle}>
       <div className="feedback-actions">
-        <Button onClick={() => show("wish")} disabled={busy}>
+        <Button variant="primary" onClick={() => show("wish")} disabled={busy}>
           <Sparkles size={16} />
           我要许愿
         </Button>
@@ -190,9 +190,9 @@ export function GithubFeedback() {
           </Button>
         )}
         {!example && (
-          <Button disabled={busy} onClick={() => (!state ? void load() : state.login ? show("account") : link(null))}>
+          <Button className="feedback-account" disabled={busy} onClick={() => (!state ? void load() : state.login ? show("account") : link(null))}>
             <Github size={15} />
-            {!state ? "刷新" : state.login ? "@" + state.login : "连接 GitHub"}
+            <span>{!state ? "刷新" : state.login ? "@" + state.login : "连接 GitHub"}</span>
           </Button>
         )}
       </div>

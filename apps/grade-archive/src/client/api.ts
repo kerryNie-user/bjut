@@ -46,7 +46,6 @@ const dashboardSchema = z.object({
   totalCourseCount: z.number(),
   semesters: z.array(semesterSchema),
   rankings: rankingHistorySchema.nullish(),
-  recentCourses: z.array(courseSchema),
 });
 const sessionSchema = z.object({ csrfToken: z.string().min(32) });
 const errorSchema = z.object({ code: z.string(), message: z.string() });
@@ -472,19 +471,22 @@ export async function openMailbox(id: string) {
 }
 const updateStatus = z.object({
   autoInstall: z.boolean().optional(), current: z.string(), latest: z.string().nullable(), ready: z.string().nullable(),
+  summary: z.string().nullish(), rollbackReady: z.string().nullish(), rollbackTarget: z.string().nullish(),
+  rollbackSize: z.number().nonnegative().optional(),
   size: z.number().nonnegative(), received: z.number().nonnegative(),
   checkedAt: z.string().nullable(), error: z.string().nullable(),
   phase: z.enum(["idle", "checking", "downloading", "installing"]),
 });
 export type SoftwareStatus = z.infer<typeof updateStatus>;
-export type UpdateAction = "check" | "download" | "install";
+export type UpdateAction = "check" | "download" | "install" | "rollback/download" | "rollback/install";
 export const updateCache = pageCache("software", updateStatus);
 export const setAutoInstall = (enabled: boolean) => campusRequest("/api/updates/automatic", { enabled }, updateStatus);
 export const getUpdateStatus = () => request("/api/updates", updateStatus);
 export function softwareUpdate(action: UpdateAction, version: string | null) {
   return mutate("/api/updates/" + action, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(action === "install" ? { version } : {}),
+    body: JSON.stringify(action === "rollback/install" ? { version, confirm: true }
+      : action === "install" || action === "rollback/download" ? { version } : {}),
   });
 }
 

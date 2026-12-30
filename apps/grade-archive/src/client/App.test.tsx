@@ -105,8 +105,9 @@ describe("application shell", () => {
 
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "考试安排" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "考试安排" })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByRole("heading", { name: "课表" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "课表" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "考试安排" })).toHaveAttribute("aria-pressed", "true");
     expect(await screen.findByRole("region", { name: "考试安排" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/exams");
   });

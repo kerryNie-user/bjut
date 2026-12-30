@@ -21,6 +21,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   cleanup();
+  history.replaceState(null, "", "/");
   vi.resetAllMocks();
 });
 
@@ -82,6 +83,7 @@ it("ignores a late response after changing terms and keeps incomplete exam arran
   fireEvent.click(screen.getByLabelText("学期"));
   fireEvent.click(screen.getByRole("option", { name: "2025–2026 · 春季" }));
   expect(await screen.findByText("数据库原理")).toBeInTheDocument();
+  expect(new URLSearchParams(location.search).get("term")).toBe(previous);
   expect(syncExams).toHaveBeenLastCalledWith(previous, { automatic: true });
   await act(async () => { finish(cached); });
   expect(screen.queryByText("操作系统")).not.toBeInTheDocument();

@@ -1,7 +1,9 @@
-.feedback-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.feedback-actions button { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
-.feedback-actions button:last-child:has(.lucide-github) { margin-left: auto; }
-.feedback-actions svg { color: var(--accent-dark); }
+#feedback, #feedback .settings-heading { align-items: center; }
+.feedback-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.feedback-actions button { max-width: 100%; overflow-wrap: anywhere; }
+.feedback-actions svg { flex: none; }
+.feedback-actions .feedback-account { color: var(--muted); min-width: 0; }
+.feedback-account span { min-width: 0; }
 .feedback-actions .lucide-star { color: var(--warning); }
 .feedback-body, .feedback-body form { display: grid; gap: 18px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .feedback-body label { display: grid; gap: 9px; font-weight: 550; }
@@ -18,5 +20,7 @@
 .feedback-entry .confirm-actions { margin-top: 14px; }
 .feedback-entry .confirm-actions span { margin-right: auto; font-size: 12px; color: var(--muted); }
 @container (max-width: 520px) {
+  .feedback-actions { gap: 12px; }
   .feedback-actions button { flex: 1 0 auto; }
+  .feedback-actions .feedback-account { flex-basis: 100%; }
 }

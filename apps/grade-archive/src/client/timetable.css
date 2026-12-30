@@ -109,7 +109,7 @@
   --heading-height: 50px;
   display: grid;
   grid-template-columns: 54px repeat(var(--day-count,7), minmax(min-content, 1fr));
-  grid-template-rows: var(--heading-height) repeat(var(--periods), var(--period-height));
+  grid-template-rows: var(--heading-height) var(--exam-row,) repeat(var(--periods), var(--period-height));
   min-width: min-content;
 }
 
@@ -117,7 +117,7 @@
 .tt-day {
   display: grid;
   grid-row: 1 / -1;
-  grid-template-rows: var(--heading-height) repeat(var(--periods), var(--period-height));
+  grid-template-rows: var(--heading-height) var(--exam-row,) repeat(var(--periods), var(--period-height));
 }
 
 .tt-axis {
@@ -197,10 +197,63 @@
   scrollbar-width: thin;
 }
 
+.tt-board[data-exams] { --exam-row: 94px; }
+.tt-board[data-exams] .tt-day-slots { grid-row: 3 / -1; }
+.tt-exam-axis {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--warning);
+}
+.tt-day-exams {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 4px 8px;
+  overflow-y: auto;
+}
+.tt-day-exam {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: var(--control-radius);
+  box-shadow: var(--raised-sm);
+  background: color-mix(in srgb, #ffcf7d 32%, var(--surface));
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  font-size: 12px;
+}
+.tt-day-exam strong { font-size: 13px; }
+.tt-day-exam time b { font-weight: inherit; display: inline-block; }
+.tt-timed-exam { display: grid; min-width: 0; margin: 4px; }
+.tt-timed-exam .tt-day-exam { align-content: start; }
+.tt-day-exam time { font-weight: 650; color: var(--warning); }
+.tt-day-exam:active { box-shadow: var(--relief-down); }
+.tt-day-exam:hover strong { color: var(--warning); }
+.tt-day-tabs button { position: relative; }
+.tt-exam-mark {
+  position: absolute;
+  right: 5%;
+  top: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+.tt-agenda .tt-day-exam { gap: 5px; padding: 12px 14px; font-size: 13px; }
+.tt-agenda .tt-day-exam strong { font-size: 15px; }
+
 /* 长课名和备注只撑开所在行，整周的分隔线和节次同步对齐。 */
 @supports (grid-template-rows: subgrid) {
+  .tt-board[data-exams] { --exam-row: auto; }
+  .tt-day-exams { overflow: visible; }
   .tt-board {
-    grid-template-rows: var(--heading-height) repeat(var(--periods), minmax(var(--period-height), auto));
+    grid-template-rows: var(--heading-height) var(--exam-row,) repeat(var(--periods), minmax(var(--period-height), auto));
   }
 
   .tt-axis,

@@ -1,5 +1,5 @@
 import { onRefresh, type SyncItem } from "../startup";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useOptionalToast } from "../components/ui";
 import type { PageCache } from "../page-cache";
 
@@ -59,16 +59,25 @@ export function useCachedResource<T>(
   return { ...(state.key === key ? state : { key, data: cache.read(key), loading: enabled, error: "" }), reload, refresh };
 }
 
+function watchClock(refresh: () => void) {
+  let timer: number;
+  function schedule() {
+    timer = window.setTimeout(() => {
+      schedule();
+      refresh();
+    }, 30_000 - Date.now() % 30_000);
+  }
+  schedule();
+  document.addEventListener("visibilitychange", refresh);
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("visibilitychange", refresh);
+  };
+}
+
+// 过渡中快速返回可能复用原页面，渲染时也要重新读取时钟。
+const currentSecond = () => Math.floor(Date.now() / 1000);
 export function useClock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const refresh = () => setNow(new Date());
-    const timer = window.setInterval(refresh, 30_000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, []);
-  return now;
+  const seconds = useSyncExternalStore(watchClock, currentSecond);
+  return useMemo(() => new Date(seconds * 1000), [seconds]);
 }

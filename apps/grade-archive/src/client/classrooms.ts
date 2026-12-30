@@ -12,7 +12,12 @@ export const room = z.object({
   id: z.string().min(1), name: z.string().min(1), kind: z.string(),
   building: z.string().default(""), seats: z.number().nullable(),
 });
-export const rooms = z.object({ rooms: z.array(room) });
+// 旧版保存的空闲结果、教室目录和上次选择也可能带有授课说明。
+function physicalRoom(item: z.infer<typeof room>) {
+  const text = item.name.trim().replace(/^[（(]|[）)]$/g, "").trim();
+  return text !== "同步远程教学" && text !== "由任课教师安排" && !text.startsWith("具体上课安排须登录日新学堂");
+}
+export const rooms = z.object({ rooms: z.array(room).transform(items => items.filter(physicalRoom)) });
 const masks = z.array(z.int().min(0).max(0xffffff).nullable()).min(1).max(7);
 export const schedule = z.object({ date: z.iso.date(), id: z.string(), days: masks, available: masks })
   .refine(s => s.days.length === s.available.length &&
@@ -27,7 +32,7 @@ export type Room = z.infer<typeof room>;
 export type Query = z.infer<typeof query>;
 export const viewCache = pageCache("room-view", z.object({
   day: z.iso.date(), query, byRoom: z.boolean(), campus: z.string(), roomBuilding: z.string().default(""),
-  selected: room.nullable(), week: z.int().nonnegative(),
+  selected: room.nullable().transform(item => item && physicalRoom(item) ? item : null), week: z.int().nonnegative(),
 }));
 
 export const countPeriods = (site: Campus) => site.periods.length || 12;

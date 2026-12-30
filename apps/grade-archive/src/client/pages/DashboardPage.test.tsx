@@ -36,7 +36,6 @@ describe("DashboardPage", () => {
         completedCourseCount: 2,
         totalCourseCount: 3,
         semesters: [],
-        recentCourses: [],
       }), { status: 200, headers: { "content-type": "application/json" } })),
     );
 
@@ -51,7 +50,7 @@ describe("DashboardPage", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
       weightedOnly, weightedAverage: null, includedCredits: 0, weightedPoints: 0,
       pendingCount: 0, completedCourseCount: 0, totalCourseCount: 0,
-      semesters: [], recentCourses: [],
+      semesters: [],
     }), { status: 200, headers: { "content-type": "application/json" } })));
 
     render(<DashboardPage />);

@@ -233,9 +233,9 @@ function CourseLibrary({ status, disabled, submit }: {
         <Action disabled={!status.loggedIn} aria-pressed={!all} onClick={() => setAll(false)}>在学课程 <span>{selected.length}</span></Action>
         <Action disabled={!status.loggedIn} aria-pressed={all} onClick={() => setAll(true)}>全部课程 <span>{status.courses.length}</span></Action>
       </SegmentedControl>
-      <Action className="learning-text-action" disabled={disabled} onClick={() => { setEditing(true); }}>
+      <Button className="learning-pick" disabled={disabled} onClick={() => setEditing(true)}>
         <ListChecks size={16} aria-hidden="true" />选择在学课程
-      </Action>
+      </Button>
       <div className="learning-tools">
         {all ? <CourseSearch query={query} onChange={setQuery} /> : <>
           <Button variant="primary" disabled={disabled || scope === 'none' || !selected.length} onClick={() => start(selected, true)}><Search size={14} />查询在学课程</Button>

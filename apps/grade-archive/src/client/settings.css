@@ -78,6 +78,9 @@
   gap: 16px;
 }
 .update-controls > button { white-space: nowrap; }
+.update-options { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.update-options > .secondary-button { color: var(--accent); }
+.update-summary { font-size: 13px; color: var(--muted); margin: 0; line-height: 1.65; overflow-wrap: anywhere; }
 .update-details { display: grid; gap: 4px; min-width: 0; }
 .update-details strong { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .update-details > span { font-size: 11px; color: var(--muted); line-height: 1.5; }
@@ -88,8 +91,13 @@
 }
 @container (max-width: 540px) {
   .update-controls { grid-template-columns: 1fr 1fr; gap: 12px; }
-  .update-controls button { padding-inline: 6px; }
+  .update-controls button { padding-inline: 10px; }
   .update-controls button:last-child { grid-column: 1 / -1; }
+}
+@container (max-width: 380px) {
+  .update-controls { gap: 10px; }
+  .update-controls button { padding-inline: 10px; font-size: 12px; }
+  .update-options > button { width: 100%; }
 }
 
 .settings-vault-warning { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--warning, #965212); }

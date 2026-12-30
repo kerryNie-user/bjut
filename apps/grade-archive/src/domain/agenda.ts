@@ -57,13 +57,11 @@ export function copyLine(lesson: Lesson, periods: Period[], date: string | null,
     .join(" · ");
 }
 
-// The newest published timetable may start next semester. Only calendars with a
-// known start date can be placed on today's time line.
-export function agendaTerms(terms: TimetableTerm[], today: string) {
+// 教务可能已经发布下学期的课表，总览只取今天实际所在的教学学期。
+export function agendaTerm(terms: TimetableTerm[], today: string) {
   return terms
-    .filter((term) => term.startDate && weekDate(term.startDate, term.maxWeek, 7) >= today)
-    .sort((a, b) => a.startDate!.localeCompare(b.startDate!))
-    .map((term) => term.code);
+    .filter(term => term.startDate && term.startDate <= today && today <= weekDate(term.startDate, term.maxWeek, 7))
+    .sort((a, b) => b.startDate!.localeCompare(a.startDate!))[0]?.code;
 }
 
 export type Appointment = {
@@ -181,6 +179,40 @@ export function activeExams(events: ExamEvent[], now: Date) {
     return !event.date || event.date >= today;
   });
 }
+
+// 部分期末考试在最后一个授课周之后。教务有明确学期，学习通只能按校历日期归属。
+export function examsByWeek(events: ExamEvent[], term: TimetableTerm | undefined, terms: TimetableTerm[]) {
+  const weeks = new Map<number, ExamEvent[]>();
+  if (!term?.startDate) return weeks;
+  const start = term.startDate;
+  const next = terms.flatMap(t => t.startDate && t.startDate > start ? [t.startDate] : []).sort()[0];
+  for (const event of events) {
+    if (!event.date || event.date < start || (next && event.date >= next)) continue;
+    const week = Math.floor((Date.parse(event.date) - Date.parse(start)) / 604800000) + 1;
+    if (week > 60) continue;
+    if (event.source === "教务" && event.termCode) {
+      if (event.termCode !== term.code) continue;
+    } else if (week > term.maxWeek) continue;
+    const entries = weeks.get(week) ?? [];
+    entries.push(event);
+    weeks.set(week, entries);
+  }
+  return weeks;
+}
+
+// 仅当考试的起止时间都与同校区的节次吻合时才占用格子。
+export function examPeriods(event: ExamEvent, periods: Period[]) {
+  if (event.start == null || event.end == null || event.start >= event.end) return null;
+  const start = clockLabel(event.start);
+  const end = clockLabel(event.end);
+  for (const first of periods) {
+    if (first.startTime !== start) continue;
+    const last = periods.find(p => p.campusId === first.campusId && p.endTime === end && p.period >= first.period);
+    if (last) return { key: "exam:" + event.key, startPeriod: first.period, endPeriod: last.period };
+  }
+  return null;
+}
+
 export function visibleDays(collapse: boolean, lessons: Lesson[], events: ExamEvent[], monday: string | null) {
   if (!collapse) return dayNumbers;
   const occupied = new Set(events.map((e) => e.date));

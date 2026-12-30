@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { shanghaiDate, type TimetableView } from "../../domain/timetable";
-import { agendaTerms, classAgenda, examTimeline } from "../../domain/agenda";
+import { shanghaiDate } from "../../domain/timetable";
+import { agendaTerm, classAgenda, examTimeline } from "../../domain/agenda";
 import { taskListSchema, type TaskKind } from "../../domain/learning-tasks";
 import { getExams, getTimetable, snapshots, campusRequest } from "../api";
 import { pageCache } from "../page-cache";
@@ -55,17 +55,17 @@ export function useLearningTasks(kind: TaskKind, enabled = true) {
 }
 
 // The dashboard and timetable read the same snapshots as the full schedule pages.
-export function useSchedulePreview(
+function useSchedulePreview(
   kind: "exams",
   term?: string,
   active?: boolean,
 ): ReturnType<typeof snapshots.exams.read>;
-export function useSchedulePreview(
+function useSchedulePreview(
   kind: "timetable",
   term?: string,
   active?: boolean,
 ): ReturnType<typeof snapshots.timetable.read>;
-export function useSchedulePreview(kind: "exams" | "timetable", term?: string, active = true) {
+function useSchedulePreview(kind: "exams" | "timetable", term?: string, active = true) {
   const cache = snapshots[kind];
   const [record, setRecord] = useState(() => ({ term, data: cache.read(term) }));
   useEffect(() => {
@@ -113,53 +113,22 @@ export function useSchedulePreview(kind: "exams" | "timetable", term?: string, a
   }, [active, kind, term]);
   return record.term === term ? record.data : cache.read(term);
 }
-// Read adjacent semesters from the local service, without launching another
-// remote sync or changing the semester selected by the user.
-export function useClassAgenda(view: TimetableView | null, now: Date) {
-  const date = shanghaiDate(now);
-  const codes = useMemo(
-    () => agendaTerms(view?.terms ?? [], date).filter((code) => code !== view?.snapshot?.term.code),
-    [view, date],
-  );
-  const cache = snapshots.timetable;
-  const cached = useMemo(
-    () => codes.map((code) => cache.read(code)?.snapshot).filter((snapshot) => snapshot != null),
-    [cache, codes],
-  );
-  const [extra, setExtra] = useState({ codes, values: cached });
-  useEffect(() => {
-    if (!codes.length) return;
-    let active = true;
-    void Promise.all(
-      codes.map(async (code) => {
-        const prior = cached.find((item) => item.term.code === code);
-        try {
-          const value = await getTimetable(code);
-          if (active && value.snapshot?.term.code === code) {
-            cache.write(value, code);
-            return value.snapshot;
-          }
-        } catch {
-          /* Offline calendars keep their previous data. */
-        }
-        return prior;
-      }),
-    ).then((results) => {
-      if (active) setExtra({ codes, values: results.filter((snapshot) => snapshot != null) });
-    });
-    return () => {
-      active = false;
-    };
-  }, [cache, codes, cached]);
-  const others = extra.codes === codes ? extra.values : cached;
+// 只补读正在授课的学期，不能把下一学期的第一节课当作近期安排。
+export function useClassAgenda(enabled: boolean, now: Date) {
+  const view = useSchedulePreview("timetable", undefined, enabled);
+  const term = enabled ? agendaTerm(view?.terms.length ? view.terms : view?.snapshot ? [view.snapshot.term] : [], shanghaiDate(now)) : undefined;
+  const other = useSchedulePreview("timetable", term, !!term && term !== view?.snapshot?.term.code);
+  const calendar = view?.snapshot?.term.code === term ? view?.snapshot : other?.snapshot;
   return useMemo(() => {
-    const all = view?.snapshot ? [view.snapshot, ...others] : others;
-    return { ...classAgenda(all, now), hasCalendar: all.some((item) => !!item.term.startDate) };
-  }, [view, others, now]);
+    const { today, next } = classAgenda(term && calendar?.term.code === term ? [calendar] : [], now);
+    const hasLessons = !!next || today.some(item => item.end == null || item.end > now.valueOf());
+    return { today, next, hasLessons, term };
+  }, [calendar, term, now]);
 }
 
 export function useExamPreview(active = true, term?: string) {
   const school = useSchedulePreview("exams", term, active);
   const tasks = useLearningTasks("exam", active);
-  return active ? examTimeline(school?.exams ?? [], tasks.data?.items ?? [], school?.termCode) : [];
+  const official = !term || term === school?.termCode ? school?.exams : null;
+  return active ? examTimeline(official ?? [], tasks.data?.items ?? [], school?.termCode) : [];
 }

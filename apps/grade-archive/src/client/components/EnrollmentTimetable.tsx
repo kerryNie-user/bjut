@@ -2,6 +2,7 @@ import { ArrowUpRight, BookOpen, CalendarDays, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { weekdays } from "../../domain/agenda";
 import { classBands, type Enrollment, type EnrollmentSchedule } from "../../domain/enrollment";
+import { snapshots } from "../api";
 import { useEnrollment } from "../hooks/useEnrollment";
 import { StudyPlan } from "./StudyPlan";
 import { Action, Button, Disclosure, DisclosureTitle, IconButton, Panel, PanelHeading, Select } from "./ui";
@@ -87,22 +88,38 @@ function Calendar({ timetable, week }: { timetable: EnrollmentSchedule; week: nu
   </div>;
 }
 
+// 选课窗口关闭时可把同学期的周课表缩为参考。仅在视图中使用，不能替代教务已选记录。
+function cachedCalendar(term: string): EnrollmentSchedule | null {
+  const snapshot = snapshots.timetable.read(term)?.snapshot ?? snapshots.timetable.read()?.snapshot;
+  if (!snapshot || (term && snapshot.term.code !== term)) return null;
+  return {
+    checkedAt: snapshot.revision.observedAt,
+    weeks: snapshot.term.maxWeek,
+    periods: Math.max(1, ...snapshot.periods.map(p => p.period), ...snapshot.lessons.map(l => l.endPeriod ?? 0)),
+    courses: snapshot.lessons.map(({ name, day, startPeriod, endPeriod, weeks }) => ({
+      name,
+      meetings: day && startPeriod && endPeriod ? [{ day, first: startPeriod, last: endPeriod, weeks }] : [],
+    })),
+  };
+}
+
 export function EnrollmentTimetable({ data }: { data: Enrollment }) {
   const { busy, error, run } = useEnrollment();
-  const timetable = data.timetable;
+  const timetable = useMemo(() => data.timetable ?? cachedCalendar(data.term), [data.timetable, data.term]);
   const locked = !!busy || !!error;
   const attempted = useRef("");
   const [week, setWeek] = useState(0);
   const current = timetable && week <= timetable.weeks ? week : 0;
   useEffect(() => {
-    if (locked || timetable || data.notice || !data.checkedAt || !data.term || attempted.current === data.term) return;
+    if (locked || data.timetable || data.notice || !data.checkedAt || !data.term || attempted.current === data.term) return;
     attempted.current = data.term;
     void run({ action: "timetable" });
-  }, [locked, data.notice, data.checkedAt, data.term, timetable, run]);
+  }, [locked, data.notice, data.checkedAt, data.term, data.timetable, run]);
   const refreshing = busy === "timetable";
-  return <Panel className="enroll-calendar" aria-label="已选课表">
+  const title = timetable && !data.timetable ? "课表参考" : "已选课表";
+  return <Panel className="enroll-calendar" aria-label={title}>
     <PanelHeading>
-      <h3>已选课表</h3>
+      <h3>{title}</h3>
       <div className="enroll-tools">
         {timetable && <Select aria-label="已选周次" value={String(current)}
           onChange={v => setWeek(Number(v))} options={Array.from({ length: timetable.weeks + 1 }, (_, i) =>

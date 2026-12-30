@@ -36,20 +36,20 @@ test("首次连接先展示引导，失败可重试，完成后重开跳过引�
   await expect(password).toHaveValue("");
   await password.fill("fixture-password");
   await password.press("Enter");
-  await expect(page.getByRole("heading", { name: "成绩总览" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain("fixture-password");
   await page.route("**/api/settings", route => route.fulfill({ json: {
     username: "student", hasPassword: true, syncTime: "08:30", baseUrl: "https://jwglxt.bjut.edu.cn/",
     localDomain: "bjut.com", weightedOnly: false,
   } }));
   await page.reload();
-  await expect(page.getByRole("heading", { name: "成绩总览" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
   expect(attempts).toBe(2);
 });
 
 test("views grade history and exposes local workflows", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "成绩总览" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
   await expect(page.getByText("最新排名")).not.toBeVisible();
 
   await page.getByRole("link", { name: "成绩明细" }).click();
@@ -271,6 +271,10 @@ test("学习通跨刷新记住下载范围和勾选，只提交所选文件", as
   await page.goto("/learning");
   const option = (name: string) => page.getByRole("checkbox", { name, exact: true });
   const content = button("查询与下载内容");
+  const picker = button("选择在学课程");
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveCSS("padding-inline-start", /^(1[2-9]|[2-9]\d)px$/);
+  await expect(picker).toHaveCSS("padding-inline-end", /^(1[2-9]|[2-9]\d)px$/);
   await expect(option("资料")).toHaveCount(0);
   await content.click();
   await option("资料").uncheck();
@@ -319,7 +323,7 @@ test("总览准备期间圆环不会提前出现在旧页面上", async ({ page 
   });
   await page.route("**/api/dashboard", route => route.fulfill({ json: {
     weightedOnly: true, weightedAverage: 82, includedCredits: 5, weightedPoints: 410, pendingCount: 0,
-    completedCourseCount: 2, totalCourseCount: 2, recentCourses: [], semesters: [],
+    completedCourseCount: 2, totalCourseCount: 2, semesters: [],
   } }));
   await page.goto("/courses");
   await page.getByRole("link", { name: "总览" }).click();
@@ -345,7 +349,7 @@ test("学期加权与按学分累计值分开，断网刷新保留上次的数�
   });
   await page.route("**/api/dashboard", route => offline ? route.abort() : route.fulfill({ json: {
     weightedOnly: true, weightedAverage: 82, includedCredits: 5, weightedPoints: 410, pendingCount: 0,
-    completedCourseCount: 2, totalCourseCount: 2, recentCourses: [],
+    completedCourseCount: 2, totalCourseCount: 2,
     semesters: [semester("2025-2026-1", 4, 80), semester("2025-2026-2", 1, 90)],
   } }));
   await page.goto("/");
@@ -489,7 +493,7 @@ test("重新打开后直接恢复上次页面，第一次导航和回到总览�
   await expect(active).toHaveAttribute("data-view", "/courses");
   await page.getByRole("link", { name: "总览", exact: true }).click();
   await expect(active).toHaveAttribute("data-view", "/");
-  await expect(page.getByRole("heading", { name: "成绩总览" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
 });
 
 test("课表合并每两节的起止时间，单节课和跨组连堂仍按实际节次排列", async ({ page }) => {
@@ -617,7 +621,7 @@ test("排名曲线和明细均截至开学前一学期，离线重开保留筛�
   let offline = false;
   await page.route("**/api/dashboard", route => offline ? route.abort() : route.fulfill({ json: {
     weightedOnly: true, weightedAverage: 89, includedCredits: 2, weightedPoints: 178, pendingCount: 0,
-    completedCourseCount: 2, totalCourseCount: 2, recentCourses: [],
+    completedCourseCount: 2, totalCourseCount: 2,
     semesters: [earlier, row].map(({ termCode }, i) => ({
       termCode, termName: termCode, weightedPoints: 88 + i * 2, includedCredits: 1, weightedAverage: 88 + i * 2,
       completedCourseCount: 1, totalCourseCount: 1, pendingCount: 0,
@@ -649,6 +653,8 @@ test("排名曲线和明细均截至开学前一学期，离线重开保留筛�
   await summary.click({ position: { x: 4, y: toggle.height / 2 } });
   await expect(summary).toHaveAttribute("aria-expanded", "true");
   await expect(rows.first()).toBeVisible();
+  await expect(page.locator(".grade-rankings table")).not.toContainText(/排名百分比|7\.00%/);
+  await expect(rows.first().getByRole("cell")).toHaveCount(5);
   await summary.click({ position: { x: toggle.width - 4, y: toggle.height / 2 } });
   await expect(rows.first()).toBeHidden();
   await summary.press("Enter");
@@ -679,7 +685,7 @@ test("排名曲线和明细均截至开学前一学期，离线重开保留筛�
   await expect(type).toHaveAttribute("aria-expanded", "false");
   await choose("截至学期", "2025–2026 秋季");
   await expect(rows).toHaveCount(1);
-  await expect(rows.locator("td")).toHaveCount(6);
+  await expect(rows.locator("td")).toHaveCount(5);
   await expect(rows).toContainText("7 / 100");
   await expect(rows).toContainText("2 / 29");
   await choose("排名指标", "加权绩点");
@@ -694,6 +700,7 @@ test("排名曲线和明细均截至开学前一学期，离线重开保留筛�
   await page.reload();
   await expect(rows).toContainText("2026-03-30");
   await expect(rows).toContainText("3.88");
+  await expect(rows).not.toContainText("%");
   await summary.click();
   const through = page.getByRole("combobox", { name: "截至学期" });
   await expect(through).toContainText("2025–2026 秋季");
@@ -755,6 +762,59 @@ test("检查、下载与安装可独立操作，刷新后仍能离线安装上�
   data.phase = "idle"; data.ready = null; data.latest = null; data.error = null;
   await expect(panel).toContainText("当前版本 v0.4.0");
   await expect(install).toBeDisabled();
+});
+
+test("更新简介、旧版下载与二次确认回退不影响待安装的新版", async ({ page }) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const actions: unknown[] = [];
+  const data = {
+    current: "0.7.0", latest: "0.8.0", ready: "0.8.0", summary: "新版增加了课表筛选。",
+    size: 80, received: 0, phase: "idle", checkedAt: null, error: null,
+    rollbackReady: null as string | null, rollbackTarget: null as string | null, rollbackSize: 20,
+  };
+  await page.route("**/api/updates", r => r.fulfill({ json: data }));
+  await page.route("**/api/updates/rollback/*", r => {
+    const req = r.request();
+    expect(req.headers()["x-csrf-token"]).toBeTruthy();
+    const action = req.url().split("/").at(-1);
+    if (req.postDataJSON().version === "0.5.1") {
+      return r.fulfill({ status: 502, json: { code: "UPDATE_NETWORK", message: "无法下载该版本" } });
+    }
+    actions.push([action, req.postDataJSON()]);
+    data.rollbackTarget = "0.6.0";
+    data.phase = action === "download" ? "downloading" : "installing";
+    data.received = 10;
+    return r.fulfill({ status: 202 });
+  });
+  await page.goto("/settings");
+  const panel = page.locator("#software-updates");
+  await expect(panel).toContainText(data.summary);
+  await button("更新简介与回退").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("当前版本");
+  await expect(button("下载 v0.7.0")).toHaveCount(0);
+  await button("下载 v0.5.1").click();
+  await expect(dialog.getByRole("alert")).toContainText("无法下载该版本");
+  await button("下载 v0.6.0").click();
+  await expect(dialog).toContainText("50%");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(button("下载 v0.6.1")).toBeDisabled();
+  data.rollbackReady = data.rollbackTarget;
+  data.rollbackTarget = null;
+  data.phase = "idle";
+  await expect(button("回退到 v0.6.0")).toBeEnabled();
+  await page.reload();
+  await expect(panel).toContainText("已下载 v0.8.0");
+  await button("更新简介与回退").click();
+  await button("回退到 v0.6.0").click();
+  await expect(dialog).toContainText("备份本机数据库");
+  await expect(dialog).toContainText("共用一套");
+  await button("取消").click();
+  expect(actions).toEqual([["download", { version: "0.6.0" }]]);
+  await button("回退到 v0.6.0").click();
+  await button("确认回退").click();
+  await expect(panel).toContainText("正在回退到 v0.6.0");
+  expect(actions.at(1)).toEqual(["install", { version: "0.6.0", confirm: true }]);
 });
 
 test("章节正文就地展开，空目录不显示，窄屏数量和操作不相交", async ({ page }) => {

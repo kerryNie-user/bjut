@@ -85,7 +85,7 @@ export function LearningFolders(props: Props) {
     {course
       ? <IconButton aria-label={"重命名" + course.name + "及目录"} title="重命名课程及目录"
           className="learning-rename" disabled={disabled} onClick={() => setOpen(true)}><Pencil size={14} /></IconButton>
-      : <Action className="learning-text-action learning-default-dirs" disabled={disabled} onClick={() => setOpen(true)}>
+      : <Action className="learning-text-action" disabled={disabled} onClick={() => setOpen(true)}>
           <FolderCog size={16} aria-hidden="true" />目录命名
         </Action>}
     {open && <Editor {...props} close={() => setOpen(false)} />}

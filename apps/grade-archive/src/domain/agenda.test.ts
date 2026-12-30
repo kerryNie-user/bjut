@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   activeExams,
-  agendaTerms,
+  agendaTerm,
+  examsByWeek,
+  examPeriods,
   classAgenda,
   copyLine,
   examTimeline,
@@ -9,7 +11,7 @@ import {
   visibleDays,
 } from "./agenda.js";
 import { matchingTasks, type LearningTask } from "./learning-tasks.js";
-import type { TimetableData } from "./timetable.js";
+import { lessonLanes, type TimetableData } from "./timetable.js";
 
 const course = {
   name: "课程1",
@@ -65,13 +67,48 @@ describe("学期日程", () => {
       term: { ...data.term, code: "2026-2027-2", semester: 2, startDate: "2027-02-22" },
     };
     const calendars = [next.term, { ...next.term, startDate: null }, data.term];
-    expect(agendaTerms(calendars, "2026-12-28")).toEqual(["2026-2027-1", "2026-2027-2"]);
-    expect(agendaTerms(calendars, "2027-01-12")).toEqual(["2026-2027-2"]);
+    expect(agendaTerm(calendars, "2026-12-28")).toBe("2026-2027-1");
+    expect(agendaTerm(calendars, "2027-01-12")).toBeUndefined();
+    expect(agendaTerm(calendars, "2027-02-22")).toBe("2026-2027-2");
     const during = classAgenda([next, data], new Date("2026-12-28T00:42:00Z"));
     expect(during.today[0]).toMatchObject({ termCode: "2026-2027-1", ongoing: true });
     expect(during.next).toMatchObject({ termCode: "2026-2027-2", date: "2027-02-22" });
     expect(classAgenda([next, data], new Date("2026-12-20T16:07:00Z")).next?.date).toBe("2026-12-21");
     expect(classAgenda([next, data], new Date("2027-01-11T16:00:00Z")).today).toEqual([]);
+  });
+  it("期末可单独成周，同日多场按时间排列，待定和跨学期考试不占格", () => {
+    const following = { ...data.term, startDate: "2027-02-22", code: "2026-2027-2" };
+    const events = [
+      ...examTimeline([
+        { ...exam, name: "期末", time: "2027-01-04 09:00-11:00" },
+        { ...exam, name: "开学前", time: "2026-12-20" },
+        { ...exam, name: "时间待定", time: "待定" },
+        { ...exam, name: "下个学期", time: "2027-02-22" },
+        exam,
+      ], [
+        { ...task, title: "线上", at: "2026-12-27T00:15:00Z" },
+        { ...task, title: "假期", at: "2027-01-04T00:15:00Z" },
+      ], data.term.code),
+      ...examTimeline([exam], [], following.code),
+    ];
+    const weeks = examsByWeek(events, data.term, [data.term, following]);
+    expect([...weeks.keys()]).toEqual([1, 3]);
+    expect(weeks.get(1)?.map(e => e.title)).toEqual(["线上", "课程1"]);
+    expect(weeks.get(3)?.map(e => e.title)).toEqual(["期末"]);
+    expect(examsByWeek(events, { ...data.term, startDate: null }, []).size).toBe(0);
+  });
+  it("两端时间与同一校区的节次匹配才放入对应课表格，重叠课程各占一列", () => {
+    const [exact, offGrid, noEnd] = examTimeline([
+      { ...exam, time: "2026-12-27 08:00–09:35" },
+      { ...exam, time: "2026-12-27 08:10–09:35" },
+      { ...exam, time: "2026-12-27 08:50" },
+    ], []);
+    const range = examPeriods(exact!, data.periods)!;
+    expect(range).toMatchObject({ startPeriod: 1, endPeriod: 2 });
+    expect(lessonLanes([course, range]).columns).toBe(2);
+    expect(examPeriods(offGrid!, data.periods)).toBeNull();
+    expect(examPeriods(noEnd!, data.periods)).toBeNull();
+    expect(examPeriods(exact!, [data.periods[0]!, { ...data.periods[1]!, campusId: "2" }])).toBeNull();
   });
   it("copies only the public class facts", () => {
     expect(copyLine(course, data.periods, "2026-12-21", 1)).toEqual(

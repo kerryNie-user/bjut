@@ -1,4 +1,5 @@
 mod manifest;
+mod rollback;
 #[cfg(test)]
 mod tests;
 mod transfer;
@@ -37,6 +38,7 @@ struct Saved {
     prompted: Option<String>,
     latest: Option<Signed>,
     ready: Option<Signed>,
+    rollback: Option<Signed>,
 }
 
 #[derive(Default)]
@@ -44,6 +46,8 @@ struct Progress {
     phase: Option<&'static str>,
     error: Option<String>,
     received: u64,
+    rollback_target: Option<String>,
+    rollback_size: u64,
 }
 
 pub struct Updates {
@@ -58,6 +62,29 @@ enum Task {
     Daily,
     Download,
     Install,
+    DownloadPrevious,
+    InstallPrevious,
+}
+
+#[derive(Clone, Copy)]
+enum Channel {
+    Upgrade,
+    Previous,
+}
+
+impl Channel {
+    fn accepts(self, package: &Package) -> bool {
+        match self {
+            Self::Upgrade => package.newer(),
+            Self::Previous => rollback::allowed(&package.version),
+        }
+    }
+    fn slot(self, saved: &mut Saved) -> &mut Option<Signed> {
+        match self {
+            Self::Upgrade => &mut saved.ready,
+            Self::Previous => &mut saved.rollback,
+        }
+    }
 }
 
 impl Updates {
@@ -71,16 +98,18 @@ impl Updates {
             state.latest = None;
             state.checked = None;
         }
-        if let Some(saved) = &state.ready {
+        for channel in [Channel::Upgrade, Channel::Previous] {
+            let Some(saved) = channel.slot(&mut state) else {
+                continue;
+            };
             let package = saved.verify().ok();
-            if !package
-                .as_ref()
-                .is_some_and(|p| p.newer() && p.validate(&folder.join(&p.asset.name)).is_ok())
-            {
-                if let Some(p) = package {
+            if !package.as_ref().is_some_and(|p| {
+                channel.accepts(p) && p.validate(&folder.join(&p.asset.name)).is_ok()
+            }) {
+                if let Some(p) = package.filter(|p| p.version == CURRENT || channel.accepts(p)) {
                     let _ = fs::remove_file(folder.join(p.asset.name));
                 }
-                state.ready = None;
+                *channel.slot(&mut state) = None;
                 let _ = save(&folder, &state);
             }
         }
@@ -110,14 +139,21 @@ impl Updates {
             .ready
             .and_then(|s| s.verify().ok())
             .filter(Package::newer);
+        let previous = state
+            .rollback
+            .and_then(|s| s.verify().ok())
+            .filter(|p| Channel::Previous.accepts(p));
         let progress = self.progress.lock();
         json!({"current":CURRENT,"autoInstall":state.auto_install,"latest":latest.as_ref().map(|p|&p.version),
+          "summary":latest.as_ref().map(|p|&p.summary),
+          "rollbackReady":previous.map(|p|p.version),"rollbackTarget":progress.rollback_target,
+          "rollbackSize":progress.rollback_size,
           "size":latest.map(|p|p.asset.size).unwrap_or_default(), "ready":ready.map(|p|p.version),
           "checkedAt":state.checked, "phase":progress.phase.unwrap_or("idle"),
           "received":progress.received,"error":progress.error})
     }
 
-    fn begin(&self, task: Task) -> Result<()> {
+    fn begin(&self, task: Task, expected: &str) -> Result<()> {
         let mut p = self.progress.lock();
         if p.phase.is_some() {
             return Err(Error::conflict("已有更新任务在运行"));
@@ -125,9 +161,11 @@ impl Updates {
         *p = Progress {
             phase: Some(match task {
                 Task::Check | Task::Daily => "checking",
-                Task::Download => "downloading",
-                Task::Install => "installing",
+                Task::Download | Task::DownloadPrevious => "downloading",
+                Task::Install | Task::InstallPrevious => "installing",
             }),
+            rollback_target: matches!(task, Task::DownloadPrevious | Task::InstallPrevious)
+                .then(|| expected.to_owned()),
             ..Progress::default()
         };
         Ok(())
@@ -157,19 +195,31 @@ impl Updates {
         })
     }
 
-    async fn pull(&self) -> Result<()> {
-        let (signed, ready) = {
-            let s = self.state.lock();
-            (s.latest.clone(), s.ready.clone())
-        };
-        let Some(signed) = signed else {
-            return Err(Error::conflict("请先检查更新"));
+    async fn pull(&self, channel: Channel, expected: &str) -> Result<()> {
+        let signed = match channel {
+            Channel::Upgrade => self
+                .state
+                .lock()
+                .latest
+                .clone()
+                .ok_or_else(|| Error::conflict("请先检查更新"))?,
+            Channel::Previous => transfer::check(Some(expected)).await?,
         };
         let package = signed.verify()?;
-        if !package.newer() {
-            return Ok(());
+        match channel {
+            Channel::Upgrade if !package.newer() => return Ok(()),
+            Channel::Previous => {
+                if package.version != expected || !channel.accepts(&package) {
+                    return Err(invalid());
+                }
+                self.progress.lock().rollback_size = package.asset.size;
+            }
+            _ => {}
         }
-        let old = ready.and_then(|s| s.verify().ok());
+        let old = channel
+            .slot(&mut self.state.lock())
+            .as_ref()
+            .and_then(|s| s.verify().ok());
         if old.as_ref() == Some(&package)
             && package
                 .validate(&self.folder.join(&package.asset.name))
@@ -179,7 +229,7 @@ impl Updates {
         }
         self.progress.lock().phase = Some("downloading");
         transfer::download(self, &package).await?;
-        self.edit(|s| s.ready = Some(signed))?;
+        self.edit(|s| *channel.slot(s) = Some(signed))?;
         if let Some(old) = old.filter(|p| p.asset.name != package.asset.name) {
             let _ = fs::remove_file(self.folder.join(old.asset.name));
         }
@@ -187,21 +237,19 @@ impl Updates {
     }
 
     // 安装只读已下载并签名的本地清单，离线也能安装。请求不接受路径或 URL。
-    fn verified(&self, expected: &str) -> Result<PathBuf> {
-        let saved = self
-            .state
-            .lock()
-            .ready
+    fn verified(&self, channel: Channel, expected: &str) -> Result<PathBuf> {
+        let saved = channel
+            .slot(&mut self.state.lock())
             .clone()
             .ok_or_else(|| Error::conflict("请先下载更新"))?;
         let package = saved.verify()?;
-        if !package.newer() || package.version != expected {
+        if !channel.accepts(&package) || package.version != expected {
             return Err(Error::conflict("安装版本已变化，请重新确认"));
         }
         let path = self.folder.join(package.asset.name.as_str());
         if let Err(error) = package.validate(&path) {
             self.edit(|s| {
-                s.ready = None;
+                *channel.slot(s) = None;
             })?;
             return Err(error);
         }
@@ -215,14 +263,18 @@ fn save(folder: &Path, state: &Saved) -> Result<()> {
 
 async fn execute(app: &App, task: Task, expected: &str) -> Result<()> {
     let manager = &app.updates;
+    let channel = match task {
+        Task::DownloadPrevious | Task::InstallPrevious => Channel::Previous,
+        _ => Channel::Upgrade,
+    };
     if matches!(task, Task::Daily | Task::Check) {
-        manager.accept(transfer::check().await?)?;
+        manager.accept(transfer::check(None).await?)?;
     }
-    if matches!(task, Task::Daily | Task::Download) {
-        manager.pull().await?;
+    if matches!(task, Task::Daily | Task::Download | Task::DownloadPrevious) {
+        manager.pull(channel, expected).await?;
     }
-    if matches!(task, Task::Install) {
-        let path = manager.verified(expected)?;
+    if matches!(task, Task::Install | Task::InstallPrevious) {
+        let path = manager.verified(channel, expected)?;
         if app.academics.busy()
             || app.learning.busy()
             || app.network.busy()
@@ -232,7 +284,11 @@ async fn execute(app: &App, task: Task, expected: &str) -> Result<()> {
                 "正在同步、联网或下载，请等待任务结束后再安装",
             ));
         }
-        platform::install_update(&path).await?;
+        let launch = platform::install_update(&path);
+        match channel {
+            Channel::Previous => rollback::install(app, expected, launch).await?,
+            Channel::Upgrade => launch.await?,
+        }
         // 安装器接管后，新进程会立刻显示新版本。用户取消时保留已下载的包。
         tokio::time::sleep(Duration::from_secs(120)).await;
         return Err(Error::conflict("尚未完成安装，可重新打开安装器"));
@@ -241,7 +297,7 @@ async fn execute(app: &App, task: Task, expected: &str) -> Result<()> {
 }
 
 fn run(app: App, task: Task, expected: String) -> Result<()> {
-    app.updates.begin(task)?;
+    app.updates.begin(task, &expected)?;
     tokio::spawn(async move {
         let result = execute(&app, task, &expected).await;
         app.updates.finish(result);
@@ -250,7 +306,7 @@ fn run(app: App, task: Task, expected: String) -> Result<()> {
 }
 
 pub async fn automatic(app: &App) -> Result<()> {
-    app.updates.begin(Task::Daily)?;
+    app.updates.begin(Task::Daily, "")?;
     let result = execute(app, Task::Daily, "").await;
     app.updates.finish(result.clone());
     result?;
@@ -279,7 +335,13 @@ pub fn routes() -> Router<App> {
                 let enabled = body["enabled"]
                     .as_bool()
                     .ok_or_else(|| Error::invalid("自动安装设置无效"))?;
-                app.updates.edit(|s| s.auto_install = enabled)?;
+                {
+                    let progress = app.updates.progress.lock();
+                    if progress.rollback_target.is_some() {
+                        return Err(Error::conflict("请等待回退任务结束"));
+                    }
+                    app.updates.edit(|s| s.auto_install = enabled)?;
+                }
                 Ok::<_, Error>(Json(app.updates.view()))
             }),
         )
@@ -300,6 +362,23 @@ pub fn routes() -> Router<App> {
                     return Err(Error::conflict("没有可下载的新版本"));
                 }
                 run(app, Task::Download, String::new()).map(|_| StatusCode::ACCEPTED)
+            }),
+        )
+        .route(
+            "/api/updates/rollback/download",
+            post(|State(app): State<App>, Input(body): Input| async move {
+                let expected = rollback::requested(&body, false)?;
+                run(app, Task::DownloadPrevious, expected).map(|_| StatusCode::ACCEPTED)
+            }),
+        )
+        .route(
+            "/api/updates/rollback/install",
+            post(|State(app): State<App>, Input(body): Input| async move {
+                let expected = rollback::requested(&body, true)?;
+                if app.updates.view()["rollbackReady"] != expected {
+                    return Err(Error::conflict("请先下载要回退的版本"));
+                }
+                run(app, Task::InstallPrevious, expected).map(|_| StatusCode::ACCEPTED)
             }),
         )
         .route(

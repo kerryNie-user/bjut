@@ -132,6 +132,10 @@ export function ExamsPage() {
             aria-label="学期"
             value={term ?? data?.termCode ?? ""}
             onChange={(value) => {
+              const url = new URL(location.href);
+              url.searchParams.delete("course");
+              url.searchParams.set("term", value);
+              history.replaceState(history.state, "", url);
               const current = value === data?.currentTerm;
               select(current ? undefined : value);
               setRequest(current ? { automatic: true } : { term: value, automatic: true });
@@ -155,7 +159,9 @@ export function ExamsPage() {
             ]}
             onChange={(v) => {
               if (target) {
-                history.replaceState(history.state, "", location.pathname);
+                const url = new URL(location.href);
+                url.searchParams.delete("course");
+                history.replaceState(history.state, "", url);
               }
               setSource(v as typeof source);
             }}

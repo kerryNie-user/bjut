@@ -17,7 +17,9 @@ const assets = packages.map(path => {
   return { name, size: data.length, sha256 };
 });
 if (!assets.length || new Set(assets.map(item => item.name)).size !== assets.length) throw Error("请传入各平台的安装包，每个平台限一个");
-const bytes = Buffer.from(JSON.stringify({ version, assets }));
+const summary = JSON.parse(readFileSync(join(root, "src/domain/release-notes.json"), "utf8"))[version];
+if (!summary?.trim()) throw Error("当前版本缺少更新简介");
+const bytes = Buffer.from(JSON.stringify({ version, assets, summary }));
 const key = readFileSync(process.env.BJUT_RELEASE_KEY ?? join(homedir(), ".config/bjut-release/signing.pem"));
 const signature = sign("sha256", bytes, key);
 const publicKey = readFileSync(join(root, "backend/src/updates/public.pem"));

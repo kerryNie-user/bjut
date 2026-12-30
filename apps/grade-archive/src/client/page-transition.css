@@ -48,25 +48,26 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .view-layer[data-phase="leaving"] { animation: view-sink 264ms both; }
-  .view-layer[data-phase="entering"] {
+  .view-stack:not([data-shared]) > .view-layer[data-phase="leaving"] { animation: view-sink 264ms both; }
+  .view-stack:not([data-shared]) > .view-layer[data-phase="entering"] {
     animation: view-rise 480ms both;
     background: var(--surface);
   }
   @supports (mask-image: linear-gradient(black, transparent)) {
-    .page > .view-stack > .view-layer[data-phase="entering"] {
+    .page > .view-stack:not([data-shared]) > .view-layer[data-phase="entering"] {
       mask-image: linear-gradient(#000 48%, transparent 52%);
       mask-size: 100% 360%;
       mask-repeat: no-repeat;
     }
   }
-  .view-layer[data-phase="leaving"] :where(.panel, .tt-desktop, .tt-mobile, .error-state) {
+  .view-stack:not([data-shared]) > .view-layer[data-phase="leaving"] :where(.panel, .tt-desktop, .tt-mobile, .error-state) {
     animation: soften-edge 245ms ease-in both;
   }
-  .view-layer[data-phase="entering"] :where(.panel, .tt-desktop, .tt-mobile, .error-state) {
+  .view-stack:not([data-shared]) > .view-layer[data-phase="entering"] :where(.panel, .tt-desktop, .tt-mobile, .error-state) {
     animation: form-edge 450ms var(--relief-ease) both;
   }
 }
+.view-stack[data-shared] > .view-layer[data-phase="leaving"] { z-index: 1; opacity: 1; }
 
 /* The outgoing surface remains solid until the incoming one starts covering it. */
 @keyframes view-sink {

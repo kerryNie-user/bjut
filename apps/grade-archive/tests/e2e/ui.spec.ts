@@ -45,7 +45,7 @@ test("桌面侧栏随可用高度排布，短窗口无滚动条仍能键盘访�
   await page.goto("/example/enrollment");
   const rail = page.locator(".sidebar");
   const links = rail.getByRole("link");
-  await expect(links).toHaveCount(10);
+  await expect(links).toHaveCount(8);
   for (const [width, height] of [[1470, 900], [1470, 792], [1728, 781], [1440, 720],
     [1024, 700], [825, 650], [1440, 604], [1024, 420], [844, 390]] as const) {
     await page.setViewportSize({ width, height });
@@ -63,7 +63,7 @@ test("桌面侧栏随可用高度排布，短窗口无滚动条仍能键盘访�
   }
   await page.setViewportSize({ width: 1024, height: 420 });
   await links.first().focus();
-  for (let i = 1; i < 10; i++) {
+  for (let i = 1; i < 8; i++) {
     await page.keyboard.press(nextControl(browserName));
     await expect(links.nth(i)).toBeFocused();
   }
@@ -229,7 +229,7 @@ test("第二学期开学日期未知也能收起周末，学习通查询和教�
   await expect(page.locator(".tt-day")).toHaveCount(5);
 });
 
-test("标题变长时折叠气泡，缩短后恢复，更多列表支持键盘和外部点击", async ({ page }) => {
+test("课表视图和长标题都给通知留出空间，更多列表支持键盘和外部点击", async ({ page }) => {
   await page.setViewportSize({ width: 1110, height: 750 });
   await page.goto("/example/timetable");
   await expect(page.locator(".tt-desktop, .tt-mobile").filter({ visible:true }).first()).toBeVisible();
@@ -244,8 +244,13 @@ test("标题变长时折叠气泡，缩短后恢复，更多列表支持键盘�
     .evaluate((el) => {
       for (let i = 0; i < 14; i++) (el as { click: () => void }).click();
     });
-  await expect(visible).toHaveCount(3);
+  await expect(visible).toHaveCount(2);
   const fixed = await visible.first().boundingBox();
+  const views = (await page.locator(".schedule-views").boundingBox())!;
+  expect((await more.boundingBox())!.x).toBeGreaterThan(views.x + views.width);
+  await nav("总览").click();
+  await expect(visible).toHaveCount(3);
+  expect(await visible.first().boundingBox()).toEqual(fixed);
   await nav("学习通资料").click();
   await expect(page.locator(".topbar h2")).toHaveText("学习通资料");
   await expect(visible).toHaveCount(2);
@@ -264,6 +269,8 @@ test("标题变长时折叠气泡，缩短后恢复，更多列表支持键盘�
   await more.click();
   await nav("课表").click();
   await expect(list).toHaveCount(0);
+  await expect(visible).toHaveCount(2);
+  await page.setViewportSize({ width: 1280, height: 750 });
   await expect(visible).toHaveCount(3);
   await page.setViewportSize({ width: 320, height: 670 });
   await expect(more).toHaveAccessibleName("更多通知（13 条）");
@@ -726,6 +733,59 @@ const classroomOptions = {
 };
 const exampleRoom = { name: "1教203", id: "203", building: "1教", kind: "多媒体", seats: 80 };
 
+test("选课读取缓慢时保留整张课表，关闭时只用同学期缓存作参考，快速切换只留目标页", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.clock.setFixedTime(new Date("2026-12-28T09:00:00+08:00"));
+  const term = { code: "2026-2027-1", year: 2026, semester: 1, startDate: "2026-12-28", maxWeek: 16 };
+  const revision = { id: 1, termCode: term.code, observedAt: stamp, lessonCount: 1, added: 1, removed: 0 };
+  await page.route("**/api/timetable**", r => r.fulfill({ json: {
+    currentTerm: term.code, terms: [{ ...term, checkedAt: stamp }], revisions: [revision],
+    snapshot: { term, revision, periods: [], lessons: [{
+      key: "only", name: "离散数学", teacher: "教师", campus: "本部", campusId: "1", courseCode: "A1",
+      location: "教室1", day: 1, startPeriod: 1, endPeriod: 2, weeks: [1, 2], weekText: "1-2周", note: "",
+    }] },
+  } }));
+  const gate = delayClassroomRead();
+  let reads = 0;
+  const writes: string[] = [];
+  let enrollmentTerm = term.code;
+  await page.route("**/api/enrollment**", async r => {
+    if (r.request().method() !== "GET") {
+      writes.push(r.request().url());
+      return r.abort();
+    }
+    reads++;
+    await gate.promise;
+    return r.fulfill({ json: {
+      term: enrollmentTerm, revision: "1", search: null, checkedAt: stamp,
+      notice: "暂未开放", timetable: null,
+    } });
+  });
+  await page.goto("/timetable");
+  const current = page.locator('.view-layer[data-phase="current"]');
+  await expect(current.locator(".tt-desktop .tt-lesson")).toContainText("离散数学");
+  await button(page, "选课").click();
+  try {
+    await expect.poll(() => reads).toBe(1);
+    await expect(current.locator(".tt-desktop")).toBeVisible();
+    await expect(page.locator('[data-phase="preparing"] .enrollment-page')).toBeHidden();
+  } finally { gate.resolve(); }
+  await expect(current.locator(".enroll-calendar h3")).toHaveText("课表参考");
+  await expect(current.locator(".class-week")).toContainText("离散数学");
+  await button(page, "周课表").click();
+  await expect(current.locator(".tt-desktop")).toBeVisible();
+  enrollmentTerm = "2026-2027-2";
+  await button(page, "选课").click();
+  await expect(current.locator(".enroll-schedule-empty")).toBeVisible();
+  await expect(current.locator(".class-week")).toHaveCount(0);
+  await button(page, "周课表").click();
+  await button(page, "选课").click();
+  await button(page, "周课表").click();
+  await expect(current.locator(".tt-desktop")).toBeVisible();
+  await expect(page.locator(".view-layer")).toHaveCount(1);
+  expect(writes).toEqual([]);
+});
+
 test("慢速切到空教室时原课表不清空，切回后复用记录", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 1190, height: 520 });
@@ -762,7 +822,8 @@ test("慢速切到空教室时原课表不清空，切回后复用记录", async
     await expect(old.locator(".loading")).toHaveCount(0);
   } finally { gate.resolve(); }
   await expect(page.locator(".room-group li")).toHaveCount(1);
-  await visit("自主选课");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/enrollment$/);
   await expect(old.locator(".enroll-calendar")).toBeVisible();
   await visit("空教室");
   await expect(page.locator('.view-layer[data-phase="current"] .room-group li')).toHaveCount(1);
@@ -774,19 +835,21 @@ test("跨天结果与单间占用表，手动查询和失败保留凸起阴影�
   await page.clock.setFixedTime(new Date(stamp));
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const requests: unknown[] = [];
+  const notices = ["（具体上课安排须登录日新学堂，查看老师发布的通知）", "(同步远程教学)", "（由任课教师安排）"]
+    .map((name, i) => ({ ...exampleRoom, id: "note-" + i, name }));
   const gate = delayClassroomRead();
   await page.route("**/api/classrooms/options", r => r.fulfill({ json: classroomOptions }));
   await page.route("**/api/classrooms/search", async r => {
     requests.push(r.request().postDataJSON());
     if (requests.length === 2) await gate.promise;
     if (requests.length > 2) return r.fulfill({ status: 502, json: { code: "CAMPUS_UNAVAILABLE", message: "查询暂时失败" } });
-    return r.fulfill({ json: { rooms: [exampleRoom] } });
+    return r.fulfill({ json: { rooms: [...notices, exampleRoom] } });
   });
   let reads = 0;
   await page.route("**/api/classrooms/schedule", r => {
     const { room, date } = r.request().postDataJSON();
     // The daily directory does not necessarily include a room found by time.
-    if (!room) return r.fulfill({ json: { rooms: [{ ...exampleRoom, name: "2教102", id: "102", building: "2教" }] } });
+    if (!room) return r.fulfill({ json: { rooms: [...notices, { ...exampleRoom, name: "2教102", id: "102", building: "2教" }] } });
     reads++;
     const days = date === classroomOptions.start ? [1, null, 2, 0, 0, 1, 0] : [0, 0, 2];
     const available = days.map((n,i) => n == null ? null : i === 3 ? 1 : 3 & ~n);
@@ -849,6 +912,8 @@ test("跨天结果与单间占用表，手动查询和失败保留凸起阴影�
   await expect(page.getByRole("option", { name: "1教203" })).toHaveCount(0);
   await room.press("Escape");
   await choose("教学楼", "全部教学楼");
+  await room.fill("");
+  await expect(page.getByRole("option", { name: /日新学堂|同步远程教学|任课教师安排/ })).toHaveCount(0);
   await room.fill("２教");
   await room.press("Enter");
   await expect(page.locator(".room-board h3")).toHaveText("2教102");

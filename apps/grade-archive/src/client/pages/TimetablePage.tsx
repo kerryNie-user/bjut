@@ -1,12 +1,13 @@
 import { Action, Button, Panel, SegmentedControl, Select, copyText, useToast } from "../components/ui";
 import { z } from "zod";
-import { activeExams, copyLine, lessonRange, periodRange, visibleDays, weekdays } from "../../domain/agenda";
+import { activeExams, copyLine, examPeriods, examsByWeek, lessonRange, periodRange, visibleDays, weekdays } from "../../domain/agenda";
+import { ExamLink } from "../components/ExamLink";
 import { useExamPreview } from "../hooks/useAgenda";
 import { useClock } from "../hooks/useCachedResource";
 import { useStoredValue } from "../hooks/useStoredValue";
 import { usePageLoading, useSlowRead } from "../hooks/usePageLoading";
-import { CalendarDays, ImageDown, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { CalendarDays, ClipboardList, ImageDown, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import {
   lessonLanes,
   shanghaiDate,
@@ -18,6 +19,7 @@ import {
   weekDate,
   type Lesson,
   type Period,
+  type TimetableView,
 } from "../../domain/timetable.js";
 import { useTermData } from "../hooks/useTermData";
 import { onRefresh } from "../startup";
@@ -55,13 +57,24 @@ function LessonContent({ lesson }: { lesson: Lesson }) {
     </>
   );
 }
-export function TimetablePage() {
+export type WeekSelection = { term: string; week: number | null; day: number | null };
+
+function teachingTermOverride(view: TimetableView | null) {
+  const current = teachingTermOn(view, shanghaiDate());
+  return current && current !== view?.currentTerm ? current : "";
+}
+
+export function TimetablePage({ selection }: { selection?: RefObject<WeekSelection | null> } = {}) {
   const [term, setTerm] = useState(
-    () => termCodeSchema.safeParse(new URLSearchParams(location.search).get("term")).data ?? "",
+    () => termCodeSchema.safeParse(new URLSearchParams(location.search).get("term")).data ??
+      teachingTermOverride(snapshots.timetable.read()),
   );
   const { data, accept, select } = useTermData(snapshots.timetable, term);
   const { notify, begin, dismissOperation } = useToast();
-  const [weekOverride, setWeek] = useState<number | null>(null);
+  const selectedTerm = term || data?.snapshot?.term.code || "";
+  const [weekOverride, setWeek] = useState<number | null>(() =>
+    selection?.current?.term === selectedTerm ? selection.current.week : null,
+  );
   const now = useClock();
   const [syncing, setSyncing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -69,7 +82,12 @@ export function TimetablePage() {
   const slowRead = useSlowRead(loading || refreshing);
   usePageLoading(loading && !data);
   const [failure, setFailure] = useState("");
-  const [day, setDay] = useState(() => ((new Date(`${shanghaiDate()}T00:00:00Z`).getUTCDay() + 6) % 7) + 1);
+  const [day, setDay] = useState<number | null>(() =>
+    selection?.current?.term === selectedTerm ? selection.current.day : null,
+  );
+  useLayoutEffect(() => {
+    if (selection) selection.current = { term: selectedTerm, week: weekOverride, day };
+  }, [selection, selectedTerm, weekOverride, day]);
   const requestNumber = useRef(0);
   const busy = useRef<number | null>(null);
   const report = useCallback((error: unknown) => {
@@ -86,9 +104,16 @@ export function TimetablePage() {
       const result = await getTimetable(term || undefined);
       if (id !== requestNumber.current) return;
       accept(result, term);
+      const teaching = !term && teachingTermOverride(result);
+      if (teaching) {
+        // 冷启动时先读到教务默认学期，随后只同步实际在读的学期。
+        ++requestNumber.current;
+        setTerm(teaching);
+        select(teaching);
+      }
       setFailure("");
     },
-    [term, accept],
+    [term, accept, select],
   );
   useEffect(() => {
     let active = true;
@@ -119,7 +144,7 @@ export function TimetablePage() {
         if (active) report(error);
       })
       .finally(() => {
-        if (active) {
+        if (active && id === requestNumber.current) {
           setLoading(false);
           void refresh();
         }
@@ -140,9 +165,8 @@ export function TimetablePage() {
   const [collapse, setCollapse] = useStoredValue("bjut:timetable:hide-empty-weekend", z.boolean(), false);
   const [saving, setSaving] = useState(false);
   const snapshot = data?.snapshot;
-  // Only the optional weekend width calculation needs occupancy. Exams
-  // never contribute rows, labels, badges, or extra teaching weeks here.
-  const weekendEvents = activeExams(useExamPreview(collapse, term || snapshot?.term.code), now);
+  const events = activeExams(useExamPreview(!!snapshot, selectedTerm), now);
+  const examWeeks = examsByWeek(events, snapshot?.term, data?.terms ?? []);
   const activeTerm = term || data?.currentTerm || data?.terms[0]?.code || "";
   const selected = data?.terms.find((t) => t.code === activeTerm);
   const today = shanghaiDate(now);
@@ -160,9 +184,10 @@ export function TimetablePage() {
       .flatMap((l) => l.weeks)
       .filter((w) => Number.isInteger(w) && w > 0) ?? [],
   );
+  for (const examWeek of examWeeks.keys()) teachingWeeks.add(examWeek);
   const weeks = [...teachingWeeks].sort((a, b) => a - b);
   const todayTerm = teachingTermOn(data, today);
-  const desiredWeek = weekOverride ?? (activeTerm === todayTerm ? currentWeek : 1);
+  const desiredWeek = weekOverride ?? (activeTerm === todayTerm || examWeeks.has(currentWeek) ? currentWeek : 1);
   const week = weeks.find((w) => w >= desiredWeek) ?? weeks.at(-1) ?? 1;
   const weekIndex = weeks.indexOf(week);
   const lessons = snapshot?.lessons.filter((l) => l.day !== null && l.weeks.includes(week)) ?? [];
@@ -171,8 +196,15 @@ export function TimetablePage() {
   const maxPeriod = pairs.at(-1)?.endPeriod ?? 1;
   const canExport = snapshot?.term.code === activeTerm && snapshot.lessons.length > 0;
   const dateFor = (d: number) => (snapshot?.term.startDate ? weekDate(snapshot.term.startDate, week, d) : null);
-  const days = visibleDays(collapse, lessons, weekendEvents, dateFor(1));
-  const shownDay = days.includes(day) ? day : days[0]!;
+  const weekExams = examWeeks.get(week) ?? [];
+  const exams = weekExams.map(event => ({ event, range: examPeriods(event, snapshot?.periods ?? []) }));
+  const extraRow = exams.some(({ range }) => !range);
+  const examsFor = (day: number) => weekExams.filter(event => event.date === dateFor(day));
+  const days = visibleDays(collapse, lessons, weekExams, dateFor(1));
+  const todayDay = ((new Date(today + "T00:00:00Z").getUTCDay() + 6) % 7) + 1;
+  const firstExamDay = !lessons.length ? days.find(d => examsFor(d).length) : undefined;
+  const preferredDay = day ?? firstExamDay ?? todayDay;
+  const shownDay = days.includes(preferredDay) ? preferredDay : days[0]!;
   async function copyLesson(lesson: Lesson) {
     if (!snapshot || !lesson.day) return;
     try {
@@ -272,7 +304,7 @@ export function TimetablePage() {
             onClick={() => {
               selectTerm(todayTerm === data?.currentTerm ? "" : (todayTerm ?? ""));
               setWeek(null);
-              setDay(((new Date(`${shanghaiDate()}T00:00:00Z`).getUTCDay() + 6) % 7) + 1);
+              setDay(todayDay);
             }}
           >
             今天
@@ -325,10 +357,12 @@ export function TimetablePage() {
           <div className="tt-desktop">
             <div
               className="tt-board"
+              data-exams={extraRow || undefined}
               style={{ "--periods": maxPeriod, "--day-count": days.length } as CSSProperties}
             >
               <div className="tt-axis">
                 <div className="tt-day-heading">节次</div>
+                {extraRow && <div className="tt-exam-axis"><ClipboardList size={16} />考试</div>}
                 {pairs.map((pair) => (
                   <div className="tt-period" key={pair.startPeriod} style={{ gridRow: `span ${pair.endPeriod - pair.startPeriod + 1}` }}>
                     <b>{periodRange(pair)}</b>
@@ -343,14 +377,15 @@ export function TimetablePage() {
                 ))}
               </div>
               {pairs.map(({ startPeriod }) => (
-                <div key={startPeriod} className="tt-divider" aria-hidden="true" style={{ gridRow: startPeriod + 1 }} />
+                <div key={startPeriod} className="tt-divider" aria-hidden="true" style={{ gridRow: startPeriod + (extraRow ? 2 : 1) }} />
               ))}
               {days.map((number, column) => {
                 const index = number - 1;
                 const name = weekdays[index]!;
                 const dayLessons = lessons.filter((l) => l.day === index + 1);
-                const layout = lessonLanes(dayLessons);
                 const date = dateFor(index + 1);
+                const dayExams = exams.filter(({ event }) => event.date === date);
+                const layout = lessonLanes([...dayLessons, ...dayExams.flatMap(({ range }) => range ?? [])]);
                 return (
                   <div
                     key={name}
@@ -361,12 +396,24 @@ export function TimetablePage() {
                       <strong>{name}</strong>
                       {date ? <small>{date.slice(5)}</small> : null}
                     </div>
+                    {extraRow && <div className="tt-day-exams">
+                      {dayExams.map(({ event, range }) => !range &&
+                        <ExamLink key={event.key} event={event} className="tt-day-exam" />)}
+                    </div>}
                     <div
                       className="tt-day-slots"
                       style={{
                         gridTemplateColumns: `repeat(${layout.columns},minmax(98px,1fr))`,
                       }}
                     >
+                      {dayExams.map(({ event, range }) => range && (
+                        <div className="tt-timed-exam" key={event.key} style={{
+                          gridRow: range.startPeriod + " / " + (range.endPeriod + 1),
+                          gridColumn: layout.lanes[range.key],
+                        }}>
+                          <ExamLink event={event} day="考试" className="tt-day-exam" />
+                        </div>
+                      ))}
                       {dayLessons.map((l) => (
                         <Action
                           title="点击复制上课信息"
@@ -400,11 +447,14 @@ export function TimetablePage() {
               {days.map((number) => (
                 <Action key={number} role="tab" aria-selected={shownDay === number} onClick={() => setDay(number)}>
                   {weekdays[number - 1]}
+                  {examsFor(number).length > 0 && <span className="tt-exam-mark" role="img" aria-label="有考试" />}
                   {dateFor(number) ? <small>{dateFor(number)!.slice(5)}</small> : null}
                 </Action>
               ))}
             </SegmentedControl>
             <div className="tt-agenda">
+              {examsFor(shownDay).map(event =>
+                <ExamLink key={event.key} event={event} day="考试" className="tt-day-exam" />)}
               {lessons
                 .filter((l) => l.day === shownDay)
                 .map((l) => (
@@ -423,10 +473,10 @@ export function TimetablePage() {
                     </Action>
                   </div>
                 ))}
-              {!lessons.some((l) => l.day === shownDay) ? <p className="tt-empty">当天无排课</p> : null}
+              {!examsFor(shownDay).length && !lessons.some((l) => l.day === shownDay) ? <p className="tt-empty">当天无排课</p> : null}
             </div>
           </div>
-          {!lessons.length ? <p className="tt-week-empty">本周无定时排课</p> : null}
+          {!weekExams.length && !lessons.length ? <p className="tt-week-empty">本周无定时排课</p> : null}
           {unscheduled.length ? (
             <section className="tt-unscheduled">
               <h3>

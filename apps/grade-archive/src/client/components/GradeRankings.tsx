@@ -102,7 +102,7 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
       {shown.length ? <TableFrame><DataTable aria-label={metrics[metric] + "排名"}>
         <thead><tr>
           <th scope="col">截至学期</th><th scope="col">{metrics[metric]}</th>
-          <th scope="col">专业排名</th><th scope="col">排名百分比</th>
+          <th scope="col">专业排名</th>
           <th scope="col">班级排名</th><th scope="col">统计日期</th>
         </tr></thead>
         <tbody>{shown.map(({ row, through }, index) => {
@@ -111,7 +111,6 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
             <td>{semesterLabel(through)}</td>
             <td data-label={metrics[metric]}>{item.value?.toFixed(2) ?? "—"}</td>
             <td data-label="专业排名"><Position rank={item.majorRank} size={row.majorSize} /></td>
-            <td data-label="排名百分比">{item.majorPercent ?? "—"}</td>
             <td data-label="班级排名"><Position rank={item.classRank} size={row.classSize} /></td>
             <td title={row.recordedAt}>{row.recordedAt.slice(0, 10)}</td>
           </tr>;

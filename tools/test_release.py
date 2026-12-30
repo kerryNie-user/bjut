@@ -22,12 +22,15 @@ class ReleaseTests(unittest.TestCase):
             lock.write_text(lock.read_text() + other)
             target = str(release.version_tuple(old)[0] + 1) + ".0.0"
             with patch.object(release, "ROOT", root):
-                release.prepare(target)
+                release.prepare(target, "可查看版本记录")
                 with self.assertRaises(ValueError):
                     release.prepare(old)
             self.assertTrue(lock.read_text().endswith(other))
             files = {name: (root / name).read_text() for name in release.VERSION_FILES}
             self.assertEqual(release.validate_versions(files), target)
+            summaries = json.loads(files[release.NOTES])
+            self.assertEqual(summaries[target], "可查看版本记录")
+            self.assertIn(old, summaries)
             files["README.md"] = files["README.md"].replace("macOS-arm64.dmg", "missing.dmg")
             with self.assertRaises(ValueError):
                 release.validate_versions(files)

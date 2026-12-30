@@ -1,8 +1,8 @@
-import { Action, DataTable, ErrorState, PageLink, Panel, PanelHeading, TableFrame } from "../components/ui";
-import { TodaySchedule, UpcomingTests } from "../components/HomeAgenda";
+import { Action, ErrorState, PageLink, Panel, PanelHeading } from "../components/ui";
+import { HomeAgenda } from "../components/HomeAgenda";
 import { useHomeLayout } from "../hooks/useHomeLayout";
 import { GradeRankings } from "../components/GradeRankings";
-import { AlertTriangle, ArrowRight, CalendarRange, ChartSpline, NotebookText, RotateCw } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarRange, ChartSpline, RotateCw } from "lucide-react";
 import { lazy, Suspense } from "react";
 
 import { describeSemester } from "../../domain/semester";
@@ -29,18 +29,14 @@ function termLabel(termCode: string, termName: string): string {
 }
 
 export function DashboardPage() {
-  const layout=useHomeLayout().filter(r=>r.visible);
-  if(!layout.length)return <Panel className="home-empty">首页模块已隐藏
-    <PageLink className="dashboard-link" href="/settings#home-layout">设置首页显示<ArrowRight size={14}/></PageLink>
+  const visible = new Set(useHomeLayout().filter(row => row.visible).map(row => row.id));
+  if (!visible.size) return <Panel className="home-empty">首页模块已隐藏
+    <PageLink className="dashboard-link" href="/settings#home-layout">设置首页显示<ArrowRight size={14} /></PageLink>
   </Panel>;
   return <div className="home-layout">
-    {layout.map(({id},i)=>{
-      if(id==="grades")return <GradeOverview key={id}/>;
-      const paired=[layout[i-1],layout[i+1]].some(r=>r&&r.id!=="grades");
-      return <div key={id} className={paired?"home-half":"home-wide"}>
-        {id==="today"?<TodaySchedule/>:<UpcomingTests/>}
-      </div>
-    })}
+    {visible.has("grades") && <GradeOverview />}
+    {(visible.has("today") || visible.has("exams")) &&
+      <HomeAgenda courses={visible.has("today")} exams={visible.has("exams")} />}
   </div>;
 }
 
@@ -53,15 +49,12 @@ function GradeOverview() {
 
   const dashboard = state.status === "success" ? state.data : {
     weightedOnly: true, weightedAverage: null, completedCourseCount: 0, totalCourseCount: 0, pendingCount: 0,
-    includedCredits: 0, recentCourses: [], semesters: [], rankings: null,
+    includedCredits: 0, semesters: [], rankings: null,
   };
   const creditLabel = dashboard.weightedOnly ? "计入学分" : "参与计算学分";
   const trend = gradeTrend(dashboard.semesters, dashboard.rankings);
   const progress = Math.min(dashboard.weightedAverage ?? 0, 100);
   const courseLabel = dashboard.weightedOnly ? "计入课程" : "已出分课程";
-  const firstRecentCourse = dashboard.recentCourses[0];
-  const sharedRecentTerm = firstRecentCourse && dashboard.recentCourses.every((course) => course.termCode === firstRecentCourse.termCode)
-    ? termLabel(firstRecentCourse.termCode, firstRecentCourse.termName) : null;
 
   return (
     <div className="dashboard" aria-busy={loading}>
@@ -107,18 +100,6 @@ function GradeOverview() {
       <GradeRankings history={dashboard.rankings} semesters={dashboard.semesters.map(s => s.termCode)}
         loading={loading} reload={reload} />
       <div className="dashboard-details">
-        <Panel className="dashboard-courses">
-          <PanelHeading as="div"><h3><NotebookText size={18} aria-hidden="true" />最近课程</h3><PageLink className="dashboard-link" href="/courses">全部课程<ArrowRight size={14} aria-hidden="true" /></PageLink></PanelHeading>
-          {dashboard.recentCourses.length > 0 ? <TableFrame><DataTable aria-label="最近课程成绩"><thead><tr><th scope="col">{sharedRecentTerm ? "课程" : "课程 / 学期"}</th><th scope="col">成绩</th><th scope="col">学分</th></tr></thead><tbody>
-            {dashboard.recentCourses.map((course) => <tr key={course.id}>
-              <td><strong>{course.name}</strong>{!sharedRecentTerm && <small>{termLabel(course.termCode, course.termName)}</small>}</td>
-              <td><span className="dashboard-course-score">{course.scoreText ?? "—"}</span></td><td>{course.credits.toFixed(1)}</td>
-            </tr>)}
-          </tbody></DataTable></TableFrame> : <div className="dashboard-no-data">{loading ? "正在读取课程…" : <>
-            <p>{dashboard.weightedOnly ? "暂无计入加权的课程" : "暂无课程"}</p>
-            <PageLink className="dashboard-link" href="/settings">{dashboard.weightedOnly ? "调整计算范围" : "配置账号"}</PageLink>
-          </>}</div>}
-        </Panel>
         <Panel>
           <PanelHeading as="div"><h3><CalendarRange size={18} aria-hidden="true" />学期摘要</h3><span className="dashboard-count">{!loading && `${dashboard.semesters.length} 学期`}</span></PanelHeading>
           {dashboard.semesters.length > 0 ? <div className="dashboard-semester-list">
@@ -126,7 +107,10 @@ function GradeOverview() {
               <div><strong>{termLabel(semester.termCode, semester.termName)}</strong><small>{semester.completedCourseCount} 门课程 · {semester.includedCredits.toFixed(1)} 学分</small></div>
               <b>{score(semester.weightedAverage)}</b>
             </div>)}
-          </div> : <p className="dashboard-no-data">{loading ? "正在读取学期…" : "暂无学期记录"}</p>}
+          </div> : <div className="dashboard-no-data">{loading ? "正在读取学期…" : <>
+            <p>{dashboard.weightedOnly ? "暂无计入加权的课程" : "暂无课程"}</p>
+            <PageLink className="dashboard-link" href="/settings">{dashboard.weightedOnly ? "调整计算范围" : "配置账号"}</PageLink>
+          </>}</div>}
         </Panel>
       </div>
     </div>

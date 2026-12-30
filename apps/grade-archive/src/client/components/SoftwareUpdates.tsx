@@ -1,16 +1,19 @@
 import { onRefresh } from "../startup";
 import { Button, SettingsSection, Switch, useToast } from "./ui";
-import { ArrowDownToLine, PackageCheck, RefreshCw, RotateCw } from "lucide-react";
+import { ArrowDownToLine, History, PackageCheck, RefreshCw, RotateCw } from "lucide-react";
+import { VersionHistory } from "./VersionHistory";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getUpdateStatus, setAutoInstall, softwareUpdate, updateCache, type SoftwareStatus, type UpdateAction } from "../api";
 
 function description(data: SoftwareStatus | null) {
   if (!data) return "暂未检查";
   if (data.phase === "checking") return "正在检查更新";
-  if (data.phase === "installing") return "正在安装 v" + data.ready;
+  if (data.phase === "installing") return data.rollbackTarget ? "正在回退到 v" + data.rollbackTarget : "正在安装 v" + data.ready;
   if (data.phase === "downloading") {
-    const percent = Math.floor(100 * data.received / Math.max(data.size, 1));
-    return "正在下载 v" + data.latest + " · " + percent + "%";
+    const size = data.rollbackTarget ? data.rollbackSize : data.size;
+    if (!size) return "正在核验 v" + (data.rollbackTarget ?? data.latest);
+    const percent = Math.floor(100 * data.received / size);
+    return "正在下载 v" + (data.rollbackTarget ?? data.latest) + " · " + percent + "%";
   }
   if (data.ready && data.ready === data.latest) return "已下载 v" + data.ready;
   if (data.latest) return "发现 v" + data.latest + " · " + (data.size / 1048576).toFixed(1) + " MB";
@@ -22,6 +25,8 @@ export function SoftwareUpdates() {
   const { begin, notify, dismissOperation } = useToast();
   const [status, setStatus] = useState(() => updateCache.read());
   const [sending, setSending] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const sequence = useRef(0);
   const pending = useRef<UpdateAction | null>(null);
   const installing = useRef<string | null>(null);
@@ -43,7 +48,9 @@ export function SoftwareUpdates() {
       if (next.phase === "installing") installing.current = next.current;
       if (next.phase !== "idle") {
         if (!pending.current && next.phase === "checking") return;
-        if (!pending.current) pending.current = next.phase === "downloading" ? "download" : next.phase === "checking" ? "check" : "install";
+        if (!pending.current) pending.current = next.phase === "downloading"
+          ? next.rollbackTarget ? "rollback/download" : "download"
+          : next.rollbackTarget ? "rollback/install" : "install";
         notify({ operation: "software", kind: "loading", message: description(next) });
         return;
       }
@@ -51,7 +58,10 @@ export function SoftwareUpdates() {
       if (pending.current || first.current) {
         first.current = false;
         if (pending.current) {
-          notify({ operation: "software", kind: next.error ? "error" : "success", message: next.error || description(next) });
+          if (pending.current === "rollback/download") setDownloadError(next.error ?? "");
+          const message = pending.current === "rollback/download" && next.rollbackReady
+            ? "已下载 v" + next.rollbackReady : description(next);
+          notify({ operation: "software", kind: next.error ? "error" : "success", message: next.error || message });
         }
         pending.current = null;
       }
@@ -81,18 +91,25 @@ export function SoftwareUpdates() {
     };
   }, [busy, sending, refresh, status?.phase]);
 
-  async function run(action: UpdateAction) {
+  async function run(action: UpdateAction, target?: string) {
     if (busy) return;
     ++sequence.current;
     setSending(true);
-    notify({ operation: "software", foreground: true, kind: "loading", message: action === "check" ? "正在检查更新" : action === "download" ? "正在下载更新" : "正在启动安装" });
+    setDownloadError("");
+    const message = action === "check" ? "正在检查更新"
+      : action === "rollback/download" ? "正在下载 v" + target
+      : action === "rollback/install" ? "正在回退到 v" + target
+      : action === "download" ? "正在下载更新" : "正在启动安装";
+    notify({ operation: "software", foreground: true, kind: "loading", message });
     try {
-      await softwareUpdate(action, status?.ready ?? null);
+      await softwareUpdate(action, target ?? status?.ready ?? null);
       pending.current = action;
-      if (action === "install") installing.current = status?.current ?? null;
+      if (action.endsWith("install")) installing.current = status?.current ?? null;
       await refresh();
     } catch (error) {
-      notify({ operation: "software", kind: "error", message: error instanceof Error ? error.message : "更新失败" });
+      const message = error instanceof Error ? error.message : "更新失败";
+      if (action === "rollback/download") setDownloadError(message);
+      notify({ operation: "software", kind: "error", message });
       await refresh();
     } finally { setSending(false); }
   }
@@ -138,6 +155,14 @@ export function SoftwareUpdates() {
         {showVersion ? "安装 v" + ready : "安装更新"}
       </Button>
     </div>
-    <Switch label="自动安装更新" checked={!!status?.autoInstall} disabled={!status || busy} onChange={enabled => void automatic(enabled)} />
+    {status?.latest && status.summary && <p className="update-summary">{status.summary}</p>}
+    <div className="update-options">
+      <Switch label="自动安装更新" checked={!!status?.autoInstall} disabled={!status || busy} onChange={enabled => void automatic(enabled)} />
+      <Button disabled={!status} onClick={() => setHistory(true)}><History size={16} />更新简介与回退</Button>
+    </div>
+    {history && status && <VersionHistory status={status} busy={busy} error={downloadError}
+      close={() => { setHistory(false); setDownloadError(""); }}
+      download={version => void run("rollback/download", version)}
+      install={version => { setHistory(false); void run("rollback/install", version); }} />}
   </SettingsSection>;
 }

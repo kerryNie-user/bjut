@@ -75,7 +75,6 @@ function dashboard() {
   return {
     ...summary(courses),
     weightedOnly: true,
-    recentCourses: courses.slice(-5),
     rankings: { preview: { rows, stale: false }, result: { rows: [], stale: false } },
     semesters: terms.slice(0, 4).map((termCode) => ({
       termCode,

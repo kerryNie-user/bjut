@@ -2,8 +2,8 @@
 .dashboard .notice { margin: 0; flex-wrap: wrap; }
 .dashboard .notice a { display: inline-flex; align-items: center; gap: 4px; color: inherit; margin-left: auto; white-space: nowrap; }
 .dashboard-overview, .dashboard-details { display: grid; gap: var(--section-gap); }
-.dashboard-overview { grid-template-columns: minmax(252px, 29%) minmax(0,1fr); }
-.dashboard-details { grid-template-columns: minmax(0,1.55fr) minmax(290px,1fr); }
+.dashboard-overview { grid-template-columns: minmax(214px, 30%) minmax(0,1fr); }
+.dashboard-details { grid-template-columns: minmax(0,1fr); }
 .dashboard .panel { padding: var(--panel-padding); }
 .dashboard-summary { display: grid; gap: 18px; align-content: center; }
 .score-dial {
@@ -53,27 +53,17 @@
 .dashboard .chart-area, .dashboard .chart-loading { min-height: 200px; height: 210px; flex-grow: 1; }
 .dashboard-link { display: inline-flex; gap: 6px; align-items: center; color: var(--accent); white-space: nowrap; }
 .dashboard-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.dashboard-courses table { table-layout: fixed; }
-.dashboard-courses th:first-child { width: 66%; }
-.dashboard-courses th:nth-child(n+2), .dashboard-courses td:nth-child(n+2) { text-align: right; }
-.dashboard-courses td { padding-block: 13px; }
-.dashboard-courses td strong { display: block; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
-.dashboard-courses td small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
-.dashboard-course-score { font-size: 15px; font-weight: 650; }
 .dashboard-count { border-radius: 9px; padding: 6px 10px; font-size: 12px; white-space: nowrap; box-shadow: var(--inset-sm); }
-.dashboard-semester-list { max-height: 370px; overflow-y: auto; }
+.dashboard-semester-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(245px,100%),1fr)); column-gap: 28px; }
 .dashboard-semester-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 2px; }
-.dashboard-semester-row + .dashboard-semester-row { border-top: 1px solid var(--border); }
-.dashboard-semester-row:first-child { padding-top: 3px; }
-.dashboard-semester-row:last-child { padding-bottom: 2px; }
+.dashboard-semester-row { border-top: 1px solid var(--border); }
 .dashboard-semester-row strong { display: block; font-size: 14px; font-weight: 550; line-height: 1.5; }
 .dashboard-semester-row small { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .dashboard-semester-row b { font-size: 19px; font-weight: 650; color: var(--accent); }
 .dashboard-no-data { color: var(--muted); font-size: 13px; padding: 24px 0; text-align: center; }
 .dashboard-details .panel-heading { min-height: 30px; }
-.dashboard-details .panel { min-height: 240px; }
 .dashboard-trend .chart-loading { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
-@container (max-width: 760px) {
+@container (max-width: 620px) {
   .dashboard-overview, .dashboard-details { grid-template-columns: minmax(0,1fr); }
   .dashboard-summary { grid-template-columns: 1fr 2fr; align-items: center; }
   .score-dial { width: 138px; }
@@ -86,41 +76,94 @@
   .dashboard-stats > div + div { border: none; }
   .dashboard-stats dd { font-size: 18px; margin-top: 3px; }
   .dashboard .chart-area, .dashboard .chart-loading { min-height: 155px; height: 170px; }
-  .dashboard-courses th, .dashboard-courses td { padding: 11px 5px; }
-  .dashboard-courses th:first-child { width: 59%; }
   .dashboard .panel-heading { gap: 6px; }
   .dashboard .panel-heading span, .dashboard .panel-heading a, .dashboard .panel-heading p { font-size: 11px; }
 }
-@container (max-width: 760px) {
-  .dashboard-details .dashboard-courses { display: flex; flex-direction: column; height: 366px; }
-  .dashboard-courses .table-wrap { min-height: 0; overflow-y: auto; }
-}
-@container (max-width: 500px) {
-  .dashboard-details .dashboard-courses { height: 328px; }
-}
 
-.home-layout { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--section-gap); }
-.home-layout > :is(.dashboard, .home-wide, .error-state) { grid-column: 1 / -1; }
-.home-empty { display: flex; justify-content: center; align-items: center; flex-direction: column; gap: 14px; min-height: 210px; color: var(--muted); }
-.home-agenda { container-type: inline-size; padding: var(--panel-padding); }
-.home-agenda .panel-heading { margin-bottom: 10px; min-height: 24px; }
-.home-agenda h3 { display: inline-flex; align-items: center; gap: 9px; }
-.home-agenda h3 svg { color: var(--accent); }
-.home-appointments { height: 156px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.home-appointments > p { margin: 0; display: grid; place-items: center; height: 100%; color: var(--muted); font-size: 13px; }
-.home-appointments > a { display: grid; grid-template-columns: 95px minmax(0,1fr) minmax(66px,26%); gap: 12px; align-items: center; height: 52px; padding-right: 4px; color: var(--text); text-decoration: none; font-size: 13px; }
-.home-appointments > a + a { border-top: 1px solid var(--border); }
-.home-appointments > a > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.home-appointments time, .home-appointments span, .home-appointments .past { color: var(--muted); font-size: 12px; }
-.home-appointments strong { font-size: 14px; font-weight: 600; }
-.home-appointments span { text-align: right; }
-.home-appointments a:hover, .home-appointments a.ongoing strong { color: var(--accent); }
-.home-appointments .ongoing time { color: var(--success); }
-@container (max-width: 355px) {
-  .home-appointments > a { grid-template-columns: 84px minmax(0,1fr); gap: 2px 10px; align-content: center; }
-  .home-appointments time { grid-row: span 2; }
-  .home-appointments span { text-align: left; }
+.home-layout {
+  container: home / inline-size;
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: var(--section-gap);
 }
-@media (max-width: 1030px) {
-  .home-layout { grid-template-columns: minmax(0,1fr); }
+.home-empty { display: flex; justify-content: center; align-items: center; flex-direction: column; gap: 14px; min-height: 210px; color: var(--muted); }
+.home-rail { grid-row: 1; min-width: 0; }
+.home-rail:not(:only-child) {
+  grid-column: 2;
+  width: clamp(238px, 28cqi, 330px);
+  margin-left: var(--section-gap);
+}
+.home-agenda { padding: var(--panel-padding); font-variant-numeric: tabular-nums; }
+.home-agenda .panel-heading { flex-wrap: wrap; gap: 8px; margin-bottom: 12px; min-height: 24px; }
+.home-agenda .home-appointments + .panel-heading { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); }
+.home-agenda h3 { display: inline-flex; align-items: center; gap: 8px; }
+.home-agenda h3 svg { color: var(--accent); }
+.home-agenda .dashboard-link { font-size: 12px; }
+.home-appointments > p { margin: 0; padding: 16px 0; text-align: center; color: var(--muted); font-size: 13px; }
+.home-appointments > a {
+  --dot: var(--accent);
+  display: grid;
+  position: relative;
+  gap: 3px;
+  padding: 10px 8px 12px 25px;
+  color: var(--text);
+  text-decoration: none;
+  border-radius: var(--control-radius);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.home-appointments > a:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  background: var(--border);
+  top: 20px;
+  left: 7px;
+  height: 100%;
+  width: 1px;
+}
+.home-appointments > a::after {
+  content: "";
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  top: 15px;
+  left: 3px;
+  background: var(--dot);
+  box-shadow: 0 0 0 3px var(--surface), var(--raised-sm);
+}
+.home-appointments time { color: var(--dot); font-weight: 600; font-size: 12px; }
+.home-appointments time b { font-weight: inherit; white-space: nowrap; }
+.home-appointments strong { font-size: 15px; font-weight: 650; }
+.home-appointments span { color: var(--muted); font-size: 12px; }
+.home-appointments .past { --dot: var(--muted); color: var(--muted); }
+.home-appointments .past strong { font-weight: 500; }
+.home-appointments .home-exam { --dot: var(--warning); }
+.home-appointments .ongoing { --dot: var(--success); }
+.home-appointments .ongoing strong, .home-appointments .ongoing span { color: var(--success); }
+.home-appointments .ongoing::after { box-shadow: 0 0 0 4px color-mix(in srgb,var(--success) 15%,var(--surface)); }
+.home-appointments a:hover strong { color: var(--dot); }
+.home-appointments a:active { box-shadow: var(--relief-down); }
+@container home (min-width: 650px) {
+  .home-rail:only-child .home-appointments > a { grid-template-columns: 175px minmax(0,1fr) minmax(0,30%); align-items: baseline; }
+}
+@container home (max-width: 945px) {
+  .home-agenda { padding: 18px; }
+}
+@container home (width < 650px) {
+  .home-rail:not(:only-child) { grid-column: 1 / -1; width: auto; margin-left: 0; }
+  .home-agenda { padding: var(--panel-padding); }
+  .home-agenda .panel-heading { margin-bottom: 6px; }
+  .home-agenda .home-appointments + .panel-heading { margin-top: 12px; padding-top: 12px; }
+  .home-appointments > a {
+    grid-template-columns: minmax(86px,32%) minmax(0,1fr);
+    align-items: center;
+    column-gap: 10px;
+    padding-block: 8px;
+  }
+  .home-appointments time { grid-row: span 2; }
+  .home-appointments strong { font-size: 14px; }
+  .home-appointments > a::after { top: calc(50% - 4px); }
+  .home-appointments > a:not(:last-child)::before { top: 50%; }
 }

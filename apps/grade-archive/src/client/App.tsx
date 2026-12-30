@@ -3,7 +3,7 @@ import { WebVpnProvider } from "./components/WebVpn";
 import { ToastProvider } from "./components/ui";
 import { clientStorage, example } from "./runtime";
 import { LearningProvider } from "./hooks/useLearningStatus";
-import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { AppShell } from "./components/AppShell";
@@ -12,7 +12,8 @@ import { AppStartup } from "./components/AppStartup";
 import { FirstRun } from "./components/FirstRun";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CoursesPage } from "./pages/CoursesPage";
-import { TimetablePage } from "./pages/TimetablePage";
+import { TimetablePage, type WeekSelection } from "./pages/TimetablePage";
+import { isSchedule } from "./components/ScheduleViews";
 import { EnrollmentProvider } from "./hooks/useEnrollment";
 import { usePageLoading } from "./hooks/usePageLoading";
 import { ExamsPage } from "./pages/ExamsPage";
@@ -37,6 +38,10 @@ function deferred(page: ReactNode) {
 
 function AppRoutes() {
   const location = useLocation();
+  const weekSelection = useRef<WeekSelection | null>(null);
+  useEffect(() => {
+    if (!isSchedule(location.pathname)) weekSelection.current = null;
+  }, [location.pathname]);
   const navigate = useNavigate();
   const [revision, setRevision] = useState({ my: 0, network: 0 });
   useEffect(() => onCampusLoginChange(service => {
@@ -66,7 +71,7 @@ function AppRoutes() {
       <Route element={<AppShell />}>
         <Route index element={<DashboardPage />} />
         <Route path="courses" element={<CoursesPage key={location.search} />} />
-        <Route path="timetable" element={<TimetablePage />} />
+        <Route path="timetable" element={<TimetablePage selection={weekSelection} />} />
         <Route path="classrooms" element={deferred(<ClassroomsPage />)} />
         <Route path="enrollment" element={deferred(<EnrollmentPage />)} />
         <Route path="exams" element={<ExamsPage key={location.search} />} />

@@ -229,7 +229,7 @@ html, body { overflow: hidden; overscroll-behavior: none; }
     display: grid;
     grid-column: 1/-1;
     grid-row: 2;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     box-shadow: var(--raised-sm);
     border-radius: 15px;
     padding: 4px;
@@ -281,7 +281,7 @@ html, body { overflow: hidden; overscroll-behavior: none; }
   .topbar h2 { font-size: 18px; }
 }
 @media (max-width: 535px) {
-  .sidebar nav { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 5px; }
+  .sidebar nav { row-gap: 5px; }
   .sidebar nav a { flex-direction: column; padding-inline: 1px; min-height: 43px; font-size: 11px; }
 }
 
@@ -334,7 +334,7 @@ html, body { overflow: hidden; overscroll-behavior: none; }
   .nav-group { gap: 2px; }
   .sidebar-status { padding-block: 9px 0; gap: 5px; }
 }
-/* Keep all ten links reachable in landscape, including the last row. */
+/* Keep the last row reachable in landscape. */
 @container rail (height < 480px) {
   .sidebar nav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 5px; }
   .nav-group { display: contents; }

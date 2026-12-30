@@ -22,6 +22,8 @@ pub struct Signed {
 struct Release {
     version: String,
     assets: Vec<Asset>,
+    #[serde(default)]
+    summary: String,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Debug)]
@@ -35,6 +37,7 @@ pub struct Asset {
 pub struct Package {
     pub version: String,
     pub asset: Asset,
+    pub summary: String,
 }
 
 pub fn version(value: &str) -> Result<[u32; 3]> {
@@ -98,6 +101,7 @@ impl Signed {
         Ok(Package {
             version: release.version,
             asset,
+            summary: release.summary.chars().take(320).collect(),
         })
     }
 }

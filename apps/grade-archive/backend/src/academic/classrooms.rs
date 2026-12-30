@@ -421,7 +421,11 @@ fn room_id(row: &Value) -> String {
     }
 }
 fn placeholder(name: &str) -> bool {
-    matches!(name, "（空）" | "(空)" | "-" | "无") || re!(r"^测试[0-9]*$").is_match(name)
+    // 教务把部分授课方式也列作场地。仅排除整条说明，保留带括号的真实教室名。
+    let text = name.trim().trim_matches(['（', '）', '(', ')']).trim();
+    matches!(text, "" | "空" | "-" | "无" | "同步远程教学" | "由任课教师安排")
+        || text.starts_with("具体上课安排须登录日新学堂")
+        || re!(r"^测试[0-9]*$").is_match(text)
 }
 pub(super) async fn refresh(app: &App) -> Result<()> {
     let ctx = app.academics.rooms.open(app, true).await?;
@@ -489,6 +493,20 @@ async fn execute(app: App, body: Value, q: Query) -> Result<Json<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn course_instructions_are_not_rooms() {
+        for note in [
+            "（具体上课安排须登录日新学堂，查看老师发布的通知）",
+            "（同步远程教学）",
+            "(由任课教师安排)",
+            " （空） ",
+        ] {
+            assert!(placeholder(note));
+        }
+        for name in ["1教201（远程教学）", "（南区）实验楼", "测试技术实验室"] {
+            assert!(!placeholder(name));
+        }
+    }
     #[test]
     fn ranges_cover_only_requested_slots_including_short_last_week() {
         let start = NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();

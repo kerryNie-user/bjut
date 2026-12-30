@@ -24,13 +24,19 @@ test("示例入口、退出及页面切换均隔离真实缓存和请求", async
   await button(page, "体验示例").click();
   await expect(page.getByText("示例数据")).toBeVisible();
   await expect(page.locator(".score-face strong")).toHaveText("90.00");
+  await expect(page.locator(".home-rail")).toHaveCount(1);
+  await expect(page.getByText("最近课程", { exact: true })).toHaveCount(0);
+  const left = (await page.locator(".dashboard").boundingBox())!;
+  const right = (await page.locator(".home-rail").boundingBox())!;
+  expect(right.x).toBeGreaterThan(left.x + left.width);
+  expect(right.y).toBe(left.y);
   await nav(page, "成绩明细").click();
   await button(page, "培养方案").click();
   await page.getByText("专业选修", { exact: true }).click();
   await expect(page.locator(".study-course")).toHaveCount(5);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link")).toHaveText([
-    "总览", "成绩明细", "课表", "空教室", "自主选课", "考试安排", "学习通资料", "邮箱", "网络", "设置",
+    "总览", "成绩明细", "课表", "空教室", "学习通资料", "邮箱", "网络", "设置",
   ]);
   await nav(page, "邮箱").click();
   await expect(button(page, "进入邮箱")).toBeVisible();
@@ -68,7 +74,7 @@ test("首页三个开关独立保存，全部关闭后可以单独打开一项",
   await expect(section).toBeInViewport();
   await toggle("近期考试").check();
   await nav(page, "总览").click();
-  await expect(page.locator(".home-agenda h3")).toHaveText(["近期考试"]);
+  await expect(page.locator(".home-agenda h3")).toHaveText(["考试安排"]);
   await expect(page.locator(".dashboard-summary")).toHaveCount(0);
 });
 
@@ -86,7 +92,7 @@ test("窄屏按固定顺序展示，保留旧版每项的开关", async ({ page 
   await expect(section.getByRole("button")).toHaveCount(0);
   expect(await section.evaluate(el => { const rect = el as { scrollWidth: number; clientWidth: number }; return rect.scrollWidth <= rect.clientWidth; })).toBe(true);
   await nav(page, "总览").click();
-  await expect(page.locator(".home-agenda h3")).toHaveText(["今日安排", "近期考试"]);
+  await expect(page.locator(".home-agenda h3")).toHaveText(["考试安排"]);
   await expect(page.locator(".dashboard-summary")).toHaveCount(0);
 });
 
@@ -107,7 +113,11 @@ test("按周复制，按学期导出白底黑字课表，收起周末和切周�
   await page.goto("/example/timetable");
   await expect(page.locator(".tt-day")).toHaveCount(7);
   await expect(page.locator(".tt-meta")).not.toContainText("考试");
-  await expect(page.locator("button.tt-next, .tt-day-exam, .tt-exam-mark")).toHaveCount(0);
+  await expect(page.locator("button.tt-next")).toHaveCount(0);
+  const exam = page.locator(".tt-day").filter({ hasText: "周四" }).locator(".tt-day-exam");
+  await expect(exam).toContainText("14:00–16:00");
+  await expect(exam).toContainText("教室1 · 座位号 1");
+  await expect(page.locator(".tt-day").filter({ hasText: "周五" }).locator(".tt-day-exam")).toContainText("学习通");
   await button(page, "自动收起空周末").click();
   await expect(page.locator(".tt-day")).toHaveCount(6);
   await expect(page.locator(".tt-day").last()).toContainText("周日");
@@ -146,7 +156,8 @@ test("已交作业保留附件，未知时间保留原状态，考试标记可�
   await page.getByRole("option", { name: /^已交/ }).click();
   await button(page, "作业资料").click();
   await expect(page.getByText("作业5附件.pdf")).toBeVisible();
-  await nav(page, "考试安排").click();
+  await nav(page, "课表").click();
+  await button(page, "考试安排").click();
   await expect(page.locator(".exam-table tbody tr")).toHaveCount(6);
   await expect(page.locator(".exams-page")).not.toContainText(/不限学期|[0-9] 场/);
   await expect(page.locator(".exam-meta")).toContainText("上次同步");
@@ -394,15 +405,42 @@ test("教务提前发布新课表时，今日安排仍指向正在授课的学�
       },
     });
   });
-  await page.goto("/");
+  await page.route("**/api/exams**", r => r.fulfill({ json: {
+    termCode: autumn.code, currentTerm: autumn.code, terms: [spring.code, autumn.code], checkedAt: "2026-12-27T00:00:00Z",
+    exams: [
+      { name: "同日考试", time: "2026-12-28 10:00-12:00" },
+      { name: "期末考试", time: "2027-01-05 14:00-16:00" },
+    ].map(e => ({ ...e, campus: "本部", courseCode: "", location: "1教301", seat: "08" })),
+  } }));
+  await page.goto("/timetable");
+  await expect(page.getByRole("combobox", { name: "学期" })).toContainText("第 1 学期");
+  await expect(page.locator(".tt-desktop .tt-lesson")).toContainText("课程1");
+  await nav(page, "总览").click();
   const current = page.locator(".home-agenda .ongoing");
   await expect(current).toContainText("课程1");
   await expect(current).toContainText("上课中");
   expect(writes).toEqual([]);
-  await expect(page.locator(".home-agenda .next-lesson")).toContainText("下一节 · 课程2");
+  await expect(page.locator(".home-agenda .next-lesson")).toHaveCount(0);
+  const rail = page.locator(".home-agenda");
+  await expect(rail).not.toContainText("课程2");
+  await expect(rail.locator(".home-appointments").first().locator("strong")).toHaveText(["课程1", "同日考试"]);
+  await expect(rail.locator(".home-exam")).toHaveCount(2);
+  await expect(rail.locator(".home-exam").first()).toContainText("座位号 08");
   await current.click();
   await expect(page).toHaveURL(/timetable\?term=2026-2027-1$/);
   await expect(page.locator(".tt-meta")).not.toContainText(/下一节|考试|条安排|暂无后续/);
+  await expect(page.locator(".tt-desktop .tt-day-exam")).toContainText("同日考试");
+  await button(page, "下一周").click();
+  await expect(page.locator(".tt-desktop .tt-day-exam")).toContainText("期末考试");
+  await expect(page.locator(".tt-week-empty")).toHaveCount(0);
+  await expect(page.locator(".tt-lesson")).toHaveCount(0);
+  await page.clock.setFixedTime(new Date("2026-12-28T00:45:00Z"));
+  await nav(page, "总览").click();
+  await expect(rail.locator("h3")).toHaveText(["考试安排"]);
+  await expect(rail.locator("strong")).toHaveText(["同日考试", "期末考试"]);
+  await expect(rail).not.toContainText(/下一节|课程1|课程2|没有课程/);
+  await rail.locator(".home-exam").last().click();
+  await expect(page.locator(".exam-focus")).toContainText("期末考试");
 });
 
 test("学习通凭据迁移失败可重试，旧手机号会从浏览器缓存中清除，断线仍能看上次作业", async ({ page }) => {
@@ -575,4 +613,38 @@ test("三组账号可单独设置、复制与清除，密码仅随对应请求�
   const box = await button(page, "保存校园网账号").boundingBox();
   expect(box).not.toBeNull();
   expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+});
+
+test("手机课表能从日期直达考试，返回时保留周次和星期，减少动态效果时不叠页", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.clock.setFixedTime(new Date("2026-12-23T10:19:00+08:00"));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/example/timetable");
+  const views = page.getByRole("group", { name: "课表视图" });
+  await expect(views.getByRole("button")).toHaveText(["周课表", "选课", "考试安排"]);
+  await button(page, "下一周").click();
+  const sat = page.getByRole("tab", { name: /周六.*有考试/ });
+  await sat.click();
+  const entry = page.locator(".tt-mobile .tt-day-exam");
+  await expect(entry).toContainText("课程3");
+  await expect(entry).toContainText("14:00–16:00");
+  await entry.click();
+  await expect(page.locator(".exam-focus")).toContainText("课程3");
+  await expect(nav(page, "课表")).toHaveAttribute("aria-current", "page");
+  await expect(button(page, "考试安排")).toHaveAttribute("aria-pressed", "true");
+  for (const name of ["周课表", "选课", "周课表"]) {
+    await button(page, name).click();
+    await expect(page.locator('.view-layer[data-phase="current"]')).toHaveAttribute("data-view",
+      name === "选课" ? "/enrollment" : "/timetable");
+    await expect(page.locator(".view-layer")).toHaveCount(1);
+    await expect(page.locator(".view-stack[data-shared]")).toHaveCount(0);
+  }
+  await expect(page.getByRole("combobox", { name: "教学周" })).toHaveText("第 8 周");
+  await expect(sat).toHaveAttribute("aria-selected", "true");
+  await expect(entry).toContainText("课程3");
+  await nav(page, "总览").click();
+  await expect(page.locator(".home-agenda")).toBeVisible();
+  const grades = (await page.locator(".dashboard").boundingBox())!;
+  const day = (await page.locator(".home-rail").boundingBox())!;
+  expect(day.y + day.height).toBeLessThan(grades.y);
 });
