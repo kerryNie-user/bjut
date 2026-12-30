@@ -29,10 +29,9 @@ pub enum Task {
     OnlineExams,
     Update,
 }
+use crate::accounts::Service as Login;
 use Task::*;
-const SCHOOL: &[Task] = &[
-    Grades, Rankings, Timetable, Exams, Plan, Enrolled, Rooms, Mail, Billing, Devices,
-];
+const SCHOOL: &[Task] = &[Grades, Rankings, Timetable, Exams, Plan, Enrolled, Rooms];
 const ONLINE: &[Task] = &[Learning, Homework, OnlineExams];
 impl Task {
     fn label(self) -> &'static str {
@@ -55,7 +54,8 @@ impl Task {
     }
     fn group(self) -> u8 {
         match self {
-            Mail | Billing | Devices => 1,
+            Mail => 1,
+            Billing | Devices => 4,
             Learning | Homework | OnlineExams => 2,
             Update => 3,
             _ => 0,
@@ -115,11 +115,19 @@ pub fn school_scope(s: &App) -> Result<String> {
 }
 
 pub fn retry_campus(app: &App) -> Result<()> {
-    let scope = school_scope(app)?;
-    app.db.lock().execute(
-        "UPDATE refresh_state SET retry_at=0 WHERE scope=? AND retry_at IS NOT NULL",
-        [&scope],
-    )?;
+    for scope in [
+        Some(school_scope(app)?),
+        Login::My.scope(app)?,
+        Login::Network.scope(app)?,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        app.db.lock().execute(
+            "UPDATE refresh_state SET retry_at=0 WHERE scope=? AND retry_at IS NOT NULL",
+            [&scope],
+        )?;
+    }
     app.reschedule.notify_one();
     Ok(())
 }
@@ -194,6 +202,12 @@ fn pending(app: &App, force: bool) -> Result<Work> {
     if !app.db.username()?.is_empty() {
         add(school_scope(app)?, SCHOOL)?;
     }
+    if let Some(owner) = Login::My.scope(app)? {
+        add(owner, &[Mail])?;
+    }
+    if let Some(owner) = Login::Network.scope(app)? {
+        add(owner, &[Billing, Devices])?;
+    }
     if let Ok(Some(owner)) = app.learning.saved_scope() {
         add(owner, ONLINE)?;
     }
@@ -210,15 +224,22 @@ async fn execute(app: &App, task: Task, owner: &str) -> Result<()> {
             }
             learning::refresh(app.clone(), task).await
         }
+        Mail | Billing | Devices => {
+            let login = if task == Mail {
+                Login::My
+            } else {
+                Login::Network
+            };
+            if login.scope(app)?.as_deref() != Some(owner) {
+                return Err(login.missing());
+            }
+            campus::refresh_account(app.clone(), task).await
+        }
         _ => {
             if school_scope(app)? != owner {
                 return Err(Error::missing());
             }
-            if task.group() == 0 {
-                academic::refresh(app.clone(), task).await
-            } else {
-                campus::refresh_account(app.clone(), task).await
-            }
+            academic::refresh(app.clone(), task).await
         }
     }
 }
@@ -283,7 +304,10 @@ fn launch(app: &App, force: bool) -> Result<()> {
         current: queue[0].1.label(),
         ..Default::default()
     };
-    if queue.iter().any(|(_, task)| SCHOOL.contains(task)) {
+    if queue
+        .iter()
+        .any(|(_, task)| task != &Update && !ONLINE.contains(task))
+    {
         app.network.mark_check();
     }
     let app = app.clone();
@@ -414,6 +438,36 @@ mod tests {
         assert!(!due(&app, &user, Exams, now - 10, now).unwrap());
         assert!(!due(&app, "other", Grades, now - 10, now).unwrap());
         assert!(due(&app, "other", Grades, now - 10, now + 3600).unwrap());
+    }
+
+    #[tokio::test]
+    async fn service_logins_schedule_independently_and_reject_stale_work() {
+        let (_dir, app) = fixture();
+        let jobs = || {
+            pending(&app, true)
+                .unwrap()
+                .into_iter()
+                .map(|(_, t)| t)
+                .collect::<Vec<_>>()
+        };
+        app.db.set("my_username", "same").unwrap();
+        assert_eq!(jobs(), [Mail, Update]);
+        let previous = Login::My.scope(&app).unwrap().unwrap();
+        app.db.set("network_username", "same").unwrap();
+        assert_eq!(jobs(), [Mail, Billing, Devices, Update]);
+        let network = Login::Network.scope(&app).unwrap().unwrap();
+        assert_ne!(network, previous);
+        assert_ne!(Mail.group(), Billing.group());
+        assert_ne!(Mail.group(), Grades.group());
+        assert_eq!(Billing.group(), Devices.group());
+        app.db.set("my_revision", "new").unwrap();
+        assert_eq!(
+            execute(&app, Mail, &previous).await.unwrap_err().code,
+            "MISSING_CREDENTIALS"
+        );
+        assert_eq!(Login::Network.scope(&app).unwrap().unwrap(), network);
+        app.db.set("my_username", "").unwrap();
+        assert_eq!(jobs(), [Billing, Devices, Update]);
     }
 
     #[tokio::test]

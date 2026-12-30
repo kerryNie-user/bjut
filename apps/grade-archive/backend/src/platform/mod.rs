@@ -16,6 +16,8 @@ use zeroize::Zeroizing;
 #[derive(Clone, Copy)]
 pub enum Vault {
     Academic,
+    My,
+    Network,
     Learning,
     WebVpn,
     Github,
@@ -25,6 +27,8 @@ impl Vault {
     fn service(self) -> &'static str {
         match self {
             Self::Academic => "cn.local.grade-archive",
+            Self::My => "cn.local.grade-archive.my",
+            Self::Network => "cn.local.grade-archive.network",
             Self::Learning => "cn.local.grade-archive.chaoxing",
             Self::WebVpn => "cn.local.grade-archive.webvpn",
             Self::Github => "cn.local.grade-archive.github",

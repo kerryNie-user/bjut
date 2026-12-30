@@ -50,7 +50,13 @@ const dashboardSchema = z.object({
 });
 const sessionSchema = z.object({ csrfToken: z.string().min(32) });
 const errorSchema = z.object({ code: z.string(), message: z.string() });
+const loginStatus = z.object({
+  username: z.string(), hasPassword: z.boolean(), unavailable: z.boolean().optional(),
+  migrationPending: z.boolean().optional(),
+});
+export type CampusService = "my" | "network";
 const settingsSchema = z.object({
+  accounts: z.object({ my: loginStatus, network: loginStatus }).optional(),
   username: z.string(),
   hasPassword: z.boolean(),
   syncTime: z.string(),
@@ -200,12 +206,12 @@ export const snapshots = {
   settings: pageCache("settings", settingsSchema),
   timetable: pageCache("timetable", timetableViewSchema),
   exams: pageCache("exams", examViewSchema),
-  mail: pageCache("mail", mailIndex),
-  billing: pageCache("billing", networkBillingSchema),
+  mail: pageCache("mail", mailIndex, "my"),
+  billing: pageCache("billing", networkBillingSchema, "network"),
   network: pageCache("network", networkStatusSchema.omit({
     portalUrl: true, lastLoginError: true, lastLoginCode: true, error: true,
     errorCode: true, monitorError: true, authenticating: true, trafficMonitor: true,
-  }).extend({trafficMonitor: z.object({threshold:z.number(), unavailable:z.boolean()}).optional()})),
+  }).extend({trafficMonitor: z.object({threshold:z.number(), unavailable:z.boolean()}).optional()}), "network"),
   syncStatus: pageCache("sync-status", syncRunSchema.shape.status),
 };
 
@@ -346,6 +352,20 @@ export async function saveCredentials(username: string, password: string, initia
   if (initial || snapshots.settings.read()?.username !== username) clearPageCache("academic");
   resetAutomaticAcademicSync();
   if (typeof window !== "undefined") window.dispatchEvent(new Event("bjut:account-changed"));
+}
+
+export async function changeCampusLogin(
+  service: CampusService,
+  data: { username: string; password: string } | { copyAcademic: string } | { remove: string },
+) {
+  await mutate("/api/settings/credentials/" + service, {
+    method: "remove" in data ? "DELETE" : "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify("remove" in data ? { username: data.remove } : data),
+  });
+  clearPageCache(service);
+  snapshots.settings.remove();
+  window.dispatchEvent(new CustomEvent("bjut:service-changed", { detail: service }));
 }
 
 export async function saveSyncSettings(syncTime: string, baseUrl: string): Promise<void> {

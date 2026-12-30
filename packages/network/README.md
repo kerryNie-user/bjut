@@ -15,7 +15,7 @@ BJUT Network 是一个面向 macOS 和 Windows 的北工大校园网与宿舍网
 bjut-network-web.command
 ```
 
-程序会启动一个仅监听 `127.0.0.1` 的本地后端并自动打开操作页。凭据与本机“加权成绩”服务共用同一份系统安全存储；在任一服务更新账号或密码后，另一个服务会立即使用新凭据。2.4 GHz 和 5 GHz 宿舍 Wi-Fi 使用同一套凭据。
+程序会启动一个仅监听 `127.0.0.1` 的本地后端并自动打开操作页。校园网和宿舍网使用「设置 → 校园网」中保存的账号。2.4 GHz 和 5 GHz 宿舍 Wi-Fi 使用同一套凭据。
 
 本地页面具有以下安全边界：
 
@@ -27,8 +27,8 @@ bjut-network-web.command
 
 ## 安全设计
 
-- macOS 通过 `security` 工具读写钥匙串；Windows 通过当前用户 DPAPI 加密 `%LOCALAPPDATA%\GradeArchive\credentials.json`。
-- 凭据与“加权成绩”服务共享，不写入普通配置、状态或日志文件。
+- macOS 通过 `security` 工具读写钥匙串；Windows 通过当前用户 DPAPI 加密 `%LOCALAPPDATA%\GradeArchive\network-protected.json`。
+- 与 BJUT 客户端共用校园网凭据。升级会自动复制一次旧版凭据。如果联网密码不同，请在「设置 → 校园网」更新。工具不会读取教务或 MY 密码。
 - 配置、状态文件和日志均不保存账号或密码。
 - 登录请求本身由学校门户规定为 HTTP，工具不会把含凭据的完整 URL 输出到终端或日志。
 - 密码错误时立即停止，不会持续重试；网络瞬时错误最多尝试三次。
@@ -36,9 +36,9 @@ bjut-network-web.command
 安全存储位置：
 
 ```text
-Service: cn.local.grade-archive
-Account: 教务账号
-Windows: %LOCALAPPDATA%\GradeArchive\credentials.json
+Service: cn.local.grade-archive.network
+Account: 校园网账号
+Windows: %LOCALAPPDATA%\GradeArchive\network-protected.json
 ```
 
 ## 首次设置
@@ -57,7 +57,7 @@ node bin/bjut-network.mjs setup
 
 如果 macOS 阻止首次双击，可在终端中执行相同的 `.command` 文件。
 
-Windows 请在成绩档案设置页保存账号密码，网络模块会直接读取同一份 DPAPI 凭据。
+Windows 请在 BJUT 的「设置 → 校园网」中保存账号密码。
 
 ## 手动登录
 
@@ -151,7 +151,7 @@ bjut-network web
 
 ### 凭据读取失败
 
-macOS 可重新运行 `setup`；Windows 请在成绩档案设置页重新保存账号密码。
+macOS 可重新运行 `setup`；Windows 请在 BJUT 的「设置 → 校园网」中重新保存账号密码。
 
 ### 后台登录没有执行
 
@@ -164,4 +164,4 @@ launchctl print "gui/$(id -u)/cn.local.grade-archive"
 
 ### 修改密码
 
-macOS 再次运行 `setup`；Windows 在成绩档案设置页输入新密码，新的凭据会覆盖旧值。
+macOS 再次运行 `setup`；Windows 在 BJUT 的「设置 → 校园网」中输入新密码，新的凭据会覆盖旧值。

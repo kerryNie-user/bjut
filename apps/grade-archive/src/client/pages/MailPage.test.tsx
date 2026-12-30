@@ -176,13 +176,13 @@ it("弹窗被拦截时不请求短效入口，入口失败时关闭窗口", asyn
   expect(tab.location.replace).not.toHaveBeenCalled();
 });
 
-it("同一账号刷新登录失败时保留上次结果并提示检查教务凭据", async () => {
+it("同一账号刷新登录失败时保留上次结果并提示检查 MY 账号", async () => {
   vi.mocked(getMailOverview).mockResolvedValueOnce(overview).mockRejectedValueOnce(new ApiError("AUTHENTICATION_FAILED", "登录失败"));
   render(<MailPage />);
   expect(await screen.findByText(address)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "刷新邮箱" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("登录失败");
-  expect(screen.getByRole("link", { name: "检查教务凭据" })).toHaveAttribute("href", "/settings");
+  expect(screen.getByRole("link", { name: "检查 MY 账号" })).toHaveAttribute("href", "/settings#account-my");
   expect(screen.getByText(address)).toBeVisible();
 });
 

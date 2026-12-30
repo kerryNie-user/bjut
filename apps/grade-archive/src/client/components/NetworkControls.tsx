@@ -79,10 +79,10 @@ export function PauseButton({ network }: { network: NetworkStatus }) {
 const suggestions: Record<string, [string, string]> = {
   dns_failed: ["校园域名解析失败", "确认已连接校园网，检查校园域名是否使用校内 DNS。"],
   portal_timeout: ["认证服务超时", "检查当前 Wi-Fi 的连通性，稍后重试认证。"],
-  credential_rejected: ["账号或密码被拒绝", "请在设置里核对账号和密码后再登录。"],
+  credential_rejected: ["账号或密码被拒绝", "请在设置里核对校园网账号和密码后再登录。"],
   account_suffix_mismatch: ["宿舍账号后缀不匹配", "请检查账号后缀与宿舍运营商是否一致。"],
   portal_not_found: ["未发现校园认证入口", "连接校园或宿舍 Wi-Fi 后再检查。"],
-  setup_required: ["尚未配置凭据", "请先在设置里保存教务账号和密码。"],
+  setup_required: ["尚未配置凭据", "请先在设置里保存校园网账号和密码。"],
   portal_busy: ["认证服务繁忙", "稍后再刷新认证状态。"],
   request_failed: ["无法连接认证服务", "请确认当前网络可访问认证入口，再重试。"],
   portal_http: ["认证服务返回错误", "请在浏览器打开认证入口查看服务状态。"],
@@ -180,6 +180,7 @@ const devicesCache = pageCache<z.infer<typeof devicesSchema>>(
       usageMb,
     })),
   })),
+  "network",
 );
 
 function Devices({ close }: { close: () => void }) {

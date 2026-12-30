@@ -70,7 +70,7 @@ impl Vault {
     pub async fn save(self, name: &str, password: &str) -> Result<()> {
         // Keep the password off the command line and out of diagnostics.
         if name.contains(['\n', '\r', '\0', '"', '\\']) {
-            return Err(Error::invalid("请输入有效的教务账号"));
+            return Err(Error::invalid("请输入有效的账号"));
         }
         let mut p = command("/usr/bin/security")
             .arg("-i")

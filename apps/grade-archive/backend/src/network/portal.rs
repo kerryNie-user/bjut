@@ -292,7 +292,7 @@ pub fn result(env: &str, state: &str, ok: bool, message: &str, code: &str) -> Va
 pub fn failure(env: &str, code: &str) -> Value {
     let msg = match code {
         "auto_paused" => "自动联网已暂停。",
-        "setup_required" => "请先保存账号和密码。",
+        "setup_required" => "请在设置中保存校园网账号和密码。",
         "portal_not_found" => "未发现可识别的北工大认证门户。",
         "credential_rejected" => "账号或密码错误。",
         "login_failed" => "认证失败，请稍后重试。",

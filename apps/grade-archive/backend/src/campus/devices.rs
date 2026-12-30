@@ -1,6 +1,8 @@
 use super::{Account, Item, billing, invalid, report, unavailable};
 use crate::webvpn::Client;
-use crate::{App, Error, Result, Value, error::Input, json, now, platform, transport::string};
+use crate::{
+    App, Error, Result, Value, accounts::Service, error::Input, json, now, transport::string,
+};
 use axum::{Json, extract::State};
 use std::{
     net::{IpAddr, Ipv6Addr},
@@ -15,6 +17,10 @@ impl Account {
         app: &App,
         refresh: bool,
     ) -> Result<(Client, Value)> {
+        if self.service != Service::Network {
+            return Err(Error::internal());
+        }
+        self.check(app)?;
         let mut slot = self.self_service.lock().await;
         if let Some((stamp, client)) = &*slot
             && stamp.elapsed().as_secs() < 60
@@ -22,9 +28,11 @@ impl Account {
         {
             return client.clone().map(|c| (c, Value::Null));
         }
-        let pw = platform::read(&self.name)
+        let pw = Service::Network
+            .vault()
+            .read(&self.name)
             .await
-            .map_err(|_| Error::missing())?;
+            .map_err(|_| Service::Network.missing())?;
         self.check(app)?;
         let result = billing::login(app, &self.name, &pw).await;
         self.check(app)?;
@@ -148,7 +156,7 @@ async fn list(c: &Client, binding: &str) -> Result<Value> {
 
 pub(super) async fn view(State(app): State<App>, Input(body): Input) -> Result<Json<Value>> {
     let force = super::refresh(&body)?;
-    let account = app.campus.account(&app)?;
+    let account = app.campus.account(&app, Service::Network)?;
     let _guard = account.servicing.lock().await;
     let mut devices = account.devices.lock().await;
     account.check(&app)?;
@@ -181,7 +189,7 @@ pub(super) async fn disconnect(State(app): State<App>, Input(v): Input) -> Resul
         return Err(invalid());
     }
     let _account = app.account.lock().await;
-    let a = app.campus.account(&app)?;
+    let a = app.campus.account(&app, Service::Network)?;
     let _guard = a
         .servicing
         .try_lock()

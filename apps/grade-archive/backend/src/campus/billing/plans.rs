@@ -146,7 +146,7 @@ pub(in crate::campus) async fn view(State(s): State<App>, Input(v): Input) -> Re
     if v != json!({}) {
         return Err(super::super::invalid());
     }
-    let a = s.campus.account(&s)?;
+    let a = s.campus.account(&s, crate::accounts::Service::Network)?;
     let _guard = a.servicing.lock().await;
     let (c, _) = a
         .login_self_service(&s, false)
@@ -191,7 +191,7 @@ pub(in crate::campus) async fn change(
         return Err(super::super::invalid());
     }
     let _account = s.account.lock().await;
-    let a = s.campus.account(&s)?;
+    let a = s.campus.account(&s, crate::accounts::Service::Network)?;
     let _guard = a
         .servicing
         .try_lock()

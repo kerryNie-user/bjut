@@ -31,6 +31,7 @@ macro_rules! re {
     }};
 }
 mod academic;
+mod accounts;
 mod campus;
 mod changes;
 mod db;
@@ -53,6 +54,7 @@ struct Server {
     csrf: String,
     domain: PathBuf,
     account: tokio::sync::Mutex<()>,
+    network_login: tokio::sync::Mutex<()>,
     reschedule: tokio::sync::Notify,
     schedule: scheduler::Service,
     webvpn: webvpn::Connection,
@@ -75,6 +77,7 @@ impl Server {
             csrf: hex::encode(rand::random::<[u8; 32]>()),
             domain: platform::domain_file(&data),
             account: Default::default(),
+            network_login: Default::default(),
             reschedule: Default::default(),
             schedule: Default::default(),
             webvpn: Default::default(),
@@ -174,6 +177,7 @@ fn router(app: App, dist: Option<StaticSite>) -> Router {
         )
         .merge(grades::routes())
         .merge(settings::routes())
+        .merge(accounts::routes())
         .merge(scheduler::routes())
         .merge(github::routes())
         .merge(webvpn::routes())
@@ -295,6 +299,14 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let listener =
         tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port.get())).await?;
     let app = Server::open(db, data)?;
+    // Complete the one-time split before a scheduled sync or network login.
+    // If the OS vault is locked, leave unfinished services pending for next launch.
+    if !matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(15), accounts::migrate(&app)).await,
+        Ok(Ok(()))
+    ) {
+        eprintln!("账号迁移未完成，请解锁系统凭据库后重启或在设置中单独保存。");
+    }
     let router = router(app.clone(), dist);
     let background = env::var("GRADE_ARCHIVE_DISABLE_BACKGROUND").as_deref() != Ok("1");
     network::start(app.clone(), background);

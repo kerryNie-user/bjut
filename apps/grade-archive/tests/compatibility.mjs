@@ -65,6 +65,11 @@ try {
     }
     const actual = await result.json();
     const expected = old.json();
+    if (path === "settings" && result.ok) {
+      const empty = { username: "", hasPassword: false };
+      assert.deepEqual(actual.accounts, { my: empty, network: empty });
+      delete actual.accounts;
+    }
     if (path === "learning" && expected.job.state === "idle") {
       // There is no active course query until the first selection is submitted.
       assert.equal(actual.job.concurrency, 0);

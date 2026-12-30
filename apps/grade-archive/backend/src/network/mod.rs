@@ -3,6 +3,7 @@ mod pause;
 pub(crate) mod portal;
 mod traffic;
 pub(crate) mod wifi;
+use crate::accounts::Service::Network as NetworkAccount;
 use crate::{App, Error, Result, Value, json, platform, transport::string};
 use axum::{
     Json, Router,
@@ -259,10 +260,10 @@ pub fn credentials_changed(app: &App) {
     n.change();
 }
 async fn configured(app: &App) -> bool {
-    if let Ok(name) = app.db.username()
+    if let Ok(name) = NetworkAccount.username(app)
         && !name.is_empty()
     {
-        platform::has(&name).await.unwrap_or(false)
+        NetworkAccount.vault().has(&name).await.unwrap_or(false)
     } else {
         false
     }
@@ -486,14 +487,16 @@ async fn do_login(app: &App, automatic: bool, expected: Option<&str>) -> Result<
     {
         return Ok(failure(&env, "portal_not_found"));
     }
-    let name = app.db.username()?;
+    // Changing a saved login cannot interleave with a portal submission or its retries.
+    let _account = app.network_login.lock().await;
+    let name = NetworkAccount.username(app)?;
     if name.is_empty() {
         return Ok(failure(&env, "setup_required"));
     }
-    let Ok(pw) = platform::read(&name).await else {
+    let Ok(pw) = NetworkAccount.vault().read(&name).await else {
         return Ok(failure(&env, "setup_required"));
     };
-    if name != app.db.username()? || app.shutdown.is_cancelled() {
+    if name != NetworkAccount.username(app)? || app.shutdown.is_cancelled() {
         return Ok(failure(&env, "request_failed"));
     }
     if automatic && app.network.paused(&env) {

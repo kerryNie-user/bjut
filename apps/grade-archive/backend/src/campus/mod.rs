@@ -2,7 +2,7 @@ mod billing;
 mod devices;
 mod message;
 mod portal;
-use crate::{App, Error, Result, Value, error::Input, json, now, platform};
+use crate::{App, Error, Result, Value, accounts::Service, error::Input, json, now};
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -31,6 +31,7 @@ fn report(e: Error) -> Error {
         code if code.starts_with("WEBVPN_") => e,
         "MISSING_CREDENTIALS"
         | "AUTHENTICATION_FAILED"
+        | "CREDENTIAL_STORE_ERROR"
         | "CAMPUS_UNAVAILABLE"
         | "INVALID_REQUEST" => e,
         _ => unavailable(),
@@ -52,10 +53,10 @@ pub fn routes() -> Router<App> {
         .route("/api/network/plans/change", post(billing::plans::change))
 }
 #[derive(Default)]
-pub struct Campus(parking_lot::Mutex<Option<Arc<Account>>>);
+pub struct Campus(parking_lot::Mutex<HashMap<Service, Arc<Account>>>);
 type Cache<T> = Mutex<Option<(Instant, T)>>;
-#[derive(Default)]
 struct Account {
+    service: Service,
     binding: String,
     servicing: Mutex<()>,
     name: String,
@@ -68,25 +69,35 @@ struct Account {
 }
 impl Campus {
     pub fn clear(&self) {
-        self.0.lock().take();
+        self.0.lock().clear();
     }
-    fn account(&self, app: &App) -> Result<Arc<Account>> {
-        let name = app.db.username()?;
+    pub fn invalidate(&self, service: Service) {
+        self.0.lock().remove(&service);
+    }
+    fn account(&self, app: &App, service: Service) -> Result<Arc<Account>> {
+        let name = service.username(app)?;
         if name.is_empty() {
-            return Err(Error::missing());
+            return Err(service.missing());
         }
-        let mut slot = self.0.lock();
-        if let Some(a) = &*slot
+        let mut slots = self.0.lock();
+        if let Some(a) = slots.get(&service)
             && a.name == name
         {
             return Ok(a.clone());
         }
         let next = Arc::new(Account {
             binding: uuid::Uuid::new_v4().to_string(),
+            service,
             name,
-            ..Default::default()
+            servicing: Mutex::default(),
+            portal: Mutex::default(),
+            inbox: Mutex::default(),
+            bill: Mutex::default(),
+            devices: Mutex::default(),
+            self_service: Mutex::default(),
+            links: Default::default(),
         });
-        *slot = Some(next.clone());
+        slots.insert(service, next.clone());
         Ok(next)
     }
 }
@@ -100,15 +111,15 @@ enum Item {
 }
 impl Account {
     fn check(self: &Arc<Self>, app: &App) -> Result<()> {
-        if app.db.username()? != self.name
+        if self.service.username(app)? != self.name
             || !app
                 .campus
                 .0
                 .lock()
-                .as_ref()
+                .get(&self.service)
                 .is_some_and(|a| Arc::ptr_eq(a, self))
         {
-            return Err(Error::missing());
+            return Err(self.service.missing());
         }
         Ok(())
     }
@@ -139,6 +150,9 @@ impl Account {
         });
     }
     async fn portal(self: &Arc<Self>, s: &App) -> Result<Portal> {
+        if self.service != Service::My {
+            return Err(Error::internal());
+        }
         let mut entry = self.portal.lock().await;
         if let Some((at, p)) = &*entry
             && at.elapsed().as_secs() < 300
@@ -146,9 +160,11 @@ impl Account {
             return Ok(p.clone());
         }
         self.check(s)?;
-        let pw = platform::read(&self.name)
+        let pw = Service::My
+            .vault()
+            .read(&self.name)
             .await
-            .map_err(|_| Error::missing())?;
+            .map_err(|_| Service::My.missing())?;
         self.check(s)?;
         let p = Portal::login(s, &self.name, &pw).await.map_err(report)?;
         self.check(s)?;
@@ -195,11 +211,7 @@ impl Account {
         }
         .await;
         self.check(s)?;
-        let vpn_error = primary
-            .as_ref()
-            .err()
-            .filter(|e| e.code.starts_with("WEBVPN_"))
-            .cloned();
+        let primary_error = primary.as_ref().err().cloned();
         let notice = if primary
             .as_ref()
             .is_err_and(|e| e.code == "AUTHENTICATION_FAILED")
@@ -210,28 +222,34 @@ impl Account {
         };
         let mut result = primary.unwrap_or_default();
         if result["balance"].is_null() {
-            let fallback = async { self.portal(s).await?.balance().await }.await;
-            match fallback {
-                Ok(balance) => {
-                    result["balance"] = balance;
-                    result["source"] = "my".into();
-                    result["checkedAt"] = now().into();
-                    if result["subscriptions"].is_null() {
-                        result["subscriptions"] = Value::Null;
-                        if result["notice"].is_null() {
-                            result["notice"] = vpn_error
-                                .as_ref()
-                                .map_or(notice, |e| e.message.as_str())
-                                .into()
-                        }
-                    }
+            // A MY balance may supplement the network dashboard only for the same ID.
+            // Never pass network credentials to CAS, or combine two people's balances.
+            let fallback = async {
+                let my = s.campus.account(s, Service::My)?;
+                if my.name != self.name {
+                    return Err(unavailable());
                 }
-                Err(e) => {
-                    self.portal.lock().await.take();
-                    if result["subscriptions"].is_null() && result["traffic"].is_null() {
-                        return Err(vpn_error.unwrap_or_else(|| report(e)));
-                    }
+                let balance = my.portal(s).await?.balance().await;
+                my.check(s)?;
+                if balance.is_err() {
+                    my.portal.lock().await.take();
                 }
+                balance
+            }
+            .await;
+            if let Ok(balance) = fallback {
+                result["balance"] = balance;
+                result["source"] = "my".into();
+                result["checkedAt"] = now().into();
+                if result["subscriptions"].is_null() && result["notice"].is_null() {
+                    result["notice"] = primary_error
+                        .as_ref()
+                        .filter(|e| e.code.starts_with("WEBVPN_"))
+                        .map_or(notice, |e| e.message.as_str())
+                        .into();
+                }
+            } else if result["subscriptions"].is_null() && result["traffic"].is_null() {
+                return Err(primary_error.map(report).unwrap_or_else(unavailable));
             }
         }
         self.check(s)?;
@@ -261,14 +279,14 @@ fn item<'a>(v: &'a Value, key: &str, max: usize) -> Result<&'a str> {
 }
 async fn mail(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let force = refresh(&v)?;
-    let a = s.campus.account(&s)?;
+    let a = s.campus.account(&s, Service::My)?;
     let result = a.overview(&s, force).await?;
     a.check(&s)?;
     Ok(Json(result))
 }
 async fn bill(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let force = refresh(&v)?;
-    let a = s.campus.account(&s)?;
+    let a = s.campus.account(&s, Service::Network)?;
     let _guard = a.servicing.lock().await;
     let result = a.billing(&s, force).await?;
     a.check(&s)?;
@@ -331,7 +349,7 @@ async fn read(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     if v.as_object().is_none_or(|o| o.len() != 2) {
         return Err(invalid());
     }
-    let a = s.campus.account(&s)?;
+    let a = s.campus.account(&s, Service::My)?;
     let overview = a.overview(&s, false).await?;
     let unread = overview["mailboxes"]
         .as_array()
@@ -367,7 +385,7 @@ async fn open(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     if v.as_object().is_none_or(|o| o.len() != 1) {
         return Err(invalid());
     }
-    let a = s.campus.account(&s)?;
+    let a = s.campus.account(&s, Service::My)?;
     let target = match a.portal(&s).await?.browser_link(id).await {
         Ok(t) => t,
         Err(e) => {
@@ -391,7 +409,7 @@ async fn open(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
 async fn launch(State(s): State<App>, Path(key): Path<String>) -> Response {
     let url = s
         .campus
-        .account(&s)
+        .account(&s, Service::My)
         .ok()
         .and_then(|a| a.links.lock().remove(&key))
         .filter(|(at, _)| at.elapsed().as_secs() < 30);
@@ -421,10 +439,27 @@ mod tests {
         assert_eq!(v["mailboxes"][1]["inbox"]["messages"][0]["unread"], true);
     }
     #[tokio::test]
+    async fn same_name_uses_distinct_sessions_and_invalidates_only_the_changed_service() {
+        let (_root, app) = crate::tests::fixture();
+        app.db.set("my_username", "demo").unwrap();
+        app.db.set("network_username", "demo").unwrap();
+        let my = app.campus.account(&app, Service::My).unwrap();
+        let net = app.campus.account(&app, Service::Network).unwrap();
+        assert_ne!(my.binding, net.binding);
+        app.campus.invalidate(Service::My);
+        assert!(my.check(&app).is_err());
+        net.check(&app).unwrap();
+        let next = app.campus.account(&app, Service::My).unwrap();
+        assert_ne!(my.binding, next.binding);
+        app.campus.invalidate(Service::Network);
+        assert!(net.check(&app).is_err());
+        next.check(&app).unwrap();
+    }
+    #[tokio::test]
     async fn links_are_short_lived_single_use_and_reset_on_account_change() {
         let (_root, app) = crate::tests::fixture();
-        app.db.set("username", "demo").unwrap();
-        let account = app.campus.account(&app).unwrap();
+        app.db.set("my_username", "demo").unwrap();
+        let account = app.campus.account(&app, Service::My).unwrap();
         let address =
             portal::trusted_link("https://mail.bjut.edu.cn/coremail/main.jsp?sid=test").unwrap();
         assert!(portal::trusted_link("https://other.invalid/coremail/main.jsp?sid=x").is_err());
@@ -462,7 +497,7 @@ mod tests {
             .links
             .lock()
             .insert("three".into(), (Instant::now(), address));
-        app.db.set("username", "other").unwrap();
+        app.db.set("my_username", "other").unwrap();
         assert!(account.check(&app).is_err());
         assert_eq!(
             launch(State(app.clone()), Path("three".into()))

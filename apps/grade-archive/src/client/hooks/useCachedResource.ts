@@ -26,6 +26,7 @@ export function useCachedResource<T>(
   useEffect(() => {
     if (!enabled) return;
     let active = true;
+    const generation = cache.generation();
     const trigger = version.key === key ? version.trigger : "initial";
     const manual = trigger === "manual";
     const finish = label && toast ? toast.begin("query:" + label + ":" + key, "正在查询" + label, manual) : undefined;
@@ -33,7 +34,7 @@ export function useCachedResource<T>(
     const run = async () => {
       try {
         const next = await loadRef.current(manual || trigger === "background", trigger === "sync");
-        if (!active) return;
+        if (!active || generation !== cache.generation()) return;
         finish?.(manual ? label + "已更新" : undefined);
         cache.write(next, key);
         setState({ key, data: next, loading: false, error: "" });

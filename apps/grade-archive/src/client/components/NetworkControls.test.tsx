@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithToast } from "../test-render";
 import { NetworkTools } from "./NetworkControls";
@@ -49,7 +49,11 @@ it("当前弹窗刷新失败后保留完整设备地址，关闭后离线重开�
 
   fireEvent.click(screen.getByRole("button", { name: "关闭" }));
   open();
-  expect(await screen.findByText(fallback)).toBeVisible();
+  await waitFor(() => {
+    expect(queries).toBe(3);
+    expect(screen.getByRole("button", { name: "刷新设备" })).toBeEnabled();
+    expect(screen.getByText(fallback)).toBeVisible();
+  });
   expect(screen.queryByText(mac)).toBeNull();
   expect(screen.getByText("••:••:••:••:01:23")).toBeVisible();
   expect(screen.getByText("•••.•••.•••.17")).toBeVisible();

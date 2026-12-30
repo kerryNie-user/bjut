@@ -53,13 +53,13 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 
 ## 下载安装
 
-下表可直接下载 [v0.6.0](https://github.com/kerryNie-user/bjut/releases/tag/v0.6.0) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
+下表可直接下载 [v0.6.1](https://github.com/kerryNie-user/bjut/releases/tag/v0.6.1) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
 
 | 系统 | 安装包 |
 | --- | --- |
-| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.6.0/BJUT-0.6.0-macOS-arm64.dmg) · [Intel 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.6.0/BJUT-0.6.0-macOS-x64.dmg) |
-| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.6.0/BJUT-0.6.0-Windows-x64.exe) |
-| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.6.0/BJUT-0.6.0-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.6.0/BJUT-0.6.0-Ubuntu-arm64.deb) |
+| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.6.1/BJUT-0.6.1-macOS-arm64.dmg) · [Intel 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.6.1/BJUT-0.6.1-macOS-x64.dmg) |
+| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.6.1/BJUT-0.6.1-Windows-x64.exe) |
+| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.6.1/BJUT-0.6.1-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.6.1/BJUT-0.6.1-Ubuntu-arm64.deb) |
 
 Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubuntu 用户用软件安装程序打开 DEB，或在下载目录运行 `sudo apt install ./文件名.deb`。
 
@@ -69,7 +69,11 @@ Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubu
 
 ## 账号与更新
 
-成绩、课表和设置保存在本机。教务和学习通的登录凭据分开保存。macOS 使用钥匙串，Windows 使用 DPAPI，Ubuntu 使用桌面密钥环。
+成绩、课表和设置保存在本机。教务系统、MY 门户、校园网和学习通分别保存账号和密码。macOS 使用钥匙串，Windows 使用 DPAPI，Ubuntu 使用桌面密钥环。
+
+**从 v0.6.0 或更早版本升级时**，BJUT 会把原来保存的教务账号和密码各复制一份给 MY 和校园网。已单独配置的账号会保留。三处以后可以分别修改，移除后也不会自动补回。如果你的密码本来就不同，请在「设置」中更新对应的一项。
+
+全新安装时请分别填写。某一项与教务相同，可以点「复制教务凭据」并确认。
 
 从旧版升级后，BJUT 首次读取学习通凭据时会尝试迁移，写入系统存储并读回核对后才会替换原文件。**如果迁移失败，`learning/credentials.json` 仍包含明文账号和密码。** 请在「设置 → 学习通账号」里重试。反馈问题时请勿上传数据目录、账号或含个人信息的截图。
 
@@ -97,6 +101,8 @@ pnpm grades:dev
 | --- | --- |
 | `pnpm check` | 检查类型，运行 Rust、前端、接口兼容性和网络测试，构建生产版本 |
 | `pnpm --dir apps/grade-archive test:e2e` | 使用 Playwright 在隔离环境测试各页面 |
+| `pnpm release:prepare 0.6.2` | 将应用版本和下载链接更新到指定版本，示例为 0.6.2 |
+| `pnpm release:check` | 检查暂存的公开文件和版本，详见[发布步骤](apps/grade-archive/README.md#发布步骤) |
 | `pnpm release:mac` | 用 Xcode Command Line Tools 为当前 Mac 构建 DMG |
 | `pnpm release:private` | 在装有 7-Zip 的 Mac 上核验已签名的发布清单，将五个平台的安装包分别加密到 `outputs/private`，每个包使用独立口令 |
 | `pnpm release:mac:private` | 在 `outputs/private` 生成加密 DMG，独立口令保存在 `~/Library/Application Support/BJUT Build Keys/`，请分开保管和传递 |

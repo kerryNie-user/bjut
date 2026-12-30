@@ -237,7 +237,7 @@ async fn request(c: &Client, mut url: Url, mut fields: Option<Fields>) -> Result
     Err(unavailable())
 }
 pub async fn login(app: &crate::App, name: &str, password: &str) -> Result<(Client, Value)> {
-    let c = Client::campus(app, name, 15).await?;
+    let c = Client::campus(app, 15).await?;
     let login = Url::parse(LOGIN)?;
     let page = request(&c, login.clone(), None)
         .await

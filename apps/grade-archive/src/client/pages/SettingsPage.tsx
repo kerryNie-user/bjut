@@ -1,3 +1,4 @@
+import { onCampusLoginChange } from "../page-cache";
 import { WebVpn } from "../components/WebVpn";
 import { Anchor, Button, Disclosure, DisclosureTitle, ControlLabel, ErrorState, Input, SettingsSection, Switch, TimeField, useToast } from "../components/ui";
 import { useCampusLink } from "../hooks/useCampusLink";
@@ -5,6 +6,7 @@ import { ReminderSettings } from "../components/ReminderSettings";
 import { HomeLayoutSettings } from "../components/HomeLayoutSettings";
 import { GithubFeedback } from "../components/GithubFeedback";
 import { SoftwareUpdates } from "../components/SoftwareUpdates";
+import { CampusAccountSettings } from "../components/CampusAccountSettings";
 import { AccountForm } from "../components/AccountForm";
 import { LearningAccountSettings } from '../components/LearningAccountSettings';
 import { ArrowUpRight, Globe2, KeyRound, RefreshCw, RotateCw, Clock3 } from "lucide-react";
@@ -18,6 +20,9 @@ export function SettingsPage() {
   const campusLink = useCampusLink();
   const { state, reload } = useApiQuery(getSettings, snapshots.settings, "设置", null);
   const { begin } = useToast();
+  useEffect(() => onCampusLoginChange((_, external) => {
+    if (external) reload();
+  }), [reload]);
   const initial = state.status === "success" ? state.data : null;
   const [username, setUsername] = useState(initial?.username ?? "");
   const [password, setPassword] = useState("");
@@ -161,6 +166,8 @@ export function SettingsPage() {
         onPassword={setPassword} saved={hasPassword} busy={busy === "credentials"}
         disabled={busy !== null} onSubmit={submitCredentials} />
     </SettingsSection>
+    {(["my", "network"] as const).map(service =>
+      <CampusAccountSettings key={service} service={service} settings={initial} reload={reload} />)}
     <LearningAccountSettings />
     <SettingsSection title="自动同步" icon={Clock3}>
       <div className="settings-form">

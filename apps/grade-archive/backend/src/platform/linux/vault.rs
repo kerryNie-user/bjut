@@ -13,6 +13,8 @@ impl Vault {
         if action == "store" {
             cmd.arg(match self {
                 Self::Academic => "--label=BJUT 教务账号",
+                Self::My => "--label=BJUT MY 账号",
+                Self::Network => "--label=BJUT 校园网账号",
                 Self::Learning => "--label=BJUT 学习通账号",
                 Self::WebVpn => "--label=BJUT WebVPN",
                 Self::Github => "--label=BJUT GitHub",

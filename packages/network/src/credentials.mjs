@@ -3,13 +3,15 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-const gradeArchiveService = "cn.local.grade-archive";
+const networkService = "cn.local.grade-archive.network";
 const windowsCredentialPath = join(
   process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"),
   "GradeArchive",
-  "credentials.json",
+  "network-protected.json",
 );
+const utf8Console = "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);";
 const protectCommand = [
+  utf8Console,
   "Add-Type -AssemblyName System.Security;",
   "$value=[Console]::In.ReadToEnd();",
   "[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect(",
@@ -17,6 +19,7 @@ const protectCommand = [
   "[Security.Cryptography.DataProtectionScope]::CurrentUser))",
 ].join("");
 const unprotectCommand = [
+  utf8Console,
   "Add-Type -AssemblyName System.Security;",
   "$value=[Console]::In.ReadToEnd();",
   "[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect(",
@@ -39,6 +42,8 @@ export function runProcess(executable, args, input = "") {
     const child = spawn(executable, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => (stdout += chunk));
     child.stderr.on("data", (chunk) => (stderr += chunk));
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("系统命令执行超时")); }, executable === "/usr/bin/osascript" ? 120_000 : 15_000);
@@ -76,7 +81,7 @@ async function runDpapi(command, value) {
     value,
   );
   if (result.code !== 0) throw new Error(result.stderr.trim() || `PowerShell 退出码 ${result.code}`);
-  return result.stdout.trimEnd();
+  return result.stdout.replace(/\r?\n$/, "");
 }
 
 function accountFrom(result) {
@@ -88,7 +93,7 @@ export class CredentialStore {
   constructor({
     platform = process.platform,
     selectedUsername = process.env.BJUT_NETWORK_USERNAME,
-    runSecurity = (args) => runProcess("/usr/bin/security", args),
+    runSecurity = (args, input) => runProcess("/usr/bin/security", args, input),
     credentialPath = windowsCredentialPath,
     runDpapiImpl = runDpapi,
   } = {}) {
@@ -110,13 +115,13 @@ export class CredentialStore {
       const usernames = Object.keys(stored);
       return usernames.at(-1) ?? null;
     }
-    const result = await this.runSecurity(["find-generic-password", "-s", gradeArchiveService,
+    const result = await this.runSecurity(["find-generic-password", "-s", networkService,
       ...(selected === undefined ? [] : ["-a", selected])]);
     if (result.code === 44) return null;
-    if (result.code !== 0) throw new Error("无法查询成绩系统钥匙串");
+    if (result.code !== 0) throw new Error("无法查询校园网钥匙串");
     if (selected !== undefined) return selected;
     const username = accountFrom(result);
-    if (username === null || username.trim() === "") throw new Error("成绩系统钥匙串凭据无效");
+    if (username === null || username.trim() === "") throw new Error("校园网钥匙串凭据无效");
     return username;
   }
 
@@ -131,11 +136,16 @@ export class CredentialStore {
       return credentials;
     }
     const result = await this.runSecurity([
-      "find-generic-password", "-s", gradeArchiveService, "-a", username, "-w",
+      "find-generic-password", "-s", networkService, "-a", username, "-g",
     ]);
-    if (result.code !== 0) throw new Error("无法读取成绩系统钥匙串");
-    const credentials = { username, password: result.stdout.replace(/\r?\n$/, "") };
-    if (!valid(credentials)) throw new Error("成绩系统钥匙串凭据无效");
+    if (result.code !== 0) throw new Error("无法读取校园网钥匙串");
+    // security -g distinguishes UTF-8 bytes from a literal hex-looking password.
+    const raw = result.stderr.replace(/\r?\n$/, "");
+    const text = /^password: "(.*)"$/.exec(raw);
+    const bytes = /^password: 0x((?:[a-fA-F0-9]{2})+)(?:\s|$)/.exec(raw);
+    const password = text?.[1] ?? (bytes ? Buffer.from(bytes[1], "hex").toString("utf8") : "");
+    const credentials = { username, password };
+    if (!valid(credentials)) throw new Error("校园网钥匙串凭据无效");
     return credentials;
   }
 
@@ -149,11 +159,12 @@ export class CredentialStore {
       await writeCredentialFile(this.credentialPath, stored);
       return;
     }
-    const result = await this.runSecurity([
-      "add-generic-password", "-U", "-s", gradeArchiveService,
-      "-a", credentials.username, "-w", credentials.password,
-    ]);
-    if (result.code !== 0) throw new Error("无法将凭据保存到成绩系统钥匙串");
+    // Keep the secret out of process arguments, including when it contains quotes.
+    if (/["\\\r\n\0]/.test(credentials.username)) throw new Error("校园网账号无效");
+    const encoded = Buffer.from(credentials.password, "utf8").toString("hex");
+    const result = await this.runSecurity(["-i"],
+      `add-generic-password -U -s ${networkService} -a "${credentials.username}" -X ${encoded}\n`);
+    if (result.code !== 0 || result.stderr) throw new Error("无法将凭据保存到校园网钥匙串");
   }
 
   async delete() {
@@ -166,9 +177,9 @@ export class CredentialStore {
       return;
     }
     const result = await this.runSecurity([
-      "delete-generic-password", "-s", gradeArchiveService, "-a", username,
+      "delete-generic-password", "-s", networkService, "-a", username,
     ]);
-    if (result.code !== 0 && result.code !== 44) throw new Error("无法删除成绩系统钥匙串凭据");
+    if (result.code !== 0 && result.code !== 44) throw new Error("无法删除校园网钥匙串凭据");
   }
 }
 

@@ -1,4 +1,4 @@
-use crate::{App, Error, Result, Value, academic, db, error::Input, json, network, platform};
+use crate::{App, Error, Result, Value, academic, db, error::Input, json, platform};
 use axum::{
     Json, Router,
     extract::State,
@@ -32,16 +32,17 @@ pub fn domain(raw: &str) -> Result<String> {
 }
 async fn settings(State(s): State<App>) -> Result<Json<Value>> {
     let name = s.db.username()?;
+    let accounts = crate::accounts::statuses(&s).await?;
     let has = !name.is_empty() && platform::has(&name).await?;
     Ok(Json(
-        json!({"username":name,"hasPassword":has,"syncTime":s.db.setting("sync_time","08:30")?,"baseUrl":s.db.base()?,
+        json!({"username":name,"hasPassword":has,"accounts":accounts,"syncTime":s.db.setting("sync_time","08:30")?,"baseUrl":s.db.base()?,
         "weightedOnly":s.db.setting("weighted_only","0")?=="1","localDomain":s.db.setting("local_domain","bjut.com")?}),
     ))
 }
 fn validate(v: &Value) -> Result<(&str, &str)> {
     let name = v["username"].as_str().unwrap_or_default().trim();
     let password = v["password"].as_str().unwrap_or_default();
-    if name.is_empty() || password.is_empty() {
+    if v.as_object().is_none_or(|o| o.len() != 2) || name.is_empty() || password.is_empty() {
         return Err(Error::invalid("请输入教务账号和密码"));
     }
     Ok((name, password))
@@ -51,7 +52,6 @@ fn changed(s: &App) {
     s.academics.credentials_changed();
     s.reschedule.notify_one();
     s.campus.clear();
-    network::credentials_changed(s);
 }
 async fn setup(State(s): State<App>, Input(v): Input) -> Result<StatusCode> {
     let (n, p) = validate(&v)?;

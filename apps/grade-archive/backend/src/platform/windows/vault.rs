@@ -5,6 +5,8 @@ impl Vault {
     fn file(self) -> PathBuf {
         data_dir("GradeArchive").join(match self {
             Self::Academic => "credentials.json",
+            Self::My => "my-protected.json",
+            Self::Network => "network-protected.json",
             Self::Learning => "learning-protected.json",
             Self::WebVpn => "webvpn-protected.json",
             Self::Github => "github-protected.json",

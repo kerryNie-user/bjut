@@ -1,0 +1,289 @@
+"""BJUT releases. Only committed, checked source goes to CI. Signing stays local."""
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = "apps/grade-archive/"
+ENROLLMENT = APP + "backend/src/academic/enrollment/"
+REPO = "kerryNie-user/bjut"
+WORKFLOW = "native-release.yml"
+MANIFEST = "BJUT-release.json"
+PLATFORMS = {
+    "macos-15": "macOS-arm64.dmg",
+    "macos-15-intel": "macOS-x64.dmg",
+    "windows-2025": "Windows-x64.exe",
+    "ubuntu-24.04": "Ubuntu-amd64.deb",
+    "ubuntu-24.04-arm": "Ubuntu-arm64.deb",
+}
+VERSION_FILES = [APP + p for p in ("package.json", "backend/Cargo.toml", "backend/Cargo.lock")] + ["README.md"]
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def output(*args):
+    return subprocess.check_output(args, cwd=ROOT, text=True).strip()
+
+
+def run(*args):
+    subprocess.run(args, cwd=ROOT, check=True)
+
+
+def api(path):
+    return json.loads(output("gh", "api", f"repos/{REPO}/{path}"))
+
+
+def version_tuple(version):
+    require(re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version), "请输入三段式版本号")
+    return tuple(map(int, version.split(".")))
+
+
+def package_names(version):
+    return [f"BJUT-{version}-{suffix}" for suffix in PLATFORMS.values()]
+
+
+def validate_versions(files):
+    package, cargo, lock, readme = [files[name] for name in VERSION_FILES]
+    version = json.loads(package)["version"]
+    version_tuple(version)
+    marker = f'name = "bjut-server"\nversion = "{version}"'
+    require(all(text.count(marker) == 1 for text in (cargo, lock)), "Rust 和前端版本不一致")
+    base = f"https://github.com/{REPO}/releases"
+    require(f"[v{version}]({base}/tag/v{version})" in readme and all(
+        f"({base}/download/v{version}/{name})" in readme for name in package_names(version)
+    ), "README 的版本或下载地址不完整")
+    return version
+
+
+def prepare(target):
+    files = {name: (ROOT / name).read_text(encoding="utf-8") for name in VERSION_FILES}
+    old = validate_versions(files)
+    require(version_tuple(target) > version_tuple(old), "版本号必须递增")
+    package, cargo, lock, readme = VERSION_FILES
+    files[package] = files[package].replace(f'"version": "{old}"', f'"version": "{target}"', 1)
+    for name in (cargo, lock):
+        marker = 'name = "bjut-server"\nversion = '
+        files[name] = files[name].replace(marker + f'"{old}"', marker + f'"{target}"')
+    files[readme] = files[readme].replace(f"v{old}", f"v{target}").replace(f"BJUT-{old}-", f"BJUT-{target}-")
+    require(validate_versions(files) == target, "未更新所有版本号")
+    for name, text in files.items():
+        (ROOT / name).write_text(text, encoding="utf-8")
+    print("版本和下载地址已更新，文件未暂存", old, "→", target)
+
+
+def audit_courses(paths, routes, portal):
+    require({p[len(ENROLLMENT):] for p in paths if p.startswith(ENROLLMENT)} ==
+            {"mod.rs", "model.rs", "tests.rs", "portal.rs", "progress.rs"}, "请核对教学班查询模块文件")
+    endpoints = re.findall(r'\.route\(\s*"/api/enrollment([^"]*)"\s*,\s*(\w+)\(', routes)
+    expected = {("", "get"), ("/events", "get"), ("/search", "post"), ("/more", "post"), ("/timetable", "post")}
+    require(len(endpoints) == len(expected) and set(endpoints) == expected, "请核对教学班查询接口")
+    urls = re.findall(r'"/xsxk/([^"?]+)', portal)
+    require(len(urls) == 5 and all("_cx" in path for path in urls), "请核对教务查询路径")
+
+
+def audit(tree):
+    # Read the exact Git tree, including new staged files. Never stage any files here.
+    paths = output("git", "ls-tree", "-r", "--name-only", "-z", tree).rstrip("\0").split("\0")
+    for p in paths:
+        require(not re.search(r"(^|/)(outputs/|\.env($|\.)|signing\.pem$)|\.(sqlite3?|dmg|exe|deb|p12|key|7z|log)$", p, re.I),
+                "不允许发布本机数据或安装包 " + p)
+    def read(name):
+        return output("git", "show", tree + ":" + name)
+    version = validate_versions({name: read(name) for name in VERSION_FILES})
+    audit_courses(paths, read(ENROLLMENT + "mod.rs"), read(ENROLLMENT + "portal.rs"))
+    used = output("git", "grep", "-hIEo", "/api/enrollment/[[:alnum:]_-]+|/xsxk/[[:alnum:]_.-]+",
+                  tree, "--", "apps", "packages").splitlines()
+    require(all(path in {"/api/enrollment/" + item for item in ("search", "events", "more", "timetable")}
+                or (path.startswith("/xsxk/") and "_cx" in path) for path in used), "请检查课程查询以外的接口")
+    scan = subprocess.run(["git", "grep", "-IlE", "-e", "-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----", tree, "--"], cwd=ROOT)
+    require(scan.returncode == 1, "请检查暂存内容中的私钥")
+    print(f"v{version} 版本及公开文件检查通过", flush=True)
+    return version
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def matches(path, metadata):
+    return (path.is_file() and path.stat().st_size == metadata["size_in_bytes"]
+            and "sha256:" + sha(path.read_bytes()) == metadata["digest"])
+
+
+def unpack(path, name, dest):
+    with ZipFile(path) as archive:
+        require(sorted(archive.namelist()) == [name, name + ".sha256"], "构建包文件不匹配 " + name)
+        require(0 < archive.getinfo(name).file_size < 128_000_000 and
+                archive.getinfo(name + ".sha256").file_size < 512, "安装包大小异常")
+        data = archive.read(name)
+        require(archive.read(name + ".sha256").decode().strip() == sha(data) + "  " + name,
+                "安装包校验失败 " + name)
+    (dest / name).write_bytes(data)
+
+
+def collect(version, head, run_id, cache, dest):
+    artifacts = api(f"actions/runs/{run_id}/artifacts")["artifacts"]
+    require(len(artifacts) == len(PLATFORMS) and {a["name"] for a in artifacts} ==
+            {"BJUT-" + os for os in PLATFORMS}, "未收齐五个平台的构建包")
+    for artifact in artifacts:
+        source = artifact["workflow_run"]
+        require(not artifact["expired"] and source["head_sha"] == head and source["id"] == run_id
+                and source["head_branch"] == "build/bjut-" + version, "构建包来源不符或已过期")
+        path = cache / (artifact["name"] + ".zip")
+        for attempt in range(3):
+            if matches(path, artifact):
+                break
+            with path.open("wb") as sink:
+                subprocess.run(["gh", "api", f"repos/{REPO}/actions/artifacts/{artifact['id']}/zip"],
+                               stdout=sink, cwd=ROOT, timeout=600)
+        require(matches(path, artifact), "构建包摘要不匹配，请重试 " + path.name)
+        unpack(path, "BJUT-" + version + "-" + PLATFORMS[artifact["name"][5:]], dest)
+    packages = [dest / name for name in package_names(version)]
+    run("node", APP + "scripts/sign-release.mjs", *packages)
+    return packages + [dest / (p.name + ".sha256") for p in packages] + [dest / MANIFEST]
+
+
+def remote(ref):
+    line = output("git", "ls-remote", "--refs", "origin", "refs/" + ref)
+    return line.split()[0] if line else ""
+
+
+def ensure_build(head, branch, wait):
+    existing = remote("heads/" + branch)
+    require(existing in ("", head), "该版本的构建分支已指向其他提交")
+    if not existing:
+        run("git", "push", "origin", head + ":refs/heads/" + branch)
+    query = f"actions/workflows/{WORKFLOW}/runs?branch={branch}&head_sha={head}"
+    for _ in range(12):
+        runs = api(query)["workflow_runs"]
+        if runs:
+            break
+        time.sleep(3)
+    require(runs, "尚未找到构建任务，请稍后重新执行")
+    build = runs[0]
+    require(build["head_sha"] == head and build["head_branch"] == branch and
+            build["event"] in ("push", "workflow_dispatch"), "构建来源与当前提交不符")
+    print(build["html_url"], flush=True)
+    if not wait:
+        return
+    run_id = build["id"]
+    if build["status"] != "completed":
+        run("gh", "run", "watch", str(run_id), "-R", REPO, "--compact", "--exit-status", "--interval", "20")
+    result = api(f"actions/runs/{run_id}")
+    require(result["conclusion"] == "success" and result["head_sha"] == head, "构建未通过，请先检查 Actions")
+    jobs = api(f"actions/runs/{run_id}/jobs")["jobs"]
+    require(len(jobs) == len(PLATFORMS) and all(job["conclusion"] == "success" for job in jobs),
+            "有平台未通过测试")
+    return run_id
+
+
+def release_for(tag):
+    return next((r for r in api("releases?per_page=100") if r["tag_name"] == tag), None)
+
+
+def check_assets(release, files):
+    remaining = {path.name: path for path in files}
+    for asset in release["assets"]:
+        path = remaining.pop(asset["name"], None)
+        require(path and asset["state"] == "uploaded" and path.stat().st_size == asset["size"]
+                and "sha256:" + sha(path.read_bytes()) == asset["digest"], "附件不一致 " + asset["name"])
+    return list(remaining.values())
+
+
+def ship(args):
+    staged = output("git", "write-tree")
+    version = audit(staged)
+    if not args.build and not args.draft and not args.publish:
+        require(not args.commit, "提交时请选择 --build 或 --draft")
+        return
+    notes = args.draft or args.publish
+    if notes:
+        body = notes.read_text(encoding="utf-8").strip()
+        require(body, "请提供发布说明")
+    require(output("git", "remote", "get-url", "--push", "origin").removesuffix(".git")
+            in ("https://github.com/" + REPO, "git@github.com:" + REPO), "请核对发布仓库")
+    tag, branch = "v" + version, "build/bjut-" + version
+    start = output("git", "rev-parse", "HEAD")
+    main = remote("heads/main")
+    if args.commit:
+        require(not args.publish and main == start and staged != output("git", "rev-parse", "HEAD^{tree}"),
+                "请在最新 main 基础上暂存本次要发布的文件")
+        require(not remote("tags/" + tag) and not remote("heads/" + branch), "该版本已有标签或构建分支")
+        run("git", "commit", "-m", args.commit)
+    head = output("git", "rev-parse", "HEAD")
+    require(staged == output("git", "rev-parse", "HEAD^{tree}"), "暂存区与实际提交不同")
+    require(main == head or output("git", "show", "-s", "--format=%P", head) == main, "请核对远端 main 和本次提交")
+    require(remote("tags/" + tag) in ("", head), "同名标签指向其他提交")
+    release = release_for(tag)
+    if release and not release["draft"]:
+        require(main == head and remote("tags/" + tag) == head, "已发布的版本与本次提交不一致")
+        print("已发布", release["html_url"])
+        return
+    if release:
+        require(release["target_commitish"] == head and not release["prerelease"], "同名草稿与本提交不一致")
+    if args.publish:
+        require(release, "请先生成并核对草稿")
+    run_id = ensure_build(head, branch, not args.build)
+    if args.build:
+        return
+    require(not output("git", "diff", "--name-only", head, "--", APP + "scripts/sign-release.mjs",
+                       APP + "package.json", APP + "backend/src/updates/public.pem", "tools/release.py"),
+            "签名脚本、版本、公钥或发布工具存在未提交的更改")
+    cache = ROOT / "outputs" / "builds" / str(run_id)
+    dest = ROOT / "outputs" / "release"
+    for folder in (cache, dest):
+        folder.mkdir(exist_ok=True, parents=True)
+    files = collect(version, head, run_id, cache, dest)
+    if not release:
+        run("gh", "release", "create", tag, "-R", REPO, "--draft", "--target", head,
+            "--title", args.title or ("BJUT " + tag), "--notes-file", notes)
+        release = release_for(tag)
+    require(release and release["target_commitish"] == head and release["draft"] and
+            release["body"].strip().replace("\r\n", "\n") == body, "请核对已有草稿的提交和说明")
+    missing = check_assets(release, files)
+    if missing and args.draft:
+        run("gh", "release", "upload", tag, "-R", REPO, *missing)
+        missing = check_assets(api(f"releases/{release['id']}"), files)
+    require(not missing, "草稿缺少文件，请重新执行 --draft")
+    print("已核对 11 个附件", release["html_url"], flush=True)
+    if args.publish:
+        require(remote("heads/main") == main, "main 已更新，请重新检查")
+        run("git", "push", "--atomic", "origin", head + ":refs/heads/main", head + ":refs/tags/" + tag)
+        run("gh", "release", "edit", tag, "-R", REPO, "--draft=false", "--latest")
+        latest = api("releases/latest")
+        require(latest["id"] == release["id"] and not check_assets(latest, files), "请核对最新版本")
+        print("已发布", latest["html_url"])
+        if remote("heads/" + branch) == head:
+            run("git", "push", "origin", "--delete", branch)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="默认只检查暂存区，提交和发布均需明确指定。")
+    parser.add_argument("--commit", metavar="MESSAGE", help="只提交已经暂存的文件")
+    parser.add_argument("--title", help="新建 GitHub 草稿时使用的标题")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--prepare", metavar="VERSION", help="仅更新版本号和下载链接")
+    actions.add_argument("--build", action="store_true", help="推送构建分支并显示进度链接")
+    actions.add_argument("--draft", type=Path, metavar="NOTES", help="等候构建，校验、签名并上传草稿")
+    actions.add_argument("--publish", type=Path, metavar="NOTES", help="核对草稿后发布正式版")
+    args = parser.parse_args()
+    if args.prepare:
+        prepare(args.prepare)
+    else:
+        ship(args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        sys.exit(str(exc))

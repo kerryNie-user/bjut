@@ -1,3 +1,4 @@
+import { onCampusLoginChange } from "../page-cache";
 import { example } from "../runtime";
 import { useSyncExternalStore } from "react";
 
@@ -140,9 +141,17 @@ function getSnapshot() {
   return state;
 }
 
+let stopWatching: (() => void) | undefined;
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1) {
+    stopWatching = onCampusLoginChange(service => {
+      if (service !== "network") return;
+      eventRevision++;
+      publish({ status: "loading" });
+      reload();
+    });
     window.addEventListener("focus", reload);
     window.addEventListener("online", reload);
     window.addEventListener(APP_REFRESH_EVENT, reload);
@@ -154,6 +163,8 @@ function subscribe(listener: () => void) {
     if (listeners.size !== 0) return;
     clearTimeout(timer);
     clearTimeout(reconnectTimer);
+    stopWatching?.();
+    stopWatching = undefined;
     window.removeEventListener("focus", reload);
     window.removeEventListener("online", reload);
     window.removeEventListener(APP_REFRESH_EVENT, reload);

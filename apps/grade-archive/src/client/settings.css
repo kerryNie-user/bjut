@@ -110,3 +110,18 @@
 .site-directory > div:first-of-type { display: grid; grid-template-columns: repeat(auto-fill,minmax(115px,1fr)); gap: 10px; padding: 14px 0; }
 .site-directory a { display: flex; align-items: center; gap: 4px; padding: 7px; color: var(--accent-dark); font-size: 13px; text-decoration: none; }
 .site-directory a:hover { text-decoration: underline; }
+
+.account-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  color: var(--accent-dark);
+  font-size: 12px;
+}
+.account-option:hover { box-shadow: var(--raised-sm); }
+.account-option:active { box-shadow: var(--inset-sm); }
+.account-actions { display: flex; justify-content: flex-end; gap: 12px; }
+.account-confirm { margin: 0 0 18px; line-height: 1.75; overflow-wrap: anywhere; }

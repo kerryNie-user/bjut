@@ -51,11 +51,12 @@ export function CampusPanel<T extends { checkedAt: string; notice?: string | und
 
   useEffect(() => {
     let active = true;
+    const generation = cache.generation();
     const finish = begin("campus-" + title, "正在查询" + title, attempt.manual);
     async function query() {
       try {
         const fetched = await load(attempt.force);
-        if (!active) return;
+        if (!active || generation !== cache.generation()) return;
         const previous = currentData.current;
         const result = previous && reconcile ? reconcile(previous, fetched) : fetched;
         // A read confirmed after the request started must survive an older inbox response.
@@ -69,12 +70,12 @@ export function CampusPanel<T extends { checkedAt: string; notice?: string | und
         else if (result !== fetched) finish({ kind: "info", message: title + "部分数据未更新" });
         else finish(attempt.manual ? title + "已更新" : undefined);
       } catch (error) {
-        if (!active) return;
+        if (!active || generation !== cache.generation()) return;
         const retained = !!currentData.current;
         setStale(retained);
         finish({
           kind: "error", message: campusError(error, "查询失败，请稍后重试") + (retained ? "，已保留上次结果" : ""),
-          ...(needsSettings(error) && { action: { label: "检查教务凭据", href: "/settings" } }),
+          ...(needsSettings(error) && { action: { label: source === "Mail" ? "检查 MY 账号" : "检查校园网账号", href: source === "Mail" ? "/settings#account-my" : "/settings#account-network" } }),
         });
       } finally {
         if (active) {
@@ -88,7 +89,7 @@ export function CampusPanel<T extends { checkedAt: string; notice?: string | und
     // StrictMode 首次挂载时只让仍在显示的面板发起查询。
     queueMicrotask(() => { if (active) void query(); });
     return () => { active = false; finish(); };
-  }, [attempt, load, cache, reconcile, issue, begin, title]);
+  }, [attempt, load, cache, reconcile, issue, begin, title, source]);
 
   const queryAgain = useCallback((manual: boolean) => {
     refreshing.current = true;

@@ -8,6 +8,16 @@
 
 发布时使用 `node scripts/sign-release.mjs <安装包路径...>` 生成 `BJUT-release.json` 和各包的校验文件。签名密钥保存在发布机上，由 `BJUT_RELEASE_KEY` 指定文件路径。密钥须与 `backend/src/updates/public.pem` 匹配。将同一版本的清单和安装包一起上传到对应的正式版本。
 
+## 发布步骤
+
+发布机需要 Git、Python 3.9 或更高版本、Node.js、pnpm 和已登录的 GitHub CLI。签名私钥只放在发布机上。以下命令从仓库根目录执行，文件路径和版本号按实际情况填写。
+
+1. 执行 `pnpm release:prepare 0.6.2` 更新版本号。用 `git add` 单独暂存要公开的文件，用 `git diff --cached` 检查内容。发布工具不会自动暂存文件。
+2. 执行 `pnpm release:check`。确认无误后执行 `pnpm release:ship --commit "Release BJUT 0.6.2" --draft /path/to/notes.md`。工具会提交暂存文件并把提交推到公开构建分支。GitHub Actions 为五个平台运行测试、生成安装包。发布机核对来源和摘要，签署更新清单，上传共 11 个附件到草稿。
+3. 核对 GitHub 草稿，执行 `pnpm release:ship --publish /path/to/notes.md`。工具会再次核对附件，推送 main 和版本标签，发布正式版并清理本次构建分支。
+
+只想先启动构建时，可将 `--draft /path/to/notes.md` 换成 `--build`。已有提交时省略 `--commit`。上传中断后用原来的 `--draft` 命令续传，省略提交参数。遇到不同内容的同名附件时会停止。
+
 ## 开发与测试
 
 在仓库根目录执行 `pnpm install`，然后进入 `apps/grade-archive`。本目录的命令需要 Node.js 24 或更高版本、pnpm 和稳定版 Rust。
@@ -71,6 +81,12 @@ pnpm install-agent
 在「成绩明细 → 测试成绩」中，已出分课程预填原成绩，也可以按学期添加课程和学分。修改分数后，页面会显示新的累计加权平均分和变化值。留空的课程不计入总分和学分，填 0 分则计入学分。测试记录单独保存在本机，重置分数会恢复原成绩并清空新增课程的测试分。
 
 展开未读邮件并成功读取正文后，应用会向 MY 邮箱写入已读状态。同步失败时可在正文上方重试。
+
+「教务系统」用于成绩、课表、考试和教务查询。「MY 门户」用于邮箱。「校园网」用于校园网和宿舍网认证，以及自助服务中的套餐和设备。自助服务缺少余额时，只有 MY 和校园网账号相同才会尝试从 MY 补查。WebVPN 沿用独立的登录会话。
+
+从旧版升级后，服务第一次启动时会把原来保存的教务账号和密码分别复制给 MY 和校园网。若系统凭据库被锁，解锁后重启即可重试。已单独配置或移除的账号不再复制。
+
+MY 和校园网账号在 macOS 和 Ubuntu 分别使用 `cn.local.grade-archive.my` 和 `cn.local.grade-archive.network`。Windows 分别使用 DPAPI 加密后的 `my-protected.json` 和 `network-protected.json`。
 
 真实教务同步需要先在设置页保存账号密码。解析器已按北工大当前正方登录页和标准成绩接口实现。学校页面字段变化时，同步会明确失败并保留已有历史数据。
 

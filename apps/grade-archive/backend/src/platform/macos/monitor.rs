@@ -115,7 +115,12 @@ pub async fn retry_login(
             if automatic && app.network.paused(env) {
                 return failure(env, "auto_paused");
             }
-            if app.db.username().ok().as_deref() != Some(name) {
+            if crate::accounts::Service::Network
+                .username(app)
+                .ok()
+                .as_deref()
+                != Some(name)
+            {
                 break;
             }
             if let Ok(reply) = portal::authenticate(env, name, pw).await {

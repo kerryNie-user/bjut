@@ -75,6 +75,62 @@ describe("SettingsPage", () => {
     expect(document.querySelector(".settings-stack > .success-banner")).not.toBeInTheDocument();
   });
 
+  it("三组账号独立提交，刷新保留其他草稿，复制只发送已保存的教务用户名", async () => {
+    const requests: unknown[] = [];
+    const empty = { username: "", hasPassword: false };
+    const accounts = { my: empty, network: empty };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/session") return Response.json({ csrfToken: "3".repeat(64) });
+      if (path === "/api/settings") return Response.json({
+        username: "academic", hasPassword: true, syncTime: "08:30",
+        baseUrl: "https://jwglxt.bjut.edu.cn/", weightedOnly: false, localDomain: "bjut.com", accounts,
+      });
+      const service = path.split("/").at(-1);
+      if (path.startsWith("/api/settings/credentials/") && (service === "my" || service === "network")) {
+        const body = JSON.parse(String(init?.body));
+        requests.push([service, init?.method, body]);
+        accounts[service] = init?.method === "DELETE"
+          ? empty : { username: body.username ?? body.copyAcademic, hasPassword: true };
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(path);
+    }));
+    renderPage();
+    await act(async () => {});
+    const fill = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fill("教务密码", "academic-draft");
+    fill("MY 账号", "member");
+    fill("MY 密码", "member-secret");
+    fill("校园网账号", "wifi");
+    fill("校园网密码", "wifi-draft");
+    const click = async (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name }));
+      await act(async () => {});
+    };
+    await click("保存 MY 账号");
+    expect(screen.getByLabelText("MY 密码")).toHaveValue("");
+    expect(screen.getByLabelText("教务密码")).toHaveValue("academic-draft");
+    expect(screen.getByLabelText("校园网密码")).toHaveValue("wifi-draft");
+    await click("移除 MY 账号");
+    await click("确认移除");
+    await click("复制教务凭据");
+    expect(requests).toHaveLength(2);
+    await click("确认复制");
+    expect(screen.getByLabelText("MY 账号")).toHaveValue("academic");
+    await click("保存校园网账号");
+    expect(requests).toEqual([
+      ["my", "PUT", { username: "member", password: "member-secret" }],
+      ["my", "DELETE", { username: "member" }],
+      ["my", "PUT", { copyAcademic: "academic" }],
+      ["network", "PUT", { username: "wifi", password: "wifi-draft" }],
+    ]);
+    for (const storage of [localStorage, sessionStorage]) {
+      expect(JSON.stringify(storage)).not.toMatch(/academic-draft|member-secret|wifi-draft/);
+    }
+  });
+
   it("saves the weighted-only switch immediately", async () => {
     let savedBody: unknown = null;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

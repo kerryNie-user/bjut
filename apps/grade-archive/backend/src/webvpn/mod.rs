@@ -261,9 +261,12 @@ impl Client {
         Self::verified(name, &Vault::WebVpn.read(name).await?, seconds).await
     }
 
-    pub async fn campus(app: &App, name: &str, seconds: u64) -> Result<Self> {
-        if connection::enabled(app, name).await? {
-            return Self::via(name, seconds).await;
+    pub async fn campus(app: &App, seconds: u64) -> Result<Self> {
+        // The gateway ticket belongs to the active WebVPN session. Each service
+        // authenticates separately and validates any existing SSO session.
+        let owner = app.db.username()?;
+        if connection::enabled(app, &owner).await? {
+            return Self::via(&owner, seconds).await;
         }
         Ok(transport::client(seconds)?
             .cookie_store(true)

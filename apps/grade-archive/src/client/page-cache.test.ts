@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { clearPageCache, pageCache } from "./page-cache";
+import { clearPageCache, onCampusLoginChange, pageCache } from "./page-cache";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -44,4 +44,23 @@ it("缓存损坏或浏览器不允许写入时可以正常退回网络请求", (
   }
   expect(data.read()).toBeNull();
   expect(() => data.write(0)).not.toThrow();
+});
+
+it("各服务单独清理缓存，只响应相应账号的本地或跨标签页变更", () => {
+  const mail = pageCache("mail", z.number(), "my");
+  const billing = pageCache("billing", z.number(), "network");
+  const changes = vi.fn();
+  const stop = onCampusLoginChange(changes);
+  mail.write(1);
+  billing.write(2);
+  clearPageCache("academic");
+  expect(mail.read()).toBe(1);
+  clearPageCache("my");
+  expect(mail.read()).toBeNull();
+  expect(billing.read()).toBe(2);
+  window.dispatchEvent(new CustomEvent("bjut:service-changed", { detail: "my" }));
+  window.dispatchEvent(new StorageEvent("storage", { key: "bjut:page:v1:network:generation" }));
+  stop();
+  window.dispatchEvent(new StorageEvent("storage", { key: "bjut:page:v1:my:generation" }));
+  expect(changes.mock.calls).toEqual([["my", false], ["network", true]]);
 });

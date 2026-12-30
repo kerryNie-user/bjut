@@ -1,7 +1,7 @@
 import { Action, Button, ControlLabel, Form, Input } from "./ui";
 import { example } from "../runtime";
 import { Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface AccountFormProps {
   name: string;
@@ -14,6 +14,7 @@ interface AccountFormProps {
   disabled?: boolean;
   onSubmit: () => void;
   phone?: boolean;
+  service?: "my" | "network";
   submitLabel?: string;
 }
 
@@ -28,11 +29,14 @@ export function AccountForm({
   disabled,
   onSubmit,
   phone,
+  service,
   submitLabel,
 }: AccountFormProps) {
   const [visible, setVisible] = useState(false);
+  useEffect(() => { if (!password) setVisible(false); }, [password]);
   if (example) return <p className="muted">退出示例后可设置{name}。</p>;
-  const passwordLabel = phone ? "学习通密码" : "教务密码";
+  const passwordLabel = phone ? "学习通密码" : service === "my" ? "MY 密码" : service === "network" ? "校园网密码" : "教务密码";
+  const section = "section-" + (phone ? "learning" : service ?? "academic");
   return (
     <Form
       noValidate
@@ -48,7 +52,7 @@ export function AccountForm({
         <span>{name}</span>
         <Input
           aria-label={name}
-          autoComplete="username"
+          autoComplete={section + " username"}
           inputMode={phone ? "tel" : "text"}
           value={username}
           readOnly={busy}
@@ -61,7 +65,7 @@ export function AccountForm({
         <span className="password-input">
           <Input
             aria-label={passwordLabel}
-            autoComplete="current-password"
+            autoComplete={section + " current-password"}
             type={visible ? "text" : "password"}
             placeholder={saved ? "输入新密码以更新" : "输入密码"}
             value={password}
@@ -73,7 +77,7 @@ export function AccountForm({
             className="password-toggle"
             aria-pressed={visible}
             onClick={() => setVisible(!visible)}
-            aria-label={(visible ? "隐藏" : "显示") + (phone ? "学习通密码" : "密码")}
+            aria-label={(visible ? "隐藏" : "显示") + (phone || service ? passwordLabel : "密码")}
           >
             {visible ? <Eye size={17} /> : <EyeOff size={17} />}
           </Action>

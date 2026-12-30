@@ -1,11 +1,29 @@
-import { clientStorage, storageKeys } from "./runtime";
+import { clientStorage, example, storageKeys } from "./runtime";
 import type { ZodType } from "zod";
 
 const prefix = "bjut:page:v1:";
-type Group = "academic" | "learning";
+type Group = "academic" | "learning" | "my" | "network";
 const generationKey = (group: Group) => prefix + group + ":generation";
 
-function generation(group: Group) {
+type CampusService = "my" | "network";
+
+export function onCampusLoginChange(listener: (service: CampusService, external: boolean) => void) {
+  const local = (event: Event) => listener((event as CustomEvent<CampusService>).detail, false);
+  const remote = (event: StorageEvent) => {
+    if (example) return;
+    for (const service of ["my", "network"] as const) {
+      if (event.key === generationKey(service)) listener(service, true);
+    }
+  };
+  window.addEventListener("bjut:service-changed", local);
+  window.addEventListener("storage", remote);
+  return () => {
+    window.removeEventListener("bjut:service-changed", local);
+    window.removeEventListener("storage", remote);
+  };
+}
+
+export function generation(group: Group) {
   try { return clientStorage().getItem(generationKey(group)) ?? ""; }
   catch { return ""; }
 }
@@ -18,7 +36,7 @@ export function academicGeneration() {
 export function clearPageCache(group: Group) {
   const marker = generationKey(group);
   try {
-    clientStorage().setItem(marker, String(Date.now()));
+    clientStorage().setItem(marker, String(Date.now()) + "-" + Math.random().toString(36).slice(2));
   } catch { /* Still remove the old account's data if storage is full. */ }
   for (const name of ["localStorage", "sessionStorage"] as const) {
     try {
@@ -49,6 +67,7 @@ export function pageCache<T>(name: string, schema: ZodType<T>, group: Group = "a
   }
 
   return {
+    generation: () => generation(group),
     read(part = ""): T | null {
       const storageKey = key(part);
       for (const store of ["localStorage", "sessionStorage"] as const) {

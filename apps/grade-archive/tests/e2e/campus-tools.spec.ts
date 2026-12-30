@@ -522,3 +522,57 @@ test("作业范围按课程筛选并保留，目录和课程本地改名后仍�
   await button(page,"保存").click();
   await expect(button(page,"重命名课程1及目录")).toBeVisible();
 });
+
+test("三组账号可单独设置、复制与清除，密码仅随对应请求发送", async ({ page }) => {
+  const empty = { username: "", hasPassword: false };
+  const accounts = { my: empty, network: empty };
+  const changes: unknown[] = [];
+  await page.route("**/api/settings", r => r.fulfill({ json: {
+    username: "test-academic", hasPassword: true, syncTime: "08:30",
+    baseUrl: "https://jwglxt.bjut.edu.cn/", localDomain: "bjut.com", weightedOnly: false, accounts,
+  } }));
+  await page.route("**/api/settings/credentials/*", r => {
+    const request = r.request();
+    const service = request.url().split("/").at(-1);
+    if (service !== "my" && service !== "network") return r.abort();
+    const body = request.postDataJSON();
+    changes.push([service, request.method(), body]);
+    accounts[service] = request.method() === "DELETE" ? empty :
+      { username: body.copyAcademic ?? body.username, hasPassword: true };
+    return r.fulfill({ status: 204 });
+  });
+  await page.goto("/settings#account-my");
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  await expect(field("教务账号")).toHaveValue("test-academic");
+  for (const label of ["MY 账号", "校园网账号", "MY 密码", "校园网密码"]) {
+    await expect(field(label)).toHaveValue("");
+  }
+  await field("教务密码").fill("test-unsaved");
+  await field("校园网账号").fill("test-network");
+  await field("校园网密码").fill("test-net-secret");
+  await page.locator("#account-my").getByRole("button", { name: "复制教务凭据" }).click();
+  await button(page, "取消").click();
+  expect(changes).toEqual([]);
+  await page.locator("#account-my").getByRole("button", { name: "复制教务凭据" }).click();
+  await button(page, "确认复制").click();
+  await expect(field("MY 账号")).toHaveValue("test-academic");
+  await expect(field("MY 密码")).toHaveValue("");
+  await expect(field("校园网密码")).toHaveValue("test-net-secret");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await button(page, "保存校园网账号").click();
+  await expect(field("校园网密码")).toHaveValue("");
+  await expect(field("教务密码")).toHaveValue("test-unsaved");
+  await button(page, "移除 MY 账号").click();
+  await button(page, "确认移除").click();
+  await expect(field("MY 账号")).toHaveValue("");
+  await expect(field("校园网账号")).toHaveValue("test-network");
+  expect(changes).toEqual([
+    ["my", "PUT", { copyAcademic: "test-academic" }],
+    ["network", "PUT", { username: "test-network", password: "test-net-secret" }],
+    ["my", "DELETE", { username: "test-academic" }],
+  ]);
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(/test-net-secret|test-unsaved/);
+  const box = await button(page, "保存校园网账号").boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+});

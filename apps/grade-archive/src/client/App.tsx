@@ -1,3 +1,4 @@
+import { onCampusLoginChange } from "./page-cache";
 import { WebVpnProvider } from "./components/WebVpn";
 import { ToastProvider } from "./components/ui";
 import { clientStorage, example } from "./runtime";
@@ -37,6 +38,10 @@ function deferred(page: ReactNode) {
 function AppRoutes() {
   const location = useLocation();
   const navigate = useNavigate();
+  const [revision, setRevision] = useState({ my: 0, network: 0 });
+  useEffect(() => onCampusLoginChange(service => {
+    setRevision(previous => ({ ...previous, [service]: previous[service] + 1 }));
+  }), []);
   // Render the restored page on the very first frame, before replacing the URL.
   const [restore, setRestore] = useState(() => {
     if (location.pathname !== "/") return null;
@@ -66,8 +71,8 @@ function AppRoutes() {
         <Route path="enrollment" element={deferred(<EnrollmentPage />)} />
         <Route path="exams" element={<ExamsPage key={location.search} />} />
         <Route path="learning" element={<LearningPage key={location.search} />} />
-        <Route path="mail" element={<MailPage />} />
-        <Route path="network" element={deferred(<NetworkPage />)} />
+        <Route path="mail" element={<MailPage key={revision.my} />} />
+        <Route path="network" element={deferred(<NetworkPage key={revision.network} />)} />
         <Route path="settings" element={deferred(<SettingsPage />)} />
         <Route path="*" element={<Navigate to="/courses" replace />} />
       </Route>

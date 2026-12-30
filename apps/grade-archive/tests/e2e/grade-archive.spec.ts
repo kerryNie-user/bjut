@@ -387,11 +387,12 @@ test("设置在滚动时保持栏位对齐，旧值恢复和后台更新不会�
   const positions = async () => ({
     title: await page.locator(".topbar h2").boundingBox(),
     sidebar: await page.locator(".brand").boundingBox(),
-    icons: await columns(".settings-heading svg"),
+    icons: await columns(".settings-heading > .icon-tile svg"),
     actions: await columns(".settings-form > button"),
   });
   const before = await positions();
-  expect(before.actions).toHaveLength(5);
+  expect(before.actions).toHaveLength(7);
+  expect(before.icons.length).toBeGreaterThanOrEqual(7);
   expect(new Set(before.icons).size).toBe(1);
   expect(new Set(before.actions).size).toBe(1);
   const restart = page.getByRole("button", { name: "重启服务" });

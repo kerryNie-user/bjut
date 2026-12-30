@@ -48,11 +48,11 @@ function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => vo
     <Panel aria-labelledby="welcome-title">
       <div className="welcome-brand"><span className="brand-mark"><BookOpen size={23} aria-hidden="true" /></span>BJUT</div>
       <h1 id="welcome-title">连接教务系统</h1>
-      <p>输入学校统一身份认证账号和密码，首次连接将自动同步成绩。</p>
+      <p>输入教务系统账号和密码，首次连接将自动同步成绩。</p>
       <AccountForm name="教务账号" username={username} onUsername={setUsername}
         password={password} onPassword={setPassword} busy={busy} saved={false}
         submitLabel="连接并同步" onSubmit={() => void connect()} />
-      <small><LockKeyhole size={14} aria-hidden="true" />密码保存在本机，供教务、MY 邮箱和校园网使用。</small>
+      <small><LockKeyhole size={14} aria-hidden="true" />密码仅用于教务系统。MY 和校园网账号可在设置中另行填写。</small>
       <div className="welcome-options">
       <Action className="welcome-later" disabled={busy || !username.trim() || username.trim() === vpnUser} onClick={() => void vpnLogin()}>
         {vpnUser && vpnUser === username.trim() ? "WebVPN 已连接" : "校外登录"}

@@ -76,7 +76,17 @@ pub fn trusted_link(link: &str) -> Result<Url> {
 impl Portal {
     pub async fn login(app: &crate::App, name: &str, pass: &str) -> Result<Self> {
         // Keep MY and CAS cookies in separate jars; no automatic form redirects.
-        let my = Client::campus(app, name, 10).await?;
+        let my = Client::campus(app, 10).await?;
+        let check_sso = || -> Result<()> {
+            if my.via_vpn && app.db.username()? != name {
+                return Err(Error::new(
+                    409,
+                    "WEBVPN_ACCOUNT",
+                    "WebVPN 已登录其他账号，请切换为直连后登录 MY",
+                ));
+            }
+            Ok(())
+        };
         let entry = Url::parse_with_params(
             &format!("{MY}{CALLBACK}"),
             [("redirect_url", format!("{MY}/"))],
@@ -87,6 +97,7 @@ impl Portal {
             .map_err(|e| my.opening_error(e))?;
         let target = next(&first)?;
         if my.via_vpn && at(&target, MY) && target.path().starts_with("/page/") {
+            check_sso()?;
             return Ok(Self { my });
         }
         validate_cas(&target)?;
@@ -102,6 +113,7 @@ impl Portal {
             )
             .await?;
         let result = if response.status().as_u16() == 302 {
+            check_sso()?;
             response
         } else {
             let page = cas.normalize(response.error_for_status()?.text().await?);
@@ -113,7 +125,7 @@ impl Portal {
         }
         if result.status().as_u16() != 302 {
             return Err(Error::auth(
-                "统一认证未通过，请检查教务凭据或前往 MY 门户完成验证。",
+                "统一认证未通过，请检查 MY 账号和密码或前往 MY 门户完成验证。",
             ));
         }
         let callback = next(&result)?;
