@@ -38,8 +38,18 @@ def run(*args):
     subprocess.run(args, cwd=ROOT, check=True)
 
 
+def read_remote(*args):
+    # A lost response to a write must be reconciled, never blindly repeated.
+    for delay in (2, 5):
+        try:
+            return output(*args)
+        except subprocess.CalledProcessError:
+            time.sleep(delay)
+    return output(*args)
+
+
 def api(path):
-    return json.loads(output("gh", "api", f"repos/{REPO}/{path}"))
+    return json.loads(read_remote("gh", "api", f"repos/{REPO}/{path}"))
 
 
 def version_tuple(version):
@@ -139,12 +149,17 @@ def collect(version, head, run_id, cache, dest):
         require(not artifact["expired"] and source["head_sha"] == head and source["id"] == run_id
                 and source["head_branch"] == "build/bjut-" + version, "构建包来源不符或已过期")
         path = cache / (artifact["name"] + ".zip")
-        for attempt in range(3):
+        for delay in (0, 2, 5):
             if matches(path, artifact):
                 break
+            if delay:
+                time.sleep(delay)
             with path.open("wb") as sink:
-                subprocess.run(["gh", "api", f"repos/{REPO}/actions/artifacts/{artifact['id']}/zip"],
-                               stdout=sink, cwd=ROOT, timeout=600)
+                try:
+                    subprocess.run(["gh", "api", f"repos/{REPO}/actions/artifacts/{artifact['id']}/zip"],
+                                   stdout=sink, cwd=ROOT, timeout=600)
+                except subprocess.TimeoutExpired:
+                    continue
         require(matches(path, artifact), "构建包摘要不匹配，请重试 " + path.name)
         unpack(path, "BJUT-" + version + "-" + PLATFORMS[artifact["name"][5:]], dest)
     packages = [dest / name for name in package_names(version)]
@@ -153,7 +168,7 @@ def collect(version, head, run_id, cache, dest):
 
 
 def remote(ref):
-    line = output("git", "ls-remote", "--refs", "origin", "refs/" + ref)
+    line = read_remote("git", "ls-remote", "--refs", "origin", "refs/" + ref)
     return line.split()[0] if line else ""
 
 
@@ -190,6 +205,17 @@ def release_for(tag):
     return next((r for r in api("releases?per_page=100") if r["tag_name"] == tag), None)
 
 
+def wait_visible(fetch):
+    # The lists of drafts and latest releases may lag behind a successful write.
+    for delay in (0, 1, 3, 6, 10):
+        if delay:
+            time.sleep(delay)
+        release = fetch()
+        if release:
+            return release
+    return None
+
+
 def check_assets(release, files):
     remaining = {path.name: path for path in files}
     for asset in release["assets"]:
@@ -197,6 +223,50 @@ def check_assets(release, files):
         require(path and asset["state"] == "uploaded" and path.stat().st_size == asset["size"]
                 and "sha256:" + sha(path.read_bytes()) == asset["digest"], "附件不一致 " + asset["name"])
     return list(remaining.values())
+
+
+def draft_files(release, tag, head, body, files):
+    require(release and release["tag_name"] == tag and release["target_commitish"] == head
+            and release["draft"] and not release["prerelease"]
+            and (release["body"] or "").strip().replace("\r\n", "\n") == body, "请核对已有草稿的提交和说明")
+    return check_assets(release, files)
+
+
+def upload_draft(release, tag, head, body, files):
+    # Parallel uploads can stall on a slow uplink. Recheck the draft after
+    # each attempt, including when GitHub accepted a file but the client timed out.
+    def refresh():
+        current = api(f"releases/{release['id']}")
+        require(current["id"] == release["id"], "草稿已变更")
+        return draft_files(current, tag, head, body, files)
+
+    missing = draft_files(release, tag, head, body, files)
+    for path in files:
+        if path not in missing:
+            continue
+        for delay in (0, 3, 10):
+            if delay:
+                time.sleep(delay)
+                missing = refresh()
+                if path not in missing:
+                    break
+            print("上传", path.name, flush=True)
+            try:
+                run("gh", "release", "upload", tag, "-R", REPO, path)
+            except subprocess.CalledProcessError:
+                print("上传响应异常，正在核对草稿", flush=True)
+            missing = refresh()
+            if path not in missing:
+                break
+        require(path not in missing, f"{path.name} 尚未上传，请用原说明文件重试 --draft")
+    return missing
+
+
+def latest_release(release_id, files):
+    latest = api("releases/latest")
+    if latest["id"] == release_id and not check_assets(latest, files):
+        return latest
+    return None
 
 
 def ship(args):
@@ -244,23 +314,25 @@ def ship(args):
         folder.mkdir(exist_ok=True, parents=True)
     files = collect(version, head, run_id, cache, dest)
     if not release:
-        run("gh", "release", "create", tag, "-R", REPO, "--draft", "--target", head,
-            "--title", args.title or ("BJUT " + tag), "--notes-file", notes)
-        release = release_for(tag)
-    require(release and release["target_commitish"] == head and release["draft"] and
-            release["body"].strip().replace("\r\n", "\n") == body, "请核对已有草稿的提交和说明")
-    missing = check_assets(release, files)
-    if missing and args.draft:
-        run("gh", "release", "upload", tag, "-R", REPO, *missing)
-        missing = check_assets(api(f"releases/{release['id']}"), files)
+        try:
+            run("gh", "release", "create", tag, "-R", REPO, "--draft", "--target", head,
+                "--title", args.title or ("BJUT " + tag), "--notes-file", notes)
+        except subprocess.CalledProcessError:
+            print("创建响应异常，正在查找对应草稿", flush=True)
+        release = wait_visible(lambda: release_for(tag))
+    require(release, "还未找到新草稿，请稍后重试 --draft")
+    missing = (upload_draft if args.draft else draft_files)(release, tag, head, body, files)
     require(not missing, "草稿缺少文件，请重新执行 --draft")
     print("已核对 11 个附件", release["html_url"], flush=True)
     if args.publish:
         require(remote("heads/main") == main, "main 已更新，请重新检查")
         run("git", "push", "--atomic", "origin", head + ":refs/heads/main", head + ":refs/tags/" + tag)
-        run("gh", "release", "edit", tag, "-R", REPO, "--draft=false", "--latest")
-        latest = api("releases/latest")
-        require(latest["id"] == release["id"] and not check_assets(latest, files), "请核对最新版本")
+        try:
+            run("gh", "release", "edit", tag, "-R", REPO, "--draft=false", "--latest")
+        except subprocess.CalledProcessError:
+            print("发布响应异常，正在核对最新版本", flush=True)
+        latest = wait_visible(lambda: latest_release(release["id"], files))
+        require(latest, "请核对最新版本")
         print("已发布", latest["html_url"])
         if remote("heads/" + branch) == head:
             run("git", "push", "origin", "--delete", branch)
