@@ -1,12 +1,14 @@
+use crate::webvpn::Client;
 use crate::{
     Error, Result, Value,
-    transport::{self, attr, selector, string, text},
+    transport::{attr, selector, string, text},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use reqwest::{Client, RequestBuilder, Response};
+use reqwest::{RequestBuilder, Response};
 use scraper::{ElementRef, Html};
 use url::Url;
 
+#[derive(Clone)]
 pub struct Session {
     pub base: Url,
     pub http: Client,
@@ -161,22 +163,43 @@ fn encrypt(value: &str, key: &Value) -> Result<String> {
             .map_err(|_| Error::parse())?,
     ))
 }
+// A WebVPN sign-in can lead straight to the active academic dashboard.
+// Do not treat an arbitrary non-login page as a successful sign-in.
+fn dashboard_owner(source: &str, name: &str) -> Result<()> {
+    let doc = Html::parse_document(source);
+    let selector = selector("input#sessionUserKey");
+    let mut keys = doc.select(&selector);
+    if !name.is_empty()
+        && keys.next().and_then(|el| el.attr("value")) == Some(name)
+        && keys.next().is_none()
+    {
+        return Ok(());
+    }
+    Err(Error::auth("教务登录身份无法核实，请重新登录 WebVPN。"))
+}
 impl Session {
-    pub async fn login(base: &str, name: &str, password: &str) -> Result<Self> {
+    pub async fn login(app: &crate::App, base: &str, name: &str, password: &str) -> Result<Self> {
         let base = Url::parse(base)?;
         if base.scheme() != "https" || !base.username().is_empty() || base.password().is_some() {
             return Err(Error::parse());
         }
-        let http = transport::academic(&base).await?;
+        let url = base.join("/xtgl/login_slogin.html")?;
+        let http = Client::academic(app, name, &base).await?;
         let s = Self { base, http };
-        let url = s.base.join("/xtgl/login_slogin.html")?;
-        let response = s.send(s.http.get(url.clone())).await;
-        let response = match response {
-            Err(err) if err.code == "JWGL_TIMEOUT" => s.send(s.http.get(url)).await?,
-            r => r?,
-        };
-        let form_url = response.url().clone();
-        let mut form = parse_form(&response.text().await?, &form_url)?;
+        let response = s
+            .send(s.http.get(url.clone()))
+            .await
+            .map_err(|e| s.http.opening_error(e))?;
+        let form_url = crate::webvpn::service_link(response.url().as_str())?;
+        let page = s.http.normalize(response.text().await?);
+        if s.http.via_vpn
+            && form_url.origin() == s.base.origin()
+            && form_url.path() == "/xtgl/index_initMenu.html"
+        {
+            dashboard_owner(&page, name)?;
+            return Ok(s);
+        }
+        let mut form = parse_form(&page, &form_url)?;
         if let Some((threshold, minutes)) = form.policy {
             let payload = s
                 .json(
@@ -237,14 +260,7 @@ impl Session {
             let response = self
                 .http
                 .execute(req.try_clone().ok_or_else(Error::remote)?)
-                .await
-                .map_err(|e| {
-                    if e.is_timeout() {
-                        Error::new(502, "JWGL_TIMEOUT", "教务暂时无法连接")
-                    } else {
-                        Error::remote()
-                    }
-                })?;
+                .await?;
             let code = response.status().as_u16();
             if matches!(code, 301 | 302 | 303 | 307 | 308) {
                 let target = req.url().join(
@@ -326,6 +342,14 @@ pub fn millis() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn existing_academic_session_must_belong_to_the_saved_student() {
+        let dashboard = r#"<input type="hidden" id="sessionUserKey" value="student">"#;
+        dashboard_owner(dashboard, "student").unwrap();
+        assert!(dashboard_owner(dashboard, "other").is_err());
+        assert!(dashboard_owner(&dashboard.repeat(2), "student").is_err());
+        assert!(dashboard_owner("<html>student</html>", "student").is_err());
+    }
     #[test]
     fn login_refuses_cross_site_submission_and_missing_fields() {
         let base = Url::parse("https://jwglxt.bjut.edu.cn/login").unwrap();

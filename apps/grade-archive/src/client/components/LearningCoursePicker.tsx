@@ -6,7 +6,7 @@ import type { LearningCourse } from '../learning-status';
 
 export function filterCourses(courses: LearningCourse[], query: string) {
   const normalize = (s: string) => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
-  return courses.filter(course => normalize(course.name).includes(normalize(query)));
+  return courses.filter(course => normalize(course.name).includes(normalize(query)) || normalize(course.originalName ?? '').includes(normalize(query)));
 }
 
 export function CourseSearch({ query, onChange }: { query: string; onChange: (value: string) => void }) {

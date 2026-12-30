@@ -1,68 +1,69 @@
-import { Anchor, Button, IconButton, IconTile, Panel, PanelHeading, useToast } from "../components/ui";
+import { Anchor, Button, IconButton, IconTile, Panel, PanelHeading, useQueryNotice, useToast } from "../components/ui";
 import { PauseButton, NetworkDiagnostic } from "../components/NetworkControls";
 import { CheckCircle2, LogIn, RefreshCw, Wifi, WifiOff } from "lucide-react";
 import { useState } from "react";
 
 import { loginNetwork, requestWifiNameAccess, type NetworkStatus } from "../api";
+import { WebVpn, useRouteRevision } from "../components/WebVpn";
 import { NetworkBilling } from "../components/NetworkBilling";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
+import { example } from "../runtime";
 import { networkLabel, safePortal, wifiLabel } from '../network-presentation';
 import "../network.css";
 
 export function NetworkPage() {
+  const epoch = useRouteRevision();
   return <div className="network-page">
-    <NetworkBilling />
+    {!example && <Panel className="vpn-panel"><WebVpn /></Panel>}
+    <NetworkBilling key={epoch} />
     <ConnectionPanel />
   </div>;
 }
 
 function ConnectionPanel() {
   const { state, reload } = useNetworkStatus();
-  const { notify } = useToast();
+  const { begin } = useToast();
   const [loggingIn, setLoggingIn] = useState(false);
   const [lastFailure,setLastFailure] = useState<{code:string;message:string}|null>(null);
 
   async function authorizeName() {
+    const finish = begin("wifi-access", "正在打开 Wi-Fi 设置");
     try {
       await requestWifiNameAccess();
-      notify({kind:'success',message:'已打开名称读取设置，完成授权后返回此页即可。'});
+      finish('已打开 Wi-Fi 设置');
     } catch (error) {
-      notify({kind:'error',message:error instanceof Error ? error.message : String(error)});
+      finish({kind:'error',message:error instanceof Error ? error.message : String(error)});
     }
   }
 
   async function login() {
+    const finish = begin("login", "正在连接校园网");
     setLoggingIn(true);
     setLastFailure(null);
     try {
       const result = await loginNetwork();
       if(!result.success)setLastFailure({code:result.code??"",message:result.message});
-      notify({ kind: result.success ? "success" : "error", message: result.message });
+      finish({ kind: result.success ? "success" : "error", message: result.message });
     } catch (error) {
-      notify({ kind: "error", message: error instanceof Error ? error.message : String(error) });
+      finish({ kind: "error", message: error instanceof Error ? error.message : String(error) });
     } finally {
       setLoggingIn(false);
       reload();
     }
   }
 
-  const network: NetworkStatus = state.status === "success" ? state.data : { configured: false, state: "unknown", environment: "unknown", ssid: null, checking: true };
+  const network: NetworkStatus = state.status === "success" ? state.data : { configured: false, state: "unknown", environment: "unknown", ssid: null, checking: state.status === "loading" };
   const portal = safePortal(network);
-  const portalVerification = network.environment === 'dorm'
-    ? network.state === 'online' ? '已核验宿舍认证会话' : '已识别宿舍认证入口'
-    : '已核验校园认证会话';
-  const verification = network.verification === 'portal' ? portalVerification
-    : network.verification === 'internet' ? '已通过互联网连通性检查' : '等待完成网络检查';
-  const source = network.authenticating ? '正在使用已保存的账号认证'
-    : network.cached ? (network.error ? '检查失败，显示上次结果' : '上次检查结果')
-    : network.error ? '本次检查失败，请重试'
-    : network.monitorError ? '网络监控暂不可用'
-    : network.lastLoginError ? '可重新尝试联网' : verification;
+  const refresh = useQueryNotice("network-state", !!network.checking, "正在检查网络",
+    state.status === "error" ? state.error.message : network.error);
   const Icon = network.state === 'online' ? CheckCircle2 : network.state === 'captive' ? Wifi : WifiOff;
   const wifiConnection = network.wifiConnected === true || network.ssid ? '已连接' : network.wifiConnected === false ? '未连接' : '尚未确认';
   return <Panel className="network-panel">
-    <PanelHeading><div><h3>Wi-Fi 与校园认证</h3></div><IconButton onClick={()=>{setLastFailure(null);reload()}} aria-label="刷新网络状态" data-tip="刷新网络状态"><RefreshCw size={16} /></IconButton></PanelHeading>
-    <div className={`network-overview ${network.error ? 'unknown' : network.state}`}><IconTile icon={Icon} /><div><strong>{state.status === "error" ? "无法检查网络" : networkLabel(network)}</strong><span>{state.status === "error" ? state.error.message : source}{network.checking && network.state !== 'unknown' ? ' · 正在更新' : ''}</span></div></div>
+    <PanelHeading><div><h3>Wi-Fi 与校园认证</h3></div><IconButton onClick={() => {
+      setLastFailure(null);
+      refresh(reload, "网络状态已更新");
+    }} aria-label="刷新网络状态" data-tip="刷新网络状态"><RefreshCw size={16} /></IconButton></PanelHeading>
+    <div className={`network-overview ${network.error ? 'unknown' : network.state}`}><IconTile icon={Icon} /><div><strong>{state.status === "error" ? "无法检查网络" : networkLabel(network)}</strong></div></div>
     <NetworkDiagnostic network={network} failure={lastFailure}/>
     <dl className="network-details">
       <div><dt>Wi-Fi 名称</dt><dd>{wifiLabel(network)}</dd></div>

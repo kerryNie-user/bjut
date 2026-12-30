@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { shanghaiDate, type TimetableView } from "../../domain/timetable";
 import { agendaTerms, classAgenda, examTimeline } from "../../domain/agenda";
 import { taskListSchema, type TaskKind } from "../../domain/learning-tasks";
-import { getExams, getTimetable, snapshots, syncExams, syncTimetable, campusRequest } from "../api";
+import { getExams, getTimetable, snapshots, campusRequest } from "../api";
 import { pageCache } from "../page-cache";
-import { startupReady, APP_REFRESH_EVENT } from "../startup";
+import { onRefresh } from "../startup";
 import { useCachedResource } from "./useCachedResource";
 import { useOptionalLearningStatus } from "./useLearningStatus";
 
@@ -19,14 +19,14 @@ export function useLearningTasks(kind: TaskKind, enabled = true) {
   const resource = useCachedResource(
     tasksCache,
     key,
-    async (force) => {
+    async (force, synced) => {
       const cached = tasksCache.read(key);
       // Saved task rows appear immediately. A new page still repopulates the server's
       // short-lived redirect map, which is intentionally not stored in the browser.
-      if (!force && cached && Date.now() - (refreshed.get(key) ?? 0) < 60000) return cached;
+      if (!force && !synced && cached && Date.now() - (refreshed.get(key) ?? 0) < 60000) return cached;
       const existing = pending.get(key);
       if (existing) return existing;
-      const request = campusRequest("/api/learning/tasks", { kind }, taskListSchema)
+      const request = campusRequest("/api/learning/tasks", synced ? { kind, cached:true } : { kind }, taskListSchema)
         .then((data) => {
           refreshed.set(key, Date.now());
           return data;
@@ -36,11 +36,13 @@ export function useLearningTasks(kind: TaskKind, enabled = true) {
       return request;
     },
     connected && enabled,
+    kind === "work" ? "学习通作业" : "学习通考试",
+    kind === "work" ? "Homework" : "OnlineExams",
   );
   useEffect(() => {
     if (!enabled || !connected) return;
     const refresh = () => {
-      if (document.visibilityState === "visible") resource.reload();
+      if (document.visibilityState === "visible") resource.refresh();
     };
     const timer = setInterval(refresh, 5 * 60000);
     document.addEventListener("visibilitychange", refresh);
@@ -48,7 +50,7 @@ export function useLearningTasks(kind: TaskKind, enabled = true) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [connected, enabled, resource.reload]);
+  }, [connected, enabled, resource.refresh]);
   return { ...resource, allowed };
 }
 
@@ -92,10 +94,6 @@ export function useSchedulePreview(kind: "exams" | "timetable", term?: string, a
       busy = true;
       try {
         await read();
-        await startupReady;
-        if (!alive || !snapshots.settings.read()?.hasPassword) return;
-        await (kind === "exams" ? syncExams : syncTimetable)(term, { automatic: true });
-        if (alive) await read();
       } catch {
         /* Keep the last successful schedule. */
       } finally {
@@ -104,12 +102,12 @@ export function useSchedulePreview(kind: "exams" | "timetable", term?: string, a
     };
     void Promise.resolve().then(refresh);
     const timer = setInterval(refresh, 300000);
-    window.addEventListener(APP_REFRESH_EVENT, refresh);
+    const unsubscribe = onRefresh(kind === "exams" ? "Exams" : "Timetable", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       alive = false;
       clearInterval(timer);
-      window.removeEventListener(APP_REFRESH_EVENT, refresh);
+      unsubscribe();
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [active, kind, term]);

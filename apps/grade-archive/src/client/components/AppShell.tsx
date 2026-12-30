@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getSyncRuns, snapshots } from "../api";
 import { PageTransition } from "./PageTransition";
 import { LearningProgress } from './LearningProgress';
-import { BookOpen, ListPlus, TableProperties, CalendarDays, ClipboardList, LayoutDashboard, Mail, Settings, Wifi } from "lucide-react";
+import { BookOpen, DoorOpen, ListPlus, TableProperties, CalendarDays, ClipboardList, LayoutDashboard, Mail, Settings, Wifi } from "lucide-react";
 import { useOutlet, useLocation } from "react-router-dom";
 
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
@@ -21,6 +21,7 @@ const navigationGroups = [
       { to: "/", label: "总览", icon: LayoutDashboard },
       { to: "/courses", label: "成绩明细", icon: TableProperties },
       { to: "/timetable", label: "课表", icon: CalendarDays },
+      { to: "/classrooms", label: "空教室", icon: DoorOpen },
       { to: "/enrollment", label: "自主选课", icon: ListPlus },
       { to: "/exams", label: "考试安排", icon: ClipboardList },
       { to: "/learning", label: "学习通资料", icon: BookOpen },
@@ -40,6 +41,7 @@ const titles: Readonly<Record<string, string>> = {
   "/": "成绩总览",
   "/courses": "成绩明细",
   "/timetable": "课表",
+  "/classrooms": "空教室",
   "/enrollment": "自主选课",
   "/exams": "考试安排",
   "/mail": "MY 邮箱",

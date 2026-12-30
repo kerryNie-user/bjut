@@ -1,9 +1,10 @@
+pub(super) mod plans;
 use super::unavailable;
+use crate::webvpn::Client;
 use crate::{
     Error, Result, Value, json, now,
-    transport::{client, selector, text},
+    transport::{selector, text},
 };
-use reqwest::Client;
 use scraper::{ElementRef, Html};
 use std::collections::BTreeMap;
 use url::Url;
@@ -57,6 +58,7 @@ fn form(raw: &str) -> Result<(String, Fields)> {
     }
     let f = forms[0];
     let path = f.attr("action").unwrap_or_default();
+    let path = path.strip_prefix(SITE).unwrap_or(path);
     if !re!(r"(?i)^/Self/login/verify(;jsessionid=[\w-]+)?$").is_match(path)
         || !f
             .attr("method")
@@ -208,12 +210,18 @@ async fn request(c: &Client, mut url: Url, mut fields: Option<Fields>) -> Result
             }
             c.get(url.clone()).header("referer", LOGIN)
         };
-        let reply = req
-            .header("accept-language", "zh-CN,zh;q=0.9")
-            .send()
+        let reply = c
+            .send(req.header("accept-language", "zh-CN,zh;q=0.9"))
             .await?;
         if reply.status().is_success() {
-            return Ok(reply.text().await?);
+            return Ok(c.normalize(reply.text().await?));
+        }
+        if reply.status().is_server_error() {
+            return Err(Error::new(
+                502,
+                "CAMPUS_UNAVAILABLE",
+                "校园网自助服务暂时不可用，请稍后刷新。",
+            ));
         }
         if !matches!(reply.status().as_u16(), 301..=303) {
             return Err(unavailable());
@@ -228,10 +236,24 @@ async fn request(c: &Client, mut url: Url, mut fields: Option<Fields>) -> Result
     }
     Err(unavailable())
 }
-pub async fn login(name: &str, password: &str) -> Result<(Client, Value)> {
-    let c = client(15)?.cookie_store(true).build()?;
+pub async fn login(app: &crate::App, name: &str, password: &str) -> Result<(Client, Value)> {
+    let c = Client::campus(app, name, 15).await?;
     let login = Url::parse(LOGIN)?;
-    let (path, mut fields) = form(&request(&c, login.clone(), None).await?)?;
+    let page = request(&c, login.clone(), None)
+        .await
+        .map_err(|e| c.opening_error(e))?;
+    // The gateway can already have an authenticated dashboard. It must
+    // match the account before we reuse it, including for device queries.
+    if c.via_vpn
+        && Html::parse_document(&page)
+            .select(&selector("form.v-form"))
+            .next()
+            .is_none()
+    {
+        let result = dashboard(&page, name)?;
+        return Ok((c, result));
+    }
+    let (path, mut fields) = form(&page)?;
     // Official page initializes this cookie even when the challenge is hidden.
     request(
         &c,
@@ -249,12 +271,8 @@ pub async fn login(name: &str, password: &str) -> Result<(Client, Value)> {
 }
 
 pub async fn fetch(c: Client, mut result: Value) -> Result<Value> {
-    let login = Url::parse(LOGIN)?;
     if let Some(subs) = result["subscriptions"].as_array_mut() {
-        match request(&c, login.join("/Self/service/package")?, None)
-            .await
-            .and_then(|v| reservation(&v))
-        {
+        match plans::page(&c).await.and_then(|v| reservation(&v)) {
             Ok(Some(plan)) => subs.push(plan),
             Ok(None) => (),
             Err(_) => {

@@ -30,7 +30,7 @@ test("示例入口、退出及页面切换均隔离真实缓存和请求", async
   await expect(page.locator(".study-course")).toHaveCount(5);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link")).toHaveText([
-    "总览", "成绩明细", "课表", "自主选课", "考试安排", "学习通资料", "邮箱", "网络", "设置",
+    "总览", "成绩明细", "课表", "空教室", "自主选课", "考试安排", "学习通资料", "邮箱", "网络", "设置",
   ]);
   await nav(page, "邮箱").click();
   await expect(button(page, "进入邮箱")).toBeVisible();
@@ -312,7 +312,7 @@ test("暂停和提醒独立保存，诊断复制不带网络标识，失败时�
   await button(page, "已登录设备").click();
   await expect(page.getByRole("dialog")).toContainText("••:••:••:••:01:23");
   await button(page, "刷新设备").click();
-  await expect(page.getByRole("dialog")).toContainText("显示上次查询结果");
+  await expect(page.locator(".toast.error").filter({ hasText: "显示上次查询结果" })).toBeVisible();
   await expect(page.getByRole("dialog")).toContainText("120.0 MB");
   await button(page, "关闭").click();
   for (const [code, title] of [
@@ -478,4 +478,47 @@ test("学习通凭据迁移失败可重试，旧手机号会从浏览器缓存�
   await expect(page.locator(".work-stamp")).toContainText("已保留上次清单");
   await expect(page.locator(".work-row")).toContainText("提交状态未知");
   await expect(page.locator(".work-row")).toContainText("作业 A");
+});
+
+test("作业范围按课程筛选并保留，目录和课程本地改名后仍能定位作业", async ({ page }) => {
+  await page.goto("/example/learning");
+  await button(page,"目录命名").click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByLabel("资料目录名").fill("讲义");
+  await dialog.getByLabel("作业目录名").fill("讲义");
+  await expect(dialog.getByRole("alert")).toContainText("不能重名");
+  await expect(button(page,"保存")).toBeDisabled();
+  await dialog.getByLabel("作业目录名").fill("练习");
+  await button(page,"保存").click();
+  await expect(dialog).toHaveCount(0);
+  await button(page,"重命名课程1及目录").click();
+  await expect(dialog.getByLabel("作业目录名")).toHaveValue("练习");
+  await dialog.getByLabel("课程名称").fill("软件设计");
+  await dialog.getByLabel("章节目录名").fill("单元");
+  await button(page,"保存").click();
+  await button(page,"打开软件设计文件夹").click();
+  await expect(button(page, "打开文件夹 单元")).toBeVisible();
+  await button(page,"作业清单").click();
+  await expect(page.locator(".work-row")).toHaveCount(3);
+  await button(page,"本学期").click();
+  await expect(page.locator(".work-row")).toHaveCount(1);
+  await expect(page.locator(".work-row")).toContainText("软件设计");
+  const select=page.getByLabel("截止时间与提交状态");
+  await select.click();
+  await page.getByRole("option", {name:"全部 · 2",exact:true}).click();
+  await expect(page.locator(".work-row")).toHaveCount(2);
+  await page.getByLabel("搜索作业").fill("作业5");
+  await button(page,"作业资料").click();
+  await expect(page.getByText("作业5附件.pdf")).toBeVisible();
+  await expect(button(page, "收起文件夹 练习")).toBeVisible();
+  await button(page,"返回作业清单").click();
+  await expect(button(page,"本学期")).toHaveAttribute("aria-pressed","true");
+  await page.getByLabel("搜索作业").fill("");
+  await button(page,"全部课程").click();
+  await expect(page.locator(".work-row")).toHaveCount(5);
+  await button(page,"资料目录").click();
+  await button(page,"重命名软件设计及目录").click();
+  await button(page,"恢复默认").click();
+  await button(page,"保存").click();
+  await expect(button(page,"重命名课程1及目录")).toBeVisible();
 });

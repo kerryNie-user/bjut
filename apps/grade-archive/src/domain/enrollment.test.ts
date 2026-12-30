@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { courseAvailability, type EnrollmentSchedule } from "./enrollment.js";
+import { classBands, courseAvailability, type EnrollmentSchedule } from "./enrollment.js";
 
 describe("选课时段", () => {
   const calendar: EnrollmentSchedule = {
@@ -16,20 +16,19 @@ describe("选课时段", () => {
       { name: "待排", meetings: [] },
     ],
   };
-  it("空闲恰好一半归黄色，同一周只计一次", () => {
+  it("重叠时段的同一周只计一次，保留每门课的周次", () => {
     const grid = courseAvailability(calendar);
-    expect(grid).toHaveLength(12);
-    expect(grid[0]).toHaveLength(7);
-    expect(grid[0]?.[4]).toEqual({ free: 8, tone: "partial", names: ["甲（1–8 周）"] });
-    expect(grid[1]?.[4]).toEqual({ free: 7, tone: "busy", names: ["甲（1–8 周）", "乙（6–9 周）"] });
+    expect(grid[0]?.[4]?.free).toBe(8);
+    expect(grid[1]?.[4]?.free).toBe(7);
+    expect(grid[1]?.[4]?.lessons.map(c => c.label)).toEqual(["1–8周", "6–9周"]);
     expect(grid[2]?.[4]?.free).toBe(12);
     expect(grid[8]?.[1]?.free).toBe(0);
-    expect(grid[9]?.[1]?.tone).toBe("busy");
-    expect(grid[11]?.[6]).toEqual({free:16, tone:"free", names:[]});
+    expect(grid[9]?.[1]?.lessons.map(c => c.label)).toEqual(["1–15 单周", "2–16 双周"]);
+    expect(grid[11]?.[6]).toEqual({ free: 16, lessons: [] });
+    expect(courseAvailability({ ...calendar, weeks: 15 })[9]?.[1]?.free).toBe(0);
   });
-  it("按当前学期的周数判定，奇数周不向下取整", () => {
-    const grid = courseAvailability({ ...calendar, weeks: 15 });
-    expect(grid[0]?.[4]).toMatchObject({free:7, tone:"busy"});
-    expect(grid[9]?.[1]?.free).toBe(0);
+  it("只合并课程和周次相同的相邻两节", () => {
+    expect(classBands({ ...calendar, periods: 11 }).map(row => row.period))
+      .toEqual(["1", "2", "3", "4", "5–6", "7–8", "9–10", "11"]);
   });
 });

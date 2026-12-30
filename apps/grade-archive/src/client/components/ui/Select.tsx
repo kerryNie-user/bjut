@@ -254,3 +254,69 @@ export function CheckList<T extends string>({
     </>
   );
 }
+
+export function SearchSelect({ "aria-label": label, value, options, disabled, onChange, placeholder }:
+  SelectProps & { placeholder: string }) {
+  const id = useId();
+  const trigger = useRef<HTMLInputElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const [term, setTerm] = useState<string | null>(null);
+  const [index, setIndex] = useState(0);
+  const selected = options.find(o => o.value === value);
+  const normalize = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  const keyword = normalize(term ?? "");
+  const choices = keyword ? options.filter(o => normalize(o.label).includes(keyword)) : options;
+  const open = term !== null && !disabled;
+  const active = Math.min(index, choices.length - 1);
+  const close = () => setTerm(null);
+  const start = () => {
+    if (open) return;
+    setIndex(Math.max(0, options.findIndex(o => o.value === value)));
+    setTerm("");
+  };
+  const choose = (i: number) => {
+    const option = choices[i];
+    if (!option) return;
+    close();
+    onChange(option.value);
+  };
+  useAnchoredPopup(trigger, popup, open, close, choices.length);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const list = popup.current;
+    const el = list?.children[active] as HTMLElement | undefined;
+    if (!list || !el) return;
+    if (el.offsetTop < list.scrollTop) list.scrollTop = el.offsetTop;
+    else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight;
+  }, [open, active, keyword]);
+  return <>
+    <input type="search" ref={trigger} role="combobox" aria-label={label} autoComplete="off"
+      placeholder={selected?.label || placeholder} disabled={disabled} aria-autocomplete="list"
+      aria-expanded={open} aria-controls={open ? id : undefined}
+      aria-activedescendant={open && active >= 0 ? id + "-" + active : undefined}
+      value={term ?? selected?.label ?? ""} onFocus={start} onClick={start} onBlur={close}
+      onChange={event => { setTerm(event.target.value); setIndex(0); }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Escape" && open) close();
+        else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          if (!open) start();
+          else setIndex(Math.max(0, Math.min(choices.length - 1, active + (event.key === "ArrowDown" ? 1 : -1))));
+        } else if (event.key === "Enter" && open) choose(active);
+        else return;
+        event.preventDefault();
+      }} />
+    {open && createPortal(
+      <div className="choice-list" role="listbox" aria-label={label} id={id} ref={popup}
+        onMouseDown={event => event.preventDefault()}>
+        {choices.map((o, i) =>
+          <div className="choice-option" key={o.value} role="option" id={id + "-" + i}
+            aria-selected={o.value === value} data-active={i === active} onClick={() => choose(i)}>
+            <span>{o.label}</span>
+            {o.value === value && <Check size={15} aria-hidden="true" />}
+          </div>)}
+        {!choices.length && <div className="choice-option" role="option" aria-disabled="true">没有匹配项</div>}
+      </div>, popupRoot(trigger))}
+  </>;
+}

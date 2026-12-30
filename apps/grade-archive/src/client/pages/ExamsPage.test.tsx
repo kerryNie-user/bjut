@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ExamView } from "../../domain/exams.js";
 import { ApiError, getExams, syncExams } from "../api";
-import { runStartupCheck } from "../startup";
+import { APP_REFRESH_EVENT } from "../startup";
 import { ExamsPage } from "./ExamsPage";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -99,19 +99,14 @@ it("distinguishes a checked term with no exams from one that has never synced", 
   expect(await screen.findByText("该学期暂无考试安排")).toBeInTheDocument();
 });
 
-it("shows the cache immediately but waits for the startup login check before automatic sync", async () => {
-  let finish!: () => void;
-  const gate = new Promise<void>(resolve => { finish = resolve; });
-  const startup = runStartupCheck({
-    getSyncRuns: async () => { await gate; return []; },
-    startSync: async () => ({ fetchedCount: 1 }),
-  });
+it("定时同步完成后读回当前考试安排", async () => {
   vi.mocked(getExams).mockResolvedValue(cached);
   render(<ExamsPage />);
   expect(await screen.findByText("操作系统")).toBeInTheDocument();
-  expect(syncExams).not.toHaveBeenCalled();
-  await act(async () => { finish(); await startup; });
-  expect(syncExams).toHaveBeenCalledOnce();
+  await waitFor(() => expect(getExams).toHaveBeenCalledTimes(2));
+  vi.mocked(getExams).mockResolvedValue({ ...cached, exams: [] });
+  act(() => { window.dispatchEvent(new Event(APP_REFRESH_EVENT)); });
+  expect(await screen.findByText("该学期暂无考试安排")).toBeInTheDocument();
 });
 
 it("returns to the same current-term sync key after viewing an older term", async () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { getExams, getNetworkStatus, saveCredentials, startSync, syncExams, syncTimetable } from "./api";
+import { getExams, getNetworkStatus, getSyncProgress, saveCredentials, startSync, syncExams, syncTimetable } from "./api";
 import { resetAutomaticAcademicSync } from "./academic-sync-policy";
 
 describe("network status API", () => {
@@ -105,5 +105,17 @@ describe("academic sync retries", () => {
     expect(fetchMock.mock.calls.filter(([url]) => url === "/api/sync")).toHaveLength(1);
     await expect(startSync()).rejects.toMatchObject({ code: "AUTHENTICATION_FAILED" });
     expect(fetchMock.mock.calls.filter(([url]) => url === "/api/sync")).toHaveLength(2);
+  });
+
+  it("waits for the startup scheduler probe before requesting a second automatic refresh", async () => {
+    const fetchMock = vi.fn(async () => Response.json({
+      id: "first", running: true, current: "课表", total: 3, completed: 0,
+      failed: [], attention: false, finished: 0, updated: [],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const probe = getSyncProgress();
+    expect(getSyncProgress()).toBe(probe);
+    await Promise.all([probe, syncTimetable(undefined, { automatic: true }), syncExams(undefined, { automatic: true })]);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

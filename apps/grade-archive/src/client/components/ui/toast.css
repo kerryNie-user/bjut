@@ -273,3 +273,48 @@
     box-shadow: var(--relief-up);
   }
 }
+
+:is(.toast, .notice-row).loading { color: var(--text); }
+.toast { transition: color 180ms; }
+.toast-previous { display: none; }
+.toast-previous::after { content: attr(data-label); }
+@media (prefers-reduced-motion: no-preference) {
+  .toast.loading:not([data-queued]), .toast.loading:not([data-queued]) > * { animation: none; }
+  :is(.toast.loading:not([data-queued]), .notice-row.loading) > svg {
+    animation: notice-spin .95s linear infinite;
+    color: var(--accent);
+  }
+  .toast[data-transition]:not([data-queued]) {
+    animation-name: notice-settled;
+  }
+  .toast[data-transition]:not([data-queued]) .toast-previous {
+    display: block;
+    position: absolute;
+    left: 43px;
+    right: 12px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: notice-previous 170ms ease-out both;
+  }
+  .toast.success:not([data-queued]) > svg :is(circle, path) {
+    stroke-dasharray: 70;
+    animation: notice-draw .42s ease-out both;
+    transform-origin: center;
+  }
+  .toast.success:not([data-queued]) > svg circle { transform: rotate(-90deg); }
+  .toast.success:not([data-queued]) > svg path { animation-delay: .23s; --notice-length: 13; stroke-dasharray: 13; }
+}
+@keyframes notice-spin { to { transform: rotate(360deg); } }
+@keyframes notice-previous { to { opacity: 0; transform: translateY(-4px); } }
+@keyframes notice-settled {
+  0%, 91% {
+    opacity: 1;
+    scale: 1;
+    box-shadow: var(--relief-up);
+    animation-timing-function: ease-in-out;
+  }
+  100% { opacity: 0; scale: .97; box-shadow: var(--relief-flat); }
+}
+@keyframes notice-draw { from { stroke-dashoffset: var(--notice-length, 70); } to { stroke-dashoffset: 0; } }

@@ -226,9 +226,9 @@ impl Plan {
             control.checkpoint().await?;
             {
                 let mut state = l.inner.lock();
-                state.job.course = item.course_name.clone();
+                state.job.course = store.course_name(&item.course_id, &item.course_name);
                 state.job.file = item.name.clone();
-                state.job.active_courses = vec![item.course_name.clone()];
+                state.job.active_courses = vec![state.job.course.clone()];
             }
             let result = control.run(store.download(&item, &session)).await;
             let mut state = l.inner.lock();
@@ -246,7 +246,9 @@ impl Plan {
                 Err(e) if control.stop.is_cancelled() => return Err(e),
                 Err(e) => state.job.errors.push(format!(
                     "{} / {}：{}",
-                    item.course_name, item.name, e.message
+                    store.course_name(&item.course_id, &item.course_name),
+                    item.name,
+                    e.message
                 )),
             }
             state.job.processed += 1;
@@ -263,10 +265,11 @@ impl Plan {
         let control = &session.control;
         control.checkpoint().await?;
         let l = &app.learning;
+        let display = store.course_name(&c.id, &c.name);
         {
             let mut state = l.inner.lock();
-            state.job.course = c.name.clone();
-            state.job.active_courses.push(c.name.clone());
+            state.job.course = display.clone();
+            state.job.active_courses.push(display.clone());
         }
         let mut items = Vec::new();
         for &kind in self.scope {
@@ -327,13 +330,13 @@ impl Plan {
                     state
                         .job
                         .errors
-                        .push(format!("{}{label}：{}", c.name, e.message));
+                        .push(format!("{display}{label}：{}", e.message));
                 }
             }
         }
         let mut state = l.inner.lock();
         state.job.scanned_courses += 1;
-        if let Some(pos) = state.job.active_courses.iter().position(|n| n == &c.name) {
+        if let Some(pos) = state.job.active_courses.iter().position(|n| n == &display) {
             state.job.active_courses.remove(pos);
         }
         Ok(items)

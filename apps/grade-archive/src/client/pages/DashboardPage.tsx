@@ -44,8 +44,10 @@ export function DashboardPage() {
   </div>;
 }
 
+const gradeSources = ["Grades", "Rankings"] as const;
+
 function GradeOverview() {
-  const { state, reload } = useApiQuery(getDashboard, snapshots.dashboard);
+  const { state, reload } = useApiQuery(getDashboard, snapshots.dashboard, "成绩总览", gradeSources);
   const loading = state.status === "loading";
   if (state.status === "error") return <ErrorState><AlertTriangle /><div><strong>无法读取成绩</strong><p>{state.error.message}</p><Action onClick={reload}><RotateCw size={15} />重试</Action></div></ErrorState>;
 

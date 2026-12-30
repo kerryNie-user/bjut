@@ -33,6 +33,8 @@ function setup(overrides: Partial<LearningStatus> = {}) {
     if (input.startsWith('/api/learning/materials?')) return Response.json(materials);
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body));
+      if (input.endsWith('/reading')) return Response.json({ text: '只读正文示例' });
+      if (input.endsWith('/reading/save')) return Response.json({ saved: true });
       if (input.endsWith('/selection')) status.selectedCourseIds = body.courseIds;
       if (input.endsWith('/materials')) {
         materials.files[0]!.state = body.action === 'mark' ? 'marked' : body.action === 'link' ? 'linked' : 'pending';
@@ -46,7 +48,7 @@ function setup(overrides: Partial<LearningStatus> = {}) {
     return Response.json(status);
   });
   vi.stubGlobal('fetch', fetcher);
-  return { status, fetcher };
+  return { status, fetcher, materials };
 }
 
 function submitted(fetcher: ReturnType<typeof setup>['fetcher']) {
@@ -292,4 +294,28 @@ it('待下载列表再次点击原入口时收起', async () => {
   fireEvent.click(pending);
   expect(pending).toHaveAttribute('aria-expanded', 'false');
   expect(screen.queryByRole('list', { name: '全课待下载文件' })).toBeNull();
+});
+
+it('仅按下保存才导出正文，传递资料库和章节标识，不发送正文或文件路径', async () => {
+  const { fetcher, materials } = setup({
+    canSaveReading: true, preferences: { scope: 'chapters', concurrency: 'auto' },
+    checks: { 'new:chapters': { ...checked.new, readings: 1, missing: 0 } },
+  });
+  materials.files = [];
+  materials.folders = [['章节', '第1节']];
+  materials.readings = [{ key: 'chapter1', folders: ['章节', '第1节'] }];
+  const saves = () => fetcher.mock.calls.filter(([url]) => url.endsWith('/reading/save'));
+  render(<LearningPage />);
+  const press = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+  await press('打开当前学期课程文件夹');
+  await press('打开文件夹 章节');
+  await press('查看正文 第1节');
+  expect(await screen.findByText('只读正文示例')).toBeVisible();
+  expect(saves()).toHaveLength(0);
+  await press('保存为文本');
+  await waitFor(() => expect(saves()).toHaveLength(1));
+  expect(JSON.parse(String(saves()[0]![1]?.body))).toEqual({
+    courseId: 'new', libraryId: 'saved-library', key: 'chapter1',
+  });
+  expect(submitted(fetcher)).toEqual([]);
 });

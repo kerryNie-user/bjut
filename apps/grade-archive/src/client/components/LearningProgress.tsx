@@ -11,7 +11,7 @@ export function LearningProgress() {
   const progress = learningJobProgress(job);
   const currentCourses = job.activeCourses?.length ? job.activeCourses : job.course ? [job.course] : [];
   return (
-    <ProgressNotice>
+    <ProgressNotice operation="learning-task" label={learningJobTitle(job)}>
       <div className="learning-top-progress">
         <div className="download-status">
           <div className="learning-progress-status" role="status" aria-label="学习通任务进度">

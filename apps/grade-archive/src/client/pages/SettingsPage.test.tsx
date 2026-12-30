@@ -71,7 +71,7 @@ describe("SettingsPage", () => {
     expect(savedBody).toEqual({ username: "student", password: "secret" });
     expect(screen.getByRole("button", { name: "保存凭据" })).toBeDisabled();
     expect(screen.getByLabelText("教务密码")).toHaveValue("");
-    expect(screen.getByRole("status")).toHaveTextContent("凭据已安全保存，后台正在尝试连接教务系统");
+    expect(screen.getByText("教务凭据已保存")).toBeInTheDocument();
     expect(document.querySelector(".settings-stack > .success-banner")).not.toBeInTheDocument();
   });
 
@@ -101,7 +101,7 @@ describe("SettingsPage", () => {
     fireEvent.click(screen.getByLabelText("只看计入最终加权"));
 
     await waitFor(() => expect(savedBody).toMatchObject({ weightedOnly: true }));
-    expect(await screen.findByRole("status")).toHaveTextContent("已只显示最终加权课程");
+    expect(await screen.findByText("已只显示最终加权课程")).toBeInTheDocument();
   });
 
   it("automatically saves sync settings after changes settle", async () => {
@@ -177,7 +177,7 @@ describe("SettingsPage", () => {
     fireEvent.click(restartButton);
     await act(async () => {});
     expect(restarted).toBe(true);
-    expect(screen.getAllByRole("status").some((status) => status.textContent?.includes("已受理"))).toBe(true);
+    expect(screen.getAllByRole("status").some((status) => status.textContent?.includes("正在打开新地址"))).toBe(true);
   });
 
   it("locks the domain input while its save request is in flight", async () => {
@@ -263,16 +263,16 @@ describe("SettingsPage", () => {
       }), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/api/sync-runs") return new Response(JSON.stringify(syncRequests > 0 ? [completedRun] : [{ ...completedRun, status: "failed", errorCode: "AUTHENTICATION_FAILED" }]), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/api/session") return new Response(JSON.stringify({ csrfToken: "a".repeat(64) }), { status: 200, headers: { "content-type": "application/json" } });
-      if (path === "/api/sync" && init?.method === "POST") {
+      if (path === "/api/sync/all" && init?.method === "POST") {
         syncRequests += 1;
-        return new Response(JSON.stringify(completedRun), { status: 200, headers: { "content-type": "application/json" } });
+        return new Response(JSON.stringify({ id:"run", running:true, current:"课表", total:3, completed:1, failed:[], attention:false, finished:0 }), { status: 200, headers: { "content-type": "application/json" } });
       }
       throw new Error(`未处理请求：${path}`);
     }));
 
     renderPage();
 
-    const button = await screen.findByRole("button", { name: "立即联网同步" });
+    const button = await screen.findByRole("button", { name: "立即同步全部" });
     expect(button).toBeEnabled();
     fireEvent.click(button);
 

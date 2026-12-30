@@ -1,6 +1,6 @@
 [package]
 name = "bjut-server"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2024"
 publish = false
 license-file = "../../../LICENSE"
@@ -9,6 +9,8 @@ license-file = "../../../LICENSE"
 protected-ui = ["dep:ring"]
 
 [dependencies]
+wry = "0.58.2"
+tao = "0.38"
 ring = { version = "0.17.14", optional = true }
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["macros","rt-multi-thread","net","io-util","time","fs","process","signal","sync"] }
@@ -19,6 +21,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order","float_roundtrip"] }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls","charset","cookies","json","gzip","deflate","brotli","stream","system-proxy"] }
 rsa = "0.9"
+sm2 = { version = "0.14", default-features = false, features = ["pke", "alloc", "getrandom"] }
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
 sha2 = { version = "0.10", features = ["oid"] }
@@ -30,7 +33,7 @@ scraper = "0.24"
 regex = "1"
 url = "2"
 urlencoding = "2"
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3"
 futures-util = "0.3"
 tokio-stream = { version = "0.1", features = ["sync"] }

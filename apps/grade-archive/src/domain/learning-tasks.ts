@@ -2,6 +2,7 @@ import { z } from "zod";
 import { shanghaiDate, weekDate } from "./timetable.js";
 
 export const taskListSchema = z.object({
+  currentCourseIds: z.array(z.string()).optional(),
   checkedAt: z.iso.datetime({ offset: true }),
   items: z.array(
     z.object({

@@ -189,6 +189,17 @@ pub(super) struct Index {
     form: Fields,
     tabs: Vec<(Category, Fields)>,
 }
+// The school gateway wraps the category handler. Only extract the literal
+// function body. The same strict queryCourse grammar applies to both pages.
+fn category_action(raw: &str) -> &str {
+    re!(r"(?x)^ \s*var\s+vpn_return\s*; \s*eval\(\s*vpn_rewrite_js\(
+        \s*\(function\s*\(\)\s*\{ ([^{}]+) \}\)\.toString\(\)
+        \.slice\(\s*\d+\s*,\s*-\d+\s*\)\s*,\s*\d+\s*\)\)\s*;
+        \s*return\s+vpn_return\s*;?\s*$")
+    .captures(raw)
+    .and_then(|m| m.get(1))
+    .map_or(raw, |body| body.as_str())
+}
 impl Index {
     pub fn parse(html: &str, owner: &str) -> Result<Option<Self>> {
         inspect(html)?;
@@ -216,7 +227,7 @@ impl Index {
                 continue;
             };
             let parts = re!(r"^\s*queryCourse\(\s*this\s*,\s*'([\w-]+)'\s*,\s*'([\w-]+)'\s*,\s*'([\w-]+)'\s*,\s*'([\w-]+)'\s*,\s*'([\w-]*)'\s*\)\s*;?\s*$")
-                .captures(tab.attr("onclick").unwrap_or_default())
+                .captures(category_action(tab.attr("onclick").unwrap_or_default()))
                 .ok_or_else(Error::parse)?;
             if &parts[1] != cat.code() || tabs.iter().any(|(c, _)| *c == cat) {
                 return Err(Error::parse());
@@ -466,7 +477,7 @@ impl Access {
         }
         super::super::require_same_account(&app.db.lock(), owner)?;
         let p = platform::read(owner).await?;
-        let s = Session::login(BASE, owner, &p).await?;
+        let s = Session::login(app, BASE, owner, &p).await?;
         let index = index_page(&s, owner).await?;
         self.login = Some((owner.to_owned(), s));
         Ok(index)

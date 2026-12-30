@@ -1,3 +1,5 @@
+import { onRefresh } from "../startup";
+import { useSlowRead } from "./usePageLoading";
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import type { EnrollmentEvent, Enrollment, EnrollmentAction, EnrollmentProgress } from "../../domain/enrollment";
@@ -12,6 +14,7 @@ function useSession() {
   const { pathname } = useLocation();
   const { notify, dismissOperation } = useToast();
   const [data, setData] = useState<Enrollment | null>(null);
+  const [pageMounted, setPageMounted] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<EnrollmentAction["action"] | null>(null);
   const [loading, setLoading] = useState<Enrollment["loading"]>();
@@ -41,10 +44,14 @@ function useSession() {
     }
   }, [accept]);
 
+  // Keep the outgoing timetable visible until the page transition ends.
+  useEffect(() => {
+    if (!pageMounted && pathname !== "/enrollment" && !busy && !data?.reading) setData(null);
+  }, [pageMounted, pathname, busy, data]);
+
   useEffect(() => {
     const current = pathname === "/enrollment";
     if (current) void refresh();
-    else if (!pending.current) setData(null);
     const focus = () => { if (current) void refresh(); };
     const reset = () => {
       ++version.current;
@@ -56,10 +63,12 @@ function useSession() {
     const storage = (e: StorageEvent) => {
       if (e.key?.endsWith("academic:generation")) reset();
     };
+    const unsubscribe = onRefresh("Enrolled", focus, true);
     window.addEventListener("focus", focus);
     window.addEventListener("storage", storage);
     window.addEventListener("bjut:account-changed", reset);
     return () => {
+      unsubscribe();
       window.removeEventListener("focus", focus);
       window.removeEventListener("storage", storage);
       window.removeEventListener("bjut:account-changed", reset);
@@ -95,10 +104,8 @@ function useSession() {
       const next = await queryEnrollment(command);
       if (id !== version.current) return false;
       accept(next);
-      if (command.action !== "more") {
-        notify({ operation: "enrollment", kind: next.notice ? "info" : "success",
-          message: next.notice || (command.action === "search" ? "已更新教学班" : "课表已更新") });
-      }
+      notify({ operation: "enrollment", kind: next.notice ? "info" : "success",
+        message: next.notice || (command.action === "timetable" ? "课表已更新" : "已更新教学班") });
       return !next.notice;
     } catch (e) {
       if (id !== version.current) return false;
@@ -112,14 +119,14 @@ function useSession() {
     }
   }, [accept, notify, refresh, dismissOperation]);
   const load = fetching || recovering ? loading ?? data?.loading : undefined;
-  const opening = pathname === "/enrollment" && !data && !error;
+  const opening = useSlowRead(pathname === "/enrollment" && !data && !error);
   const message = opening ? "读取选课信息" : busy === "more" ? "追加教学班" : busy === "timetable" ? "刷新课表"
     : recovering ? "读取教务数据" : "查询教学班";
   const progress: EnrollmentProgress | null = opening || fetching || recovering
     ? { message: load?.message || message, completed: load?.completed ?? 0, total: load?.total ?? 0 }
     : null;
   const source = fetching ? "loading" : recovering ? "reconnect" : "";
-  return { data, error, busy: busy ?? (recovering ? "read" as const : null), run, refresh, progress, source, receive };
+  return { data, error, busy: busy ?? (recovering ? "read" as const : null), run, refresh, progress, source, receive, setPageMounted };
 }
 
 const Context = createContext<ReturnType<typeof useSession> | null>(null);

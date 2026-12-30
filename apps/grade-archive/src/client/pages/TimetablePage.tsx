@@ -4,7 +4,7 @@ import { activeExams, copyLine, lessonRange, periodRange, visibleDays, weekdays 
 import { useExamPreview } from "../hooks/useAgenda";
 import { useClock } from "../hooks/useCachedResource";
 import { useStoredValue } from "../hooks/useStoredValue";
-import { usePageLoading } from "../hooks/usePageLoading";
+import { usePageLoading, useSlowRead } from "../hooks/usePageLoading";
 import { CalendarDays, ImageDown, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
@@ -20,6 +20,7 @@ import {
   type Period,
 } from "../../domain/timetable.js";
 import { useTermData } from "../hooks/useTermData";
+import { onRefresh } from "../startup";
 import { ApiError, snapshots, getTimetable, syncTimetable } from "../api";
 import "../timetable.css";
 
@@ -59,11 +60,13 @@ export function TimetablePage() {
     () => termCodeSchema.safeParse(new URLSearchParams(location.search).get("term")).data ?? "",
   );
   const { data, accept, select } = useTermData(snapshots.timetable, term);
-  const { notify } = useToast();
+  const { notify, begin, dismissOperation } = useToast();
   const [weekOverride, setWeek] = useState<number | null>(null);
   const now = useClock();
   const [syncing, setSyncing] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const slowRead = useSlowRead(loading || refreshing);
   usePageLoading(loading && !data);
   const [failure, setFailure] = useState("");
   const [day, setDay] = useState(() => ((new Date(`${shanghaiDate()}T00:00:00Z`).getUTCDay() + 6) % 7) + 1);
@@ -93,18 +96,22 @@ export function TimetablePage() {
     setLoading(true);
     setSyncing(false);
     setFailure("");
+    setRefreshing(false);
     const refresh = async () => {
       if (!active || busy.current === id || document.visibilityState === "hidden") return;
       busy.current = id;
-      setSyncing(true);
+      setRefreshing(true);
       try {
         await syncTimetable(term || undefined, { automatic: true });
         if (active) await read(id);
       } catch (error) {
-        if (active) report(error);
+        if (active) {
+          report(error);
+          notify({ operation: "timetable", kind: "error", message: error instanceof Error ? error.message : "课表查询失败" });
+        }
       } finally {
         if (busy.current === id) busy.current = null;
-        if (active) setSyncing(false);
+        if (active) setRefreshing(false);
       }
     };
     void read(id)
@@ -117,7 +124,7 @@ export function TimetablePage() {
           void refresh();
         }
       });
-    const timer = setInterval(() => void refresh(), 300000);
+    const unsubscribe = onRefresh("Timetable", refresh);
     const visible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
@@ -125,10 +132,10 @@ export function TimetablePage() {
     return () => {
       active = false;
       ++requestNumber.current;
-      clearInterval(timer);
+      unsubscribe();
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [term, report, read]);
+  }, [term, report, read, notify]);
 
   const [collapse, setCollapse] = useStoredValue("bjut:timetable:hide-empty-weekend", z.boolean(), false);
   const [saving, setSaving] = useState(false);
@@ -178,12 +185,13 @@ export function TimetablePage() {
   async function exportSemester() {
     if (!snapshot || !canExport || saving) return;
     setSaving(true);
+    const finish = begin("timetable-export", "正在导出课表");
     try {
       const { saveSemester } = await import("../semester-image");
       await saveSemester(snapshot);
-      notify({ kind: "success", message: "已导出学期课表" });
+      finish("已导出学期课表");
     } catch (error) {
-      notify({ kind: "error", message: error instanceof Error ? error.message : "图片生成失败" });
+      finish({ kind: "error", message: error instanceof Error ? error.message : "图片生成失败" });
     } finally {
       setSaving(false);
     }
@@ -193,26 +201,27 @@ export function TimetablePage() {
     if (busy.current === id) return;
     busy.current = id;
     setSyncing(true);
+    const finish = begin("timetable", "正在同步课表");
     try {
       await syncTimetable(activeTerm || undefined);
       if (id !== requestNumber.current) return;
       await read(id);
       if (id !== requestNumber.current) return;
-      notify({ kind: "success", message: "课表已更新" });
+      finish("课表已更新");
       window.dispatchEvent(new CustomEvent("bjut:academic-status", { detail: "succeeded" }));
     } catch (error) {
       if (id !== requestNumber.current) return;
       report(error);
-      if (!(error instanceof ApiError && error.code === "TIMETABLE_NOT_OPEN")) {
-        notify({ kind: "error", message: error instanceof Error ? error.message : "课表更新失败" });
-      }
+      finish({ kind: "error", message: error instanceof Error ? error.message : "课表更新失败" });
     } finally {
       if (busy.current === id) busy.current = null;
       if (id === requestNumber.current) setSyncing(false);
+      else finish();
     }
   }
   function selectTerm(next: string) {
     if (term === next) return;
+    dismissOperation("timetable");
     setTerm(next);
     const url = new URL(location.href);
     if (next) url.searchParams.set("term", next);
@@ -291,31 +300,23 @@ export function TimetablePage() {
           <Action
             data-tip="同步课表"
             aria-label="同步课表"
-            disabled={syncing || (loading && !snapshot)}
+            disabled={syncing || refreshing || (loading && !snapshot)}
             onClick={() => void manualSync()}
           >
-            <RefreshCw size={17} className={syncing ? "spin" : ""} />
+            <RefreshCw size={17} className={syncing || slowRead ? "spin" : ""} />
           </Action>
         </div>
       </div>
       <div className="tt-meta">
         <span>{dateFor(1) ? `${dateFor(1)} 至 ${dateFor(7)}` : ""}</span>
         <span className="tt-updated">
-          {syncing
-            ? "检查更新中"
-            : failure && snapshot
-              ? "本次未更新，显示上次课表"
-              : checkedAt
-                ? `已检查 ${timestamp(checkedAt)}`
-                : loading
-                  ? ""
-                  : "尚未同步"}
+          {checkedAt && timestamp(checkedAt)}
         </span>
       </div>
       {!snapshot ? (
         <Panel as="div" className="tt-empty" role="status">
-          {loading || syncing ? "正在查询课表…" : failure || "尚未获取该学期课表"}
-          <Button disabled={syncing || loading} onClick={() => void manualSync()}>
+          {loading || syncing || refreshing ? "正在查询课表…" : failure || "尚未获取该学期课表"}
+          <Button disabled={syncing || loading || refreshing} onClick={() => void manualSync()}>
             重新查询
           </Button>
         </Panel>

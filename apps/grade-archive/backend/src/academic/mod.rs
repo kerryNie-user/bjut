@@ -1,3 +1,4 @@
+mod classrooms;
 mod enrollment;
 mod exams;
 mod plan;
@@ -10,24 +11,31 @@ use axum::{
     extract::{Query, State},
     routing::{get, post},
 };
-use chrono::{Local, NaiveTime, TimeZone};
 use parking_lot::Mutex;
 pub use records::valid_rank;
 use serde::Deserialize;
 use session::Session;
-use std::{collections::HashMap, time::Duration};
+use std::collections::HashMap;
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
 
 #[derive(Default)]
 pub struct Academic {
+    rooms: classrooms::Catalog,
+    shared: Mutex<Option<(String, Session)>>,
+    opening: tokio::sync::Mutex<()>,
     enrollment: enrollment::Service,
     plan: tokio::sync::Mutex<Option<plan::Snapshot>>,
     pending: Mutex<HashMap<String, broadcast::Sender<Result<Value>>>>,
 }
 impl Academic {
+    pub fn release_session(&self) {
+        self.shared.lock().take();
+    }
     pub fn credentials_changed(&self) {
+        self.release_session();
         self.enrollment.invalidate();
+        self.rooms.clear();
     }
     pub fn busy(&self) -> bool {
         self.enrollment.busy() || self.syncing()
@@ -72,6 +80,9 @@ fn split(code: &str) -> (&str, &str) {
 pub fn routes() -> Router<App> {
     Router::new()
         .merge(enrollment::routes())
+        .route("/api/classrooms/options", post(classrooms::options))
+        .route("/api/classrooms/search", post(classrooms::search))
+        .route("/api/classrooms/schedule", post(classrooms::schedule))
         .route("/api/academic/plan", post(plan::view))
         .route("/api/sync", post(sync))
         .route("/api/timetable", get(timetable_view))
@@ -135,13 +146,30 @@ fn require_same_account(db: &rusqlite::Connection, user: &str) -> Result<()> {
     }
     Ok(())
 }
+fn session_scope(s: &App) -> Result<String> {
+    Ok(format!("{}:{}", crate::scheduler::school_scope(s)?, s.webvpn.generation()))
+}
 async fn session(s: &App) -> Result<(Session, String)> {
+    let _opening = s.academics.opening.lock().await;
+    let key = session_scope(s)?;
     let user = s.db.username()?;
     if user.is_empty() {
         return Err(Error::missing());
     }
+    if s.schedule.running()
+        && let Some((id, login)) = &*s.academics.shared.lock()
+        && *id == key
+    {
+        return Ok((login.clone(), user));
+    }
     let password = platform::read(&user).await?;
-    let login = Session::login(&s.db.base()?, &user, &password).await?;
+    let login = Session::login(s, &s.db.base()?, &user, &password).await?;
+    if key != session_scope(s)? {
+        return Err(Error::missing());
+    }
+    if s.schedule.running() {
+        *s.academics.shared.lock() = Some((key, login.clone()));
+    }
     Ok((login, user))
 }
 // Continue one in-flight refresh even when its browser tab closes.
@@ -172,11 +200,9 @@ where
     receiver.recv().await.map_err(|_| Error::internal())?
 }
 async fn sync(State(s): State<App>) -> Result<Json<Value>> {
-    single(
-        s,
-        "grades".into(),
-        |s| async move { perform(&s, None).await },
-    )
+    single(s, "grades".into(), |s| async move {
+        perform(&s, None, true).await
+    })
     .await
     .map(Json)
 }
@@ -186,12 +212,16 @@ pub async fn initialize(s: &App, name: &str, password: &str) -> Result<()> {
     }
     let data = (name.to_owned(), Zeroizing::new(password.to_owned()));
     let app = s.clone();
-    tokio::spawn(async move { perform(&app, Some(data)).await })
+    tokio::spawn(async move { perform(&app, Some(data), true).await })
         .await
         .map_err(|_| Error::internal())??;
     Ok(())
 }
-async fn perform(s: &App, initial: Option<(String, Zeroizing<String>)>) -> Result<Value> {
+async fn perform(
+    s: &App,
+    initial: Option<(String, Zeroizing<String>)>,
+    with_rankings: bool,
+) -> Result<Value> {
     let _guard = if initial.is_some() {
         s.account
             .try_lock()
@@ -211,13 +241,18 @@ async fn perform(s: &App, initial: Option<(String, Zeroizing<String>)>) -> Resul
     let result: Result<Value> = async {
         let (login, name) = if let Some((name, password)) = &initial {
             (
-                Session::login(&s.db.base()?, name, password).await?,
+                Session::login(s, &s.db.base()?, name, password).await?,
                 name.clone(),
             )
         } else {
             session(s).await?
         };
-        let (courses, updates) = records::fetch(&login, &name).await?;
+        let courses = records::fetch_transcript(&login).await?;
+        let updates = if with_rankings {
+            Some(records::fetch_rankings(&login, &name).await)
+        } else {
+            None
+        };
         if s.db.username()? != previous {
             return Err(Error::missing());
         }
@@ -230,43 +265,51 @@ async fn perform(s: &App, initial: Option<(String, Zeroizing<String>)>) -> Resul
     if let Err(err) = &result {
         s.db.lock().execute("UPDATE sync_runs SET finished_at=CURRENT_TIMESTAMP,status='failed',error_code=?,error_message=? WHERE id=?",rusqlite::params![err.code,err.message,id])?;
     }
+    if with_rankings && let Ok(data) = &result {
+        crate::scheduler::record_grades(s, data["rankingsIncomplete"] != true)?;
+    }
     result
 }
-pub fn sync_now(s: App) {
-    tokio::spawn(async move {
-        if let Ok(name) = s.db.username()
-            && !name.is_empty()
-            && platform::has(&name).await.unwrap_or(false)
-        {
-            let _ = sync(State(s)).await;
+pub async fn refresh(app: App, task: crate::scheduler::Task) -> Result<()> {
+    use crate::{error::Input, json, scheduler::Task::*};
+    match task {
+        Grades => {
+            single(app, "transcript".into(), |s| async move {
+                perform(&s, None, false).await
+            })
+            .await?;
         }
-    });
-}
-pub fn start(s: App) {
-    tokio::spawn(async move {
-        loop {
-            let time =
-                s.db.setting("sync_time", "08:30")
-                    .ok()
-                    .and_then(|v| NaiveTime::parse_from_str(&v, "%H:%M").ok())
-                    .unwrap_or_else(|| NaiveTime::from_hms_opt(8, 30, 0).unwrap());
-            let now = Local::now();
-            let mut at = now.date_naive().and_time(time);
-            if at <= now.naive_local() {
-                at += chrono::Duration::days(1)
-            }
-            let wait = Local
-                .from_local_datetime(&at)
-                .earliest()
-                .and_then(|d| (d - now).to_std().ok())
-                .unwrap_or(Duration::from_secs(60));
-            tokio::select! {
-                _=s.shutdown.cancelled()=>break,
-                _=s.reschedule.notified()=>continue,
-                _=tokio::time::sleep(wait)=>sync_now(s.clone())
-            }
+        Rankings => {
+            single(app, "rankings".into(), |s| async move {
+                let _guard = s.account.lock().await;
+                let (session, user) = session(&s).await?;
+                let ranks = records::fetch_rankings(&session, &user).await;
+                let db = s.db.lock();
+                require_same_account(&db, &user)?;
+                if grades::save_rankings(&db, &user, &ranks)? {
+                    if ranks["denied"] == true {
+                        return Err(Error::new(403, "RANKINGS_DENIED", "教务暂未授权查询排名"));
+                    }
+                    return Err(Error::new(502, "RANKINGS_INCOMPLETE", "排名尚未更新"));
+                }
+                Ok(Value::Null)
+            })
+            .await?;
         }
-    });
+        Timetable => {
+            let _ = timetable_sync(State(app), Query(Term::default())).await?;
+        }
+        Exams => {
+            let _ = exams_sync(State(app), Query(Term::default())).await?;
+        }
+        Plan => {
+            let _ = plan::view(State(app), Input(json!({"refresh":true}))).await?;
+        }
+        Rooms => classrooms::refresh(&app).await?,
+        Enrolled => enrollment::refresh_roster(&app).await?,
+        _ => return Err(Error::internal()),
+    }
+    Ok(())
 }
 
 #[cfg(test)]

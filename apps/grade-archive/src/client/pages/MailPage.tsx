@@ -41,7 +41,7 @@ type ReadHandler = (mailboxId: string, id: string) => void;
 function Message({ mailboxId, message, onRead, onToggle }: {
   mailboxId: string; message: Inbox["messages"][number]; onRead: ReadHandler; onToggle: (open: boolean) => void;
 }) {
-  const { notify } = useToast();
+  const { begin } = useToast();
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
   const [content, setContent] = useState<Content | null>(null);
@@ -50,14 +50,16 @@ function Message({ mailboxId, message, onRead, onToggle }: {
 
   async function read() {
     setContent({ status: "loading" });
+    const finish = begin("message:" + message.id, "正在读取邮件", false);
     try {
       const body = await getMailMessage(mailboxId, message.id);
       setContent({ status: "ready", body });
+      if (body.readSynced !== false) finish();
       if (body.readSynced) onRead(mailboxId, message.id);
-      else if (body.readSynced === false) notify({ kind: "error", message: "未能同步已读状态" });
+      else if (body.readSynced === false) finish({ kind: "error", message: "未能同步已读状态" });
     } catch (cause) {
       setContent({ status: "failed" });
-      notify({ kind: "error", message: campusError(cause, "暂时无法读取邮件正文。") });
+      finish({ kind: "error", message: campusError(cause, "暂时无法读取邮件正文。") });
     }
   }
 
@@ -119,7 +121,6 @@ function InboxList({ box, multiple, onRead }: { onRead: ReadHandler; box: MailOv
         <Action aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>未读</Action>
       </SegmentedControl>
     </div>
-    {notice && <p className="notice">{notice}</p>}
     {shown.length ? (
       <ul>{shown.map(message =>
         <Message key={message.id} mailboxId={box.id} message={message} onRead={onRead} onToggle={open => toggle(message, open)} />)}</ul>
@@ -131,7 +132,7 @@ function InboxList({ box, multiple, onRead }: { onRead: ReadHandler; box: MailOv
 
 function Mailboxes({ data, onRead }: { data: MailOverview; onRead: ReadHandler }) {
   const [opening, setOpening] = useState<string | null>(null);
-  const { notify } = useToast();
+  const { begin, notify } = useToast();
   const Icon = data.unread ? Mail : MailOpen;
 
   async function enter(id: string) {
@@ -142,13 +143,15 @@ function Mailboxes({ data, onRead }: { data: MailOverview; onRead: ReadHandler }
     }
     tab.opener = null;
     setOpening(id);
+    const finish = begin("mail-open", "正在打开邮箱", false);
     try {
       const target = new URL(await openMailbox(id), window.location.origin);
       if (target.origin !== window.location.origin || target.username || target.password) throw new Error();
       if (!tab.closed) tab.location.replace(target.href);
+      finish();
     } catch (cause) {
       tab.close();
-      notify({ kind: "error", message: campusError(cause, "无法打开邮箱，请刷新后重试。") });
+      finish({ kind: "error", message: campusError(cause, "无法打开邮箱，请刷新后重试。") });
     } finally {
       setOpening(null);
     }
@@ -195,9 +198,11 @@ function reconcileMail(previous: MailOverview, incoming: MailOverview): MailOver
   return partial ? { ...incoming, mailboxes } : incoming;
 }
 
+const mailIssue = (data: MailOverview) => data.mailboxes.find(box => box.notice)?.notice;
+
 export function MailPage() {
   return (
-    <CampusPanel cache={snapshots.mail} reconcile={reconcileMail} title="我的邮箱" placeholder={<div className="campus-summary" aria-hidden="true">
+    <CampusPanel source="Mail" issue={mailIssue} cache={snapshots.mail} reconcile={reconcileMail} title="我的邮箱" placeholder={<div className="campus-summary" aria-hidden="true">
       <div className="campus-metric"><IconTile icon={Mail} /><div><span>未读邮件</span><strong>—</strong></div></div>
       <div className="campus-items" />
     </div>} refreshLabel="刷新邮箱" load={getMailOverview}

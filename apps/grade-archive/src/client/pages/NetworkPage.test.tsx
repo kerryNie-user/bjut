@@ -53,7 +53,7 @@ describe("NetworkPage", () => {
     render(<ToastProvider><NetworkPage /></ToastProvider>);
 
     expect(await screen.findByText("宿舍认证已通过")).toBeInTheDocument();
-    expect(screen.getByText("已核验宿舍认证会话")).toBeInTheDocument();
+    expect(screen.queryByText("已核验宿舍认证会话")).not.toBeInTheDocument();
     expect(screen.getByText("已认证", { exact: true })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "10.21.221.98" })).toHaveAttribute("href", "http://10.21.221.98/");
     expect(screen.queryByText("校园认证已通过")).not.toBeInTheDocument();
@@ -65,13 +65,13 @@ describe("NetworkPage", () => {
     render(<ToastProvider><NetworkPage /></ToastProvider>);
 
     expect(await screen.findByText("等待认证")).toBeInTheDocument();
-    expect(screen.getByText("已识别宿舍认证入口")).toBeInTheDocument();
+    expect(screen.queryByText("已识别宿舍认证入口")).not.toBeInTheDocument();
     expect(screen.queryByText("已核验宿舍认证会话")).not.toBeInTheDocument();
 
     status = { ...status, state: "online", verification: "internet" };
     fireEvent.click(screen.getByRole("button", { name: "刷新网络状态" }));
     expect(await screen.findByText("已联网")).toBeInTheDocument();
-    expect(screen.getByText("已通过互联网连通性检查")).toBeInTheDocument();
+    expect(screen.queryByText("已通过互联网连通性检查")).not.toBeInTheDocument();
     expect(screen.getByText("尚未核验")).toBeInTheDocument();
     expect(screen.queryByText("宿舍认证已通过")).not.toBeInTheDocument();
   });
@@ -107,8 +107,8 @@ describe("NetworkPage", () => {
   it("does not continuously launch expensive system checks while offline", async () => {
     vi.useFakeTimers();
     let requests = 0;
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      requests += 1;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).split("?")[0] === "/api/network") requests += 1;
       return json({ configured: true, state: "captive", environment: "campus", ssid: "bjut_wifi" });
     }));
 

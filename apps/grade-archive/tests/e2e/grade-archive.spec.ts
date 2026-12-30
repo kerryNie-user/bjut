@@ -100,7 +100,7 @@ test("展开课程和子文件夹后可从全课待下载定位到原文件", as
   await button("收起文件夹 课件").click();
   await expect(files).toHaveCount(0);
   await button("全课待下载 1").click();
-  await button("课件").click();
+  await button("资料 / 课件").click();
   await expect(files.last()).toBeFocused();
   await expect(button("指定已有文件 第1章.pdf")).toBeVisible();
 });
@@ -596,7 +596,8 @@ test("第二学期查询结果不稳定时可立即重试，直接链接和缓�
   await expect(page).toHaveURL(/timetable\?term=2026-2027-2$/);
   released = false;
   await page.getByRole("button", { name: "同步课表" }).click();
-  await expect(page.locator(".tt-meta")).toContainText("显示上次课表");
+  await expect(page.locator(".toast.error")).toContainText("课表尚未开放查询");
+  await expect(page.locator(".tt-meta")).not.toContainText("显示上次课表");
   await expect(page.locator(".tt-desktop")).toContainText("春季示例课程");
   await page.reload();
   await expect(menu).toContainText("第 2 学期");

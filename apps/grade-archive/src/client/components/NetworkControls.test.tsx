@@ -35,6 +35,7 @@ it("当前弹窗刷新失败后保留完整设备地址，关闭后离线重开�
   const open = () => fireEvent.click(screen.getByRole("button", { name: "已登录设备" }));
   open();
   expect(await screen.findByText(mac)).toBeVisible();
+  expect(screen.queryByText("已更新设备列表")).toBeNull();
   const storage = JSON.stringify([window.localStorage, window.sessionStorage]);
   expect(storage).toContain("••:••:••:••:01:23");
   expect(storage).toContain("•••.•••.•••.17");

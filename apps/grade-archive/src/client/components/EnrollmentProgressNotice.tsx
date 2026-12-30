@@ -57,7 +57,7 @@ export default function EnrollmentProgressNotice({ loading, source, receive }: P
     };
   }, [source, receive]);
 
-  return <ProgressNotice>
+  return <ProgressNotice operation="enrollment" label={loading.message}>
     <PageLink className="enroll-progress" href="/enrollment" title={loading.message}>
       <LoaderCircle size={15} className="enroll-spin" aria-hidden="true" />
       <span role="status" className="enroll-progress-text">{loading.message}</span>

@@ -20,7 +20,7 @@ describe("DashboardPage", () => {
 
     render(<DashboardPage />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("数据库读取失败");
+    expect((await screen.findAllByRole("alert")).some(el => el.classList.contains("toast") && el.textContent?.includes("数据库读取失败"))).toBe(true);
     expect(screen.queryByText("0.00")).not.toBeInTheDocument();
   });
 

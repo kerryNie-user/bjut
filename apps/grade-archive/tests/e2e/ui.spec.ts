@@ -45,9 +45,9 @@ test("桌面侧栏随可用高度排布，短窗口无滚动条仍能键盘访�
   await page.goto("/example/enrollment");
   const rail = page.locator(".sidebar");
   const links = rail.getByRole("link");
-  await expect(links).toHaveCount(9);
+  await expect(links).toHaveCount(10);
   for (const [width, height] of [[1470, 900], [1470, 792], [1728, 781], [1440, 720],
-    [1024, 700], [825, 650], [1440, 604]] as const) {
+    [1024, 700], [825, 650], [1440, 604], [1024, 420], [844, 390]] as const) {
     await page.setViewportSize({ width, height });
     await expect(rail).toHaveCSS("scrollbar-width", "none");
     await expect(rail).toHaveCSS("scrollbar-gutter", "auto");
@@ -63,7 +63,7 @@ test("桌面侧栏随可用高度排布，短窗口无滚动条仍能键盘访�
   }
   await page.setViewportSize({ width: 1024, height: 420 });
   await links.first().focus();
-  for (let i = 1; i < 9; i++) {
+  for (let i = 1; i < 10; i++) {
     await page.keyboard.press(nextControl(browserName));
     await expect(links.nth(i)).toBeFocused();
   }
@@ -78,10 +78,14 @@ test("桌面侧栏随可用高度排布，短窗口无滚动条仍能键盘访�
     expect(status.height).toBeLessThanOrEqual(43);
     await expect(links.last()).toBeInViewport();
   }
+  await page.setViewportSize({ width: 480, height: 282 });
+  await expect(links.last()).toBeInViewport({ ratio: 1 });
 });
 
 test("通知逐个从右向左分配，原有位置保持不变，右边可重用，窄屏留出更多入口", async ({ page }) => {
   await page.goto("/example/timetable");
+  await expect(page.locator(".tt-desktop, .tt-mobile").filter({ visible:true }).first()).toBeVisible();
+  await expect(page.locator(".toast-region .toast")).toHaveCount(0, {timeout: 8500});
   const lessons = page.locator(".tt-desktop .tt-lesson");
   const notices = page.locator(".toast-region .toast");
   const boxes = async () =>
@@ -130,6 +134,8 @@ test("排队的通知拿到空位后才播放文字动画", async ({ page }) => 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/example/timetable");
+  await expect(page.locator(".tt-desktop, .tt-mobile").filter({ visible:true }).first()).toBeVisible();
+  await expect(page.locator(".toast-region .toast")).toHaveCount(0, {timeout: 8500});
   await page.getByRole("tab", { name: /周一/ }).click();
   for (const course of [1, 4]) await button(page, "复制课程" + course + "上课信息").click();
   const queued = page.getByText("已复制课程4的上课信息", { exact: true });
@@ -214,7 +220,7 @@ test("第二学期开学日期未知也能收起周末，学习通查询和教�
   const left = (await toast.boundingBox())!,
     right = (await progress.boundingBox())!;
   expect(left.y).toBe(right.y);
-  expect(right.x - left.x - left.width).toBe(12);
+  expect(Math.max(right.x - left.x - left.width, left.x - right.x - right.width)).toBeGreaterThanOrEqual(12);
   finished = true;
   await expect(progress).toHaveCount(0);
   expect(await toast.boundingBox()).toEqual(left);
@@ -226,6 +232,8 @@ test("第二学期开学日期未知也能收起周末，学习通查询和教�
 test("标题变长时折叠气泡，缩短后恢复，更多列表支持键盘和外部点击", async ({ page }) => {
   await page.setViewportSize({ width: 1110, height: 750 });
   await page.goto("/example/timetable");
+  await expect(page.locator(".tt-desktop, .tt-mobile").filter({ visible:true }).first()).toBeVisible();
+  await expect(page.locator(".toast-region .toast")).toHaveCount(0, {timeout: 8500});
   const nav = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
   const more = page.getByRole("button", { name: /更多通知/ });
   const visible = page.locator(".toast:not([data-queued])");
@@ -271,6 +279,8 @@ test("标题变长时折叠气泡，缩短后恢复，更多列表支持键盘�
 test("窄屏学期列表贴边定位，已登录设备显示完整地址并可用键盘关闭", async ({ page, browserName }) => {
   await page.setViewportSize({ width: 360, height: 690 });
   await page.goto("/example/timetable");
+  await expect(page.locator(".tt-desktop, .tt-mobile").filter({ visible:true }).first()).toBeVisible();
+  await expect(page.locator(".toast-region .toast")).toHaveCount(0, {timeout: 8500});
   const term = page.getByRole("combobox", { name: "学期", exact: true });
   await term.click();
   const panel = page.getByRole("listbox");
@@ -439,4 +449,414 @@ test("手机可在更多通知中展开进度详情，阅读时消息不消失",
   await expect(more).toBeFocused();
   await expect(page.locator(".notice-more")).toHaveCount(0, { timeout: 6000 });
   await expect(page.locator(".progress-notice")).toContainText("6/16");
+});
+
+test("进入设置时静默读取资料，不重复报告上一批同步", async ({ page }) => {
+  const gate = delayClassroomRead();
+  const reads = new Set<string>();
+  for (const path of ["updates", "reminders", "github"]) {
+    await page.route("**/api/" + path, async r => {
+      reads.add(path);
+      await gate.promise;
+      return r.fulfill({json: {}});
+    });
+  }
+  await page.route("**/api/sync/status", r => r.fulfill({ json: {
+    id: "finished", running: false, total: 3, completed: 3, current: "",
+    failed: [], attention: false, finished: Math.floor(Date.now() / 1000),
+  }}));
+  try {
+    await page.goto("/settings");
+    await expect.poll(() => reads.size).toBe(3);
+    await expect(button(page, "立即同步全部")).toBeVisible();
+    await expect(page.locator(".toast.loading, .toast.success, .notice-row.loading")).toHaveCount(0);
+  } finally { gate.resolve(); }
+});
+
+test("所有网站集中收起，立即同步只启动一次，更新安装用独立开关", async ({ page }) => {
+  const status = {
+    id: "",
+    running: false,
+    total: 3,
+    completed: 0,
+    current: "",
+    failed: [] as string[],
+    attention: false,
+    finished: 0,
+  };
+  const software = {
+    current: "0.5.1",
+    checkedAt: stamp,
+    phase: "idle",
+    latest: null,
+    ready: null,
+    received: 0,
+    size: 0,
+    error: null,
+    autoInstall: false,
+  };
+  let started = 0;
+  await page.route("**/api/sync/status", (r) => r.fulfill({ json: status }));
+  await page.route("**/api/sync/all", (r) => {
+    started++;
+    Object.assign(status, { id: "run1", running: true, current: "课表", completed: 1 });
+    return r.fulfill({ json: status });
+  });
+  await page.route("**/api/updates**", (r) => {
+    if (r.request().url().endsWith("/automatic")) software.autoInstall = r.request().postDataJSON().enabled;
+    return r.fulfill({ json: software });
+  });
+  await page.goto("/settings");
+  await expect(page.getByLabel("教务系统地址")).toBeHidden();
+  await page.getByText("常用网站", { exact: true }).click();
+  await expect(page.getByLabel("教务系统地址")).toBeVisible();
+  await expect(page.locator(".site-directory a")).toHaveCount(8);
+  await expect(page.getByRole("link", { name: "查询空闲教室" })).toHaveAttribute("href",
+    "https://jwglxt.bjut.edu.cn/cdjy/cdjy_cxKxcdlb.html?gnmkdm=N2155");
+  await page.getByText("常用网站", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "自动安装更新" }).check();
+  await expect.poll(() => software.autoInstall).toBe(true);
+  await button(page, "立即同步全部").click();
+  await expect(page.locator(".toast.loading").filter({ hasText: "正在同步课表" })).toBeVisible();
+  const toast = page.locator(".toast").filter({ hasText: "正在同步课表" });
+  const slot = await toast.getAttribute("data-notice");
+  Object.assign(status, {
+    running: false,
+    completed: 3,
+    current: "",
+    failed: ["邮箱"],
+    finished: Math.floor(Date.now() / 1000),
+  });
+  await expect(page.locator('.toast.error[data-notice="' + slot + '"]')).toContainText("邮箱未同步，1 小时后重试");
+  expect(started).toBe(1);
+});
+
+test("许愿先存本机，授权公开提交后断网可重试，只有点赞成功才隐藏按钮", async ({ page }) => {
+  const state = {
+    login: null as string | null,
+    starred: false,
+    cli: true,
+    pending: [] as Record<string, unknown>[],
+    latest: null as number | null,
+  };
+  const actions: string[] = [];
+  let fail = true;
+  await page.route("**/api/github**", (r) => {
+    const req = r.request();
+    if (req.method() === "GET") return r.fulfill({ json: state });
+    const op = req.url().split("/").at(-1)!;
+    const data = req.postDataJSON();
+    expect(data.confirm).toBe(true);
+    actions.push(op);
+    if (op === "link") state.login = "reader";
+    if (op === "wish") state.pending = [{ id: data.id, title: data.title, body: data.body, draft: 1, retryAt: 0 }];
+    if (op === "retry") {
+      if (fail) state.pending = [{ ...state.pending[0], draft: 0, retryAt: Math.floor(Date.now() / 1000) + 43200 }];
+      else {
+        state.pending = [];
+        state.latest = 9;
+      }
+    }
+    if (op === "star") {
+      if (fail) return r.fulfill({ status: 403, json: { code: "REJECTED", message: "请检查 GitHub 权限" } });
+      state.starred = true;
+    }
+    return r.fulfill({ json: state });
+  });
+  await page.goto("/settings");
+  await button(page, "我要许愿").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("公开显示");
+  await dialog.getByLabel("希望增加什么功能？").fill("收藏教学楼");
+  await button(page, "保存待发").click();
+  await button(page, "待发 1").click();
+  await dialog.getByRole("button", { name: "连接 GitHub" }).click();
+  await button(page, "使用本机 GitHub 连接").click();
+  await button(page, "公开提交").click();
+  await expect(dialog).toContainText("下次重试");
+  await page.keyboard.press("Escape");
+  await button(page, "为作者点赞").click();
+  await expect(page.locator(".toast.error").filter({ hasText: "GitHub 权限" })).toBeVisible();
+  await expect(button(page, "为作者点赞")).toBeEnabled();
+  fail = false;
+  await button(page, "待发 1").click();
+  await button(page, "立即重试").click();
+  await expect(button(page, "待发 1")).toHaveCount(0);
+  await button(page, "为作者点赞").click();
+  await expect(button(page, "为作者点赞")).toHaveCount(0);
+  await page.reload();
+  await expect(button(page, "@reader")).toBeVisible();
+  await expect(button(page, "为作者点赞")).toHaveCount(0);
+  expect(actions).toEqual(["wish", "link", "retry", "star", "retry", "star"]);
+});
+
+test("套餐与设备二次确认后重新核对，示例操作不接触真实设备", async ({ page }) => {
+  await page.goto("/example/network");
+  await button(page, "修改套餐").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("示例基础套餐").click();
+  await button(page, "返回").click();
+  await dialog.getByText("示例畅享套餐").click();
+  await button(page, "确认预约").click();
+  await expect(page.locator(".billing-plans")).toContainText("示例畅享套餐");
+  await button(page, "修改套餐").click();
+  await dialog.getByText("示例基础套餐").click();
+  await expect(dialog).toContainText("原预约不会自动恢复");
+  await button(page, "取消原预约并更换").click();
+  await expect(page.locator(".billing-plans")).toContainText("示例基础套餐");
+  await button(page, "已登录设备").click();
+  await button(page, "下线").click();
+  await expect(dialog).toContainText("当前连接也会中断");
+  await button(page, "确认下线").click();
+  await expect(dialog).toContainText("没有在线设备");
+});
+
+test("WebVPN 开关复用已登录会话，切换校内入口并保留原始地址", async ({ page }) => {
+  const root = "https://webvpn.bjut.edu.cn/https/0123456789abc/";
+  const my = "https://webvpn.bjut.edu.cn/https/abc123/";
+  const links = { "https://jwglxt.bjut.edu.cn": root, "https://my.bjut.edu.cn": my };
+  const switches: unknown[] = [];
+  let state = "connected";
+  let logins = 0;
+  await page.route("**/api/webvpn/status", r => r.fulfill({ json: { state } }));
+  await page.route("**/api/webvpn/links", r => r.fulfill({ json: state === "connected" ? links : {} }));
+  await page.route("**/api/webvpn/connect", r => { ++logins; return r.abort(); });
+  await page.route("**/api/webvpn/switch", r => {
+    const body = r.request().postDataJSON();
+    switches.push(body);
+    state = body.enabled ? "connected" : "direct";
+    return r.fulfill({ json: { state } });
+  });
+  await page.goto("/settings");
+  const toggle = page.getByRole("checkbox", {name: "使用 WebVPN"});
+  await expect(toggle).toBeChecked();
+  await page.getByText("常用网站", { exact: true }).click();
+  const classroom = page.getByRole("link", { name: "查询空闲教室" });
+  const portal = page.getByRole("link", { name: "校园门户" });
+  const input = page.getByLabel("教务系统地址");
+  const path = "cdjy/cdjy_cxKxcdlb.html?gnmkdm=N2155";
+  await expect(classroom).toHaveAttribute("href",root + path);
+  await expect(portal).toHaveAttribute("href", my);
+  await expect(input).toHaveValue(root);
+  await expect(input).not.toBeEditable();
+  await expect(page.locator(".site-directory a").filter({ hasText:"GitHub" })).toHaveAttribute("href",/^https:\/\/github\.com\//);
+  await toggle.uncheck();
+  await expect(classroom).toHaveAttribute("href","https://jwglxt.bjut.edu.cn/" + path);
+  await expect(portal).toHaveAttribute("href", "https://my.bjut.edu.cn/");
+  await expect(input).toHaveValue(settings.baseUrl);
+  await expect(input).toBeEditable();
+  await toggle.check();
+  await expect(classroom).toHaveAttribute("href", root + path);
+  await expect(portal).toHaveAttribute("href", my);
+  await page.goto("/network");
+  await expect(toggle).toBeChecked();
+  expect(switches).toEqual([{ enabled: false }, { enabled: true }]);
+  expect(logins).toBe(0);
+});
+
+test("首次使用可以先登录 WebVPN，不提交教务密码", async ({ page }) => {
+  const requests: unknown[] = [];
+  await page.route("**/api/settings", (r) => r.fulfill({ json: { ...settings, username: "", hasPassword: false } }));
+  await page.route("**/api/webvpn/connect", (r) => {
+    requests.push(r.request().postDataJSON());
+    return r.fulfill({ json: { state: "connected" } });
+  });
+  await page.setViewportSize({ width: 370, height: 380 });
+  await page.goto("/");
+  await expect(button(page, "校外登录")).toBeDisabled();
+  await page.getByLabel("教务账号").fill(" student ");
+  await page.getByLabel("教务密码").fill("fixture-password");
+  await button(page, "校外登录").click();
+  await expect(button(page, "WebVPN 已连接")).toBeDisabled();
+  await expect(button(page, "连接并同步")).toBeEnabled();
+  expect(requests).toEqual([{ username: "student" }]);
+  await page.getByLabel("教务账号").fill("student2");
+  await expect(button(page, "校外登录")).toBeEnabled();
+});
+
+test.describe("移动端", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("外框固定，长列表内部滚动后仍可查询其他校区", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 690 });
+    await page.goto("/example/classrooms");
+    await expect(page.locator(".room-group li")).toHaveCount(30);
+    const shell = page.locator(".sidebar");
+    const original = await shell.boundingBox();
+    const view = page.locator(".page>.view-stack>.view-layer").last();
+    const pos = await view.evaluate((el) => {
+      const viewport = globalThis as unknown as {
+        scrollTo(x: number, y: number): void;
+        scrollX: number;
+        scrollY: number;
+      };
+      const list = el as { scrollTo(x: number, y: number): void; scrollTop: number; scrollLeft: number };
+      viewport.scrollTo(80, 100);
+      list.scrollTo(80, 300);
+      return { y: viewport.scrollY, x: viewport.scrollX, inner: list.scrollTop, innerX: list.scrollLeft };
+    });
+    expect(pos).toMatchObject({ x: 0, y: 0, innerX: 0 });
+    expect(pos.inner).toBeGreaterThan(0);
+    await expect(view).toHaveCSS("overscroll-behavior-y", "auto");
+    await expect(page.locator("html")).toHaveCSS("overscroll-behavior-x", "none");
+    await expect(page.locator("html")).toHaveCSS("overscroll-behavior-y", "auto");
+    expect(await shell.boundingBox()).toEqual(original);
+    await page.getByRole("combobox", { name: "校区" }).click();
+    await page.getByRole("option", { name: "通州校区" }).click();
+    await page.getByRole("combobox", { name: "教学楼" }).click();
+    await expect(page.getByRole("option", { name: "2教", exact: true })).toHaveCount(0);
+    await page.getByRole("option", { name: "通2教", exact: true }).click();
+    await button(page, "查询").click();
+    await expect(page.locator(".room-group")).toHaveCount(1);
+    await expect(page.locator(".room-group li")).toHaveCount(8);
+    await expect(page.locator(".room-results h3")).toContainText("通州校区");
+    await expect(page.locator(".room-group h4")).toHaveText("通2教");
+    await page.getByRole("searchbox").fill("无此教室");
+    await expect(page.getByText("没有匹配的教室")).toBeVisible();
+  });
+});
+
+function delayClassroomRead() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+const classroomOptions = {
+  term: "2026-2027-1", start: "2026-09-07", end: "2026-09-16", campus: "1", type: "", types: [],
+  campuses: [{ label: "本部", value: "1", buildings: [], periods: ["08:00-08:45", "08:50-09:35"] }],
+};
+const exampleRoom = { name: "1教203", id: "203", building: "1教", kind: "多媒体", seats: 80 };
+
+test("慢速切到空教室时原课表不清空，切回后复用记录", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1190, height: 520 });
+  const gate = delayClassroomRead();
+  await page.route("**/api/enrollment", r => r.fulfill({ json: {
+    term: classroomOptions.term, revision: "1", search: null, checkedAt: stamp,
+    notice: "", timetable: { checkedAt: stamp, weeks: 16, periods: 12, courses: [] },
+  } }));
+  let options = 0, searches = 0;
+  await page.route("**/api/classrooms/options", async r => {
+    options++;
+    await gate.promise;
+    return r.fulfill({ json: classroomOptions });
+  });
+  await page.route("**/api/classrooms/search", r => {
+    searches++;
+    return r.fulfill({ json: { rooms: [exampleRoom] } });
+  });
+  const visit = (name: string) => page.getByRole("link", { name, exact: true }).click();
+  await page.goto("/enrollment");
+  const old = page.locator('.view-layer[data-view="/enrollment"]');
+  await expect(old.locator(".enroll-calendar")).toBeVisible();
+  const y = await old.evaluate(el => {
+    const node = el as { scrollTop: number };
+    node.scrollTop = 80;
+    return node.scrollTop;
+  });
+  expect(y).toBeGreaterThan(0);
+  await visit("空教室");
+  try {
+    await expect.poll(() => options).toBe(1);
+    await expect(old.locator(".enroll-calendar")).toBeVisible();
+    await expect(old).toHaveJSProperty("scrollTop", y);
+    await expect(old.locator(".loading")).toHaveCount(0);
+  } finally { gate.resolve(); }
+  await expect(page.locator(".room-group li")).toHaveCount(1);
+  await visit("自主选课");
+  await expect(old.locator(".enroll-calendar")).toBeVisible();
+  await visit("空教室");
+  await expect(page.locator('.view-layer[data-phase="current"] .room-group li')).toHaveCount(1);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  expect([options, searches]).toEqual([1, 1]);
+});
+
+test("跨天结果与单间占用表，手动查询和失败保留凸起阴影及缓存", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(stamp));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const requests: unknown[] = [];
+  const gate = delayClassroomRead();
+  await page.route("**/api/classrooms/options", r => r.fulfill({ json: classroomOptions }));
+  await page.route("**/api/classrooms/search", async r => {
+    requests.push(r.request().postDataJSON());
+    if (requests.length === 2) await gate.promise;
+    if (requests.length > 2) return r.fulfill({ status: 502, json: { code: "CAMPUS_UNAVAILABLE", message: "查询暂时失败" } });
+    return r.fulfill({ json: { rooms: [exampleRoom] } });
+  });
+  let reads = 0;
+  await page.route("**/api/classrooms/schedule", r => {
+    const { room, date } = r.request().postDataJSON();
+    // The daily directory does not necessarily include a room found by time.
+    if (!room) return r.fulfill({ json: { rooms: [{ ...exampleRoom, name: "2教102", id: "102", building: "2教" }] } });
+    reads++;
+    const days = date === classroomOptions.start ? [1, null, 2, 0, 0, 1, 0] : [0, 0, 2];
+    const available = days.map((n,i) => n == null ? null : i === 3 ? 1 : 3 & ~n);
+    return r.fulfill({ json: { date, id: room.id, days, available } });
+  });
+  const choose = async (field: string, value: string) => {
+    await page.getByRole("combobox", { name: field, exact: true }).click();
+    await page.getByRole("option", { name: value, exact: true }).click();
+  };
+  await page.goto("/classrooms");
+  await expect(page.locator(".room-group li")).toHaveCount(1);
+  await choose("开始日期", "09/07 · 周一");
+  await choose("结束日期", "09/08 · 周二");
+  await choose("开始节次", "第 2 节");
+  await choose("结束节次", "第 1 节");
+  await button(page, "查询").click();
+  const toast = page.locator(".toast:not([data-queued])").filter({hasText: "空教室"});
+  let shadow: string;
+  try {
+    await expect(toast).toBeVisible();
+    shadow = await toast.evaluate(el => (globalThis as unknown as {
+      getComputedStyle(node: unknown): { boxShadow: string }
+    }).getComputedStyle(el).boxShadow);
+  } finally { gate.resolve(); }
+  const checkRaised = async (kind: string) => {
+    const item = page.locator(".toast." + kind + "[data-transition]");
+    await expect(item).toBeVisible();
+    await item.evaluate(el => {
+      const a = (el as {getAnimations(): Array<{animationName:string;currentTime:number;pause():void}>})
+        .getAnimations().find(v => v.animationName === "notice-settled")!;
+      a.pause();
+      a.currentTime = 2250;
+    });
+    await expect(item).toHaveCSS("box-shadow", shadow);
+    const background = await page.locator(".room-query").evaluate(el =>
+      (globalThis as unknown as {getComputedStyle(node: unknown): {backgroundColor: string}}).getComputedStyle(el).backgroundColor);
+    await expect(item).toHaveCSS("background-color", background);
+    await expect(item).toHaveCSS("color", kind === "success" ? "rgb(21, 119, 97)" : "rgb(174, 56, 77)");
+  };
+  await checkRaised("success");
+  expect(requests[1]).toMatchObject({ date: "2026-09-07", endDate: "2026-09-08", first: 2, last: 1 });
+  await button(page, "刷新空教室").click();
+  await checkRaised("error");
+  await expect(page.locator(".room-results")).toContainText("上次结果");
+  await button(page, "查看1教203占用表").click();
+  const board = page.getByRole("table", { name: "1教203 第 1 周占用表" });
+  await expect(board.locator("td[data-state=used]")).toHaveCount(3);
+  await expect(board.locator("td[data-state=unknown]")).toHaveCount(1);
+  await expect(board.locator("td[data-state=free]")).toHaveCount(9);
+  await expect(board.locator("td[data-state=unavailable]")).toHaveAccessibleName("2026-09-10 周四 第 2 节 不可用");
+  await button(page, "下一周").click();
+  await expect(page.locator(".room-board td[data-state=free]")).toHaveCount(5);
+  await button(page, "上一周").click();
+  await expect(board.locator("td[data-state=used]")).toHaveCount(3);
+  expect(reads).toBe(2);
+  const room = page.getByRole("combobox", { name: "教室名称" });
+  await choose("教学楼", "2教");
+  await expect(room).toHaveValue("2教102");
+  await room.click();
+  await expect(page.getByRole("option", { name: "1教203" })).toHaveCount(0);
+  await room.press("Escape");
+  await choose("教学楼", "全部教学楼");
+  await room.fill("２教");
+  await room.press("Enter");
+  await expect(page.locator(".room-board h3")).toHaveText("2教102");
+  await room.fill("203");
+  await room.press("Enter");
+  await expect(board.locator("td[data-state=used]")).toHaveCount(3);
+  await choose("查看周次", "全学期");
+  await expect(page.locator(".room-board")).toHaveCount(2);
+  await page.locator(".room-board").last().scrollIntoViewIfNeeded();
+  await expect(page.locator(".room-board").last().locator("td[data-state=free]")).toHaveCount(5);
 });

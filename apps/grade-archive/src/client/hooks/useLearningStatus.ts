@@ -5,12 +5,12 @@ import { CHANGES_READY } from '../api';
 import { learningCall, learningSettings } from '../learning-api';
 import { LEARNING_REFRESH_EVENT, isLearningJobActive, learningJobTitle, loadingLibrary, type LearningStatus } from '../learning-status';
 import { pageCache } from '../page-cache';
-import { learningScopes } from '../../domain/learning-materials';
+import { layoutSchema, learningScopes } from '../../domain/learning-materials';
 
 const libraryCache = pageCache('library', z.object({
-  libraryId: z.string(), loggedIn: z.boolean(), selectedCourseIds: z.array(z.string()),
+  canSaveReading: z.boolean().optional(), libraryId: z.string(), loggedIn: z.boolean(), selectedCourseIds: z.array(z.string()),
   courses: z.array(z.object({ id: z.string(), name: z.string() })),
-  preferences: z.object({ concurrency: z.union([z.literal('auto'), z.number().int().positive()]), scope: z.enum(learningScopes) }).optional(),
+  preferences: z.object({ concurrency: z.union([z.literal('auto'), z.number().int().positive()]), scope: z.enum(learningScopes), layout: layoutSchema.optional() }).optional(),
   checks: z.record(z.string(), z.object({
     missing: z.number(), readings: z.number().optional(), downloaded: z.number(), unavailable: z.number(),
     failed: z.boolean(), revision: z.string().optional(),
@@ -25,7 +25,7 @@ function initialLibrary(): LearningStatus | null {
   const last = libraryCache.read();
   if (!last) return null;
   return {
-    ...loadingLibrary,
+    ...loadingLibrary, canSaveReading: !!last.canSaveReading,
     loggedIn: last.loggedIn, libraryId: last.libraryId, courses: last.courses, selectedCourseIds: last.selectedCourseIds,
     ...(last.preferences && { preferences: last.preferences }),
     ...(last.checks && { checks: Object.fromEntries(Object.entries(last.checks).map(([id, check]) =>
@@ -35,7 +35,7 @@ function initialLibrary(): LearningStatus | null {
 
 // One poll feeds both the task controls and the course list, even while switching pages.
 function useLearningSession() {
-  const { notify } = useToast();
+  const { notify, begin } = useToast();
   const [status, setStatus] = useState<LearningStatus | null>(initialLibrary);
   const [pending, setPending] = useState(false);
   const [pollError, setPollError] = useState('');
@@ -58,7 +58,7 @@ function useLearningSession() {
         const failed = job.state === 'failed' || job.state === 'partial';
         const detail = failed ? job.errors?.[0] : job.state === 'completed' && job.mode === 'download'
           ? `新增 ${job.downloaded} 个文件` : '';
-        notify({ kind: failed ? 'error' : job.state === 'cancelled' ? 'info' : 'success',
+        notify({ operation: 'learning-task', kind: failed ? 'error' : job.state === 'cancelled' ? 'info' : 'success',
           message: [learningJobTitle(job), detail].filter(Boolean).join(' · ') });
       }
       running.current = false;
@@ -115,14 +115,25 @@ function useLearningSession() {
     mutating.current = true;
     const version = ++requestVersion.current;
     setPending(true);
+    const organizing = path === "/layout" && "organize" in values && values.organize === true;
+    const finish = begin("learning-action", path === "/download" ? "正在准备学习资料"
+      : path === "/reading/save" ? "正在保存章节正文"
+      : path === "/layout" ? organizing ? "正在整理已有下载" : "正在保存目录" : "正在更新学习通");
     try {
-      await learningCall(path, values);
+      const result = await learningCall(path, values);
       if (path === '/download') running.current = true;
       const next = await learningCall('');
       if (version === requestVersion.current) accept(next);
+      if (path === "/reading/save") {
+        finish(result.saved ? "正文已保存到章节目录" : "正文已保存在本机");
+      } else if (path === "/layout") {
+        if (!organizing) finish("目录设置已保存");
+        else if (result.skipped) finish({ kind: "info", message: `已整理 ${result.moved} 个文件，${result.skipped} 个未移动` });
+        else finish(`目录已保存，已整理 ${result.moved} 个文件`);
+      } else finish(path === "/download" ? undefined : "学习通已更新");
       return true;
     } catch (e) {
-      notify({ kind: 'error', message: e instanceof Error ? e.message : '操作失败，请重试' });
+      finish({ kind: 'error', message: e instanceof Error ? e.message : '操作失败，请重试' });
       return false;
     } finally {
       mutating.current = false;

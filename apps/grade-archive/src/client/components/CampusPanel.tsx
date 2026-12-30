@@ -1,21 +1,26 @@
-import { Anchor, ErrorState, IconButton, PageLink, Panel, PanelHeading, useToast } from "./ui";
+import { Anchor, IconButton, Panel, PanelHeading, useToast } from "./ui";
+import { useCampusLink } from "../hooks/useCampusLink";
 import { usePageLoading } from "../hooks/usePageLoading";
-import { AlertTriangle, ArrowUpRight, RefreshCw } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import type { PageCache } from "../page-cache";
+import { onRefresh } from "../startup";
 import { ApiError } from "../api";
 import "../campus.css";
 
 interface PanelProps<T> {
   title: string;
+  source?: "Mail" | "Billing";
+  issue?: (value: T) => string | undefined;
   cache: PageCache<T>;
   reconcile?: (previous: T, incoming: T) => T;
   refreshLabel?: string;
   portal: { href: string; label: string };
   load: (refresh?: boolean) => Promise<T>;
   placeholder?: ReactNode;
-  footer?: ReactNode;
+  footer?: ReactNode | ((refresh: () => void, busy: boolean) => ReactNode);
+  autoRefresh?: boolean;
   children: (data: T, update: (apply: (current: T) => T) => void) => ReactNode;
 }
 
@@ -31,22 +36,25 @@ export function campusError(error: unknown, fallback: string) {
   return error instanceof ApiError && error.code !== "INVALID_RESPONSE" ? error.message : fallback;
 }
 
-export function CampusPanel<T extends { checkedAt: string }>({ title, cache, reconcile, refreshLabel, portal, load, children, placeholder, footer }: PanelProps<T>) {
-  const { notify } = useToast();
+export function CampusPanel<T extends { checkedAt: string; notice?: string | undefined }>({ title, source, issue, cache, reconcile, refreshLabel, portal, load, children, placeholder, footer, autoRefresh }: PanelProps<T>) {
+  const { begin } = useToast();
+  const campusLink = useCampusLink();
   const [data, setData] = useState<T | null>(() => cache.read());
   const currentData = useRef(data);
   const duringRefresh = useRef<Array<(value: T) => T>>([]);
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState({ force: false, manual: false });
   const [busy, setBusy] = useState(true);
   usePageLoading(busy && !data);
   const refreshing = useRef(true);
-  const [failure, setFailure] = useState<{ message: string; settings: boolean } | null>(null);
+  const lastRead = useRef(0);
+  const [stale, setStale] = useState(false);
 
   useEffect(() => {
     let active = true;
+    const finish = begin("campus-" + title, "正在查询" + title, attempt.manual);
     async function query() {
       try {
-        const fetched = await load(attempt > 0);
+        const fetched = await load(attempt.force);
         if (!active) return;
         const previous = currentData.current;
         const result = previous && reconcile ? reconcile(previous, fetched) : fetched;
@@ -55,20 +63,22 @@ export function CampusPanel<T extends { checkedAt: string }>({ title, cache, rec
         currentData.current = next;
         cache.write(next);
         setData(next);
-        setFailure(null);
-        if (result !== fetched) notify({ kind: "info", message: title + "部分数据未更新，已保留上次结果" });
-        else if (attempt) notify({ kind: "success", message: title + "已更新" });
+        const warning = issue?.(fetched) || fetched.notice;
+        setStale(!!warning && result !== fetched);
+        if (warning) finish({ kind: "error", message: warning });
+        else if (result !== fetched) finish({ kind: "info", message: title + "部分数据未更新" });
+        else finish(attempt.manual ? title + "已更新" : undefined);
       } catch (error) {
         if (!active) return;
-        const settings = needsSettings(error);
-        const message = campusError(error, "查询失败，请稍后重试。");
-        if (!currentData.current) setFailure({ message, settings });
-        else notify({
-          kind: "error", message: message + "，已保留上次结果",
-          ...(settings && { action: { label: "检查教务凭据", href: "/settings" } }),
+        const retained = !!currentData.current;
+        setStale(retained);
+        finish({
+          kind: "error", message: campusError(error, "查询失败，请稍后重试") + (retained ? "，已保留上次结果" : ""),
+          ...(needsSettings(error) && { action: { label: "检查教务凭据", href: "/settings" } }),
         });
       } finally {
         if (active) {
+          lastRead.current = Date.now();
           refreshing.current = false;
           duringRefresh.current = [];
           setBusy(false);
@@ -77,17 +87,39 @@ export function CampusPanel<T extends { checkedAt: string }>({ title, cache, rec
     }
     // StrictMode 首次挂载时只让仍在显示的面板发起查询。
     queueMicrotask(() => { if (active) void query(); });
-    return () => { active = false; };
-  }, [attempt, load, cache, reconcile, notify, title]);
+    return () => { active = false; finish(); };
+  }, [attempt, load, cache, reconcile, issue, begin, title]);
 
-  function refresh() {
+  const queryAgain = useCallback((manual: boolean) => {
     refreshing.current = true;
     setBusy(true);
-    setFailure(null);
-    setAttempt(n => n + 1);
-  }
+    setAttempt({ force: true, manual });
+  }, []);
+  const refresh = useCallback(() => queryAgain(true), [queryAgain]);
 
-  const link = <Anchor href={portal.href} target="_blank" rel="noreferrer">
+  useEffect(() => source && onRefresh(source, () => {
+    refreshing.current = true;
+    setBusy(true);
+    setAttempt({ force: false, manual: false });
+  }, true), [source]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const check = () => {
+      if (!document.hidden && !refreshing.current && Date.now() - lastRead.current >= 60_000 &&
+          !document.querySelector("dialog[open]")) queryAgain(false);
+    };
+    const timer = window.setInterval(check, 300_000);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [autoRefresh, queryAgain]);
+
+  const link = <Anchor href={campusLink(portal.href)} target="_blank" rel="noreferrer">
     {portal.label}<ArrowUpRight size={14} aria-hidden="true" />
   </Anchor>;
   const content = data ? children(data, apply => {
@@ -118,12 +150,16 @@ export function CampusPanel<T extends { checkedAt: string }>({ title, cache, rec
           </IconButton>
         </div>
       </PanelHeading>}
-      {!placeholder && !data && busy && <p role="status" className="campus-loading">正在查询{title}…</p>}
-      {refreshLabel ? content : <div className="campus-compact">{content}{link}</div>}
-      {failure && <ErrorState>
-        <AlertTriangle size={16} aria-hidden="true" /><span>{failure.message}</span>{failure.settings && <PageLink href="/settings">检查教务凭据</PageLink>}
-      </ErrorState>}
-      {footer}
+      {refreshLabel ? content : <div className="campus-compact">
+        {content}
+        <div className="billing-actions">
+          {link}
+          <IconButton aria-label={"刷新" + title} data-tip={data ? "上次更新 " + checkedTime.format(new Date(data.checkedAt)) : "刷新"}
+            disabled={busy} onClick={refresh}><RefreshCw aria-hidden="true" size={16} className={busy ? "spin" : ""} /></IconButton>
+          {stale && <small>上次结果</small>}
+        </div>
+      </div>}
+      {typeof footer === "function" ? footer(refresh, busy) : footer}
     </Panel>
   );
 }

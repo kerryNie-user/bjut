@@ -52,6 +52,24 @@ impl Item {
             text: None,
         }
     }
+    // Scanners own the work:/chapter: namespaces. Material folder names alone
+    // cannot identify a category: a teacher can also upload a folder named 作业.
+    pub fn kind(&self) -> &'static str {
+        if self.id.starts_with("work:") {
+            "homework"
+        } else if self.id.starts_with("chapter:") {
+            "chapters"
+        } else {
+            "materials"
+        }
+    }
+    pub fn subfolders(&self) -> &[String] {
+        match (self.kind(), self.folders.split_first()) {
+            ("homework", Some((name, rest))) if name == "作业" => rest,
+            ("chapters", Some((name, rest))) if name == "章节" => rest,
+            _ => &self.folders,
+        }
+    }
     pub fn key(&self) -> String {
         hash(&[&self.course_id, &self.id, &self.version])
     }
@@ -84,6 +102,21 @@ pub struct Reading {
     pub folders: Vec<String>,
     #[serde(skip)]
     pub body: String,
+}
+impl Reading {
+    // A text export is opt-in. The snapshot stores its identity, not the body.
+    pub fn export(&self, course: &Course) -> Item {
+        let title = self.folders.last().map(String::as_str).unwrap_or("章节");
+        let title = title.chars().take(70).collect::<String>();
+        Item::new(
+            course,
+            &self.folders,
+            format!("chapter:{}:export", self.section),
+            format!("{title}.txt"),
+            &self.key,
+            None,
+        )
+    }
 }
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -288,7 +321,11 @@ fn decode_preferences(raw: Option<&str>) -> Value {
         .as_str()
         .filter(|s| kinds(s).is_some())
         .unwrap_or("materials");
-    json!({"concurrency":limit,"scope":scope})
+    let mut prefs = json!({"concurrency":limit,"scope":scope});
+    if data.get("layout").is_some() {
+        prefs["layout"] = json!(super::layout::Layout::from_preferences(&data));
+    }
+    prefs
 }
 
 #[cfg(test)]
@@ -363,6 +400,25 @@ impl Library {
             selected,
             preferences,
         })
+    }
+    pub fn downloaded(&self, courses: &[Course], only: Option<&str>) -> Vec<Item> {
+        let mut items = Vec::new();
+        for course in courses.iter().filter(|c| only.is_none_or(|id| id == c.id)) {
+            for kind in kinds("all").unwrap() {
+                let Some(s) = self.snapshots.get(&directory(&course.id, kind)) else {
+                    continue;
+                };
+                items.extend(
+                    s.files
+                        .iter()
+                        .filter(|f| f.state == "downloaded")
+                        .filter_map(|f| s.sources.get(&f.key))
+                        .cloned(),
+                );
+                items.extend(s.readings.iter().map(|r| r.export(course)));
+            }
+        }
+        items
     }
     pub fn preferences(&mut self, db: &Db, value: Value) -> Result<()> {
         let mut stored = value.clone();

@@ -1,5 +1,6 @@
 import type { EnrollmentAction } from "../domain/enrollment";
 import { localFetch } from "./runtime";
+import { SYNC_EVENT } from "./startup";
 import { clearPageCache, pageCache } from "./page-cache";
 import { trialDraftSchema, type TrialDraft } from "../domain/grade-trial";
 import { rankingHistorySchema } from "../domain/grade-rankings";
@@ -63,6 +64,7 @@ const restartResultSchema = z.object({
 });
 const syncRunSchema = z.object({
   rankingsIncomplete: z.boolean().optional(),
+  rankingsDenied: z.boolean().optional(),
   id: z.number(),
   startedAt: z.string(),
   finishedAt: z.string().nullable(),
@@ -129,7 +131,7 @@ async function responsePayload(response: Response): Promise<unknown> {
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new ApiError("INVALID_RESPONSE", `服务返回了无效 JSON：${text.slice(0, 160)}`, { cause: error });
+    throw new ApiError("INVALID_RESPONSE", "服务暂时不可用，请稍后再试", { cause: error });
   }
 }
 
@@ -143,7 +145,7 @@ async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit
   }
   const parsed = schema.safeParse(payload);
   if (!parsed.success) {
-    throw new ApiError("INVALID_RESPONSE", `服务响应结构不匹配：${parsed.error.message}`, {
+    throw new ApiError("INVALID_RESPONSE", "暂时无法读取数据，请刷新重试", {
       cause: parsed.error,
     });
   }
@@ -240,15 +242,43 @@ export function getExams(term?: string) {
 }
 
 export const CHANGES_READY = "bjut:changes";
+const syncProgress = z.object({
+  id: z.string(), running: z.boolean(), current: z.string(), total: z.number(),
+  completed: z.number(), failed: z.array(z.string()), attention: z.boolean(), finished: z.number(),
+  updated: z.array(z.string()).optional(), rankingsDenied: z.boolean().optional(),
+});
+export type SyncProgress = z.infer<typeof syncProgress>;
+let scheduled = false;
+let checkingScheduler: Promise<SyncProgress> | undefined;
+export function getSyncProgress(fresh = false) {
+  if (checkingScheduler && !fresh) return checkingScheduler;
+  const probe = request("/api/sync/status", syncProgress)
+    .then((status) => {
+      scheduled = true;
+      return status;
+    })
+    .finally(() => {
+      if (checkingScheduler === probe) checkingScheduler = undefined;
+    });
+  checkingScheduler = probe;
+  return probe;
+}
+export async function syncEverything() {
+  const report = await campusRequest("/api/sync/all", {}, syncProgress);
+  window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: report }));
+}
 const pendingSchedules = new Map<string, Promise<void>>();
 function syncSchedule(scope: "timetable" | "exams", term: string | undefined, automatic: boolean) {
+  // A user-selected historical semester still needs a dedicated request.
+  if (scheduled && automatic && !term) return Promise.resolve();
   const key = `${scope}:${term ?? "all"}`;
   const existing = pendingSchedules.get(key);
   if (existing) return existing;
   const run = async () => {
     // 切换学期或从课表进入时，先等正在进行的教务请求结束。
-    if (automatic && (pendingSync || pendingSchedules.size)) {
-      await Promise.allSettled([pendingSync, ...pendingSchedules.values()]);
+    if (automatic && (pendingSync || pendingSchedules.size || (!term && checkingScheduler))) {
+      await Promise.allSettled([pendingSync, ...pendingSchedules.values(), !term && checkingScheduler]);
+      if (!term && scheduled) return;
     }
     if (automatic && !beginAutomaticAcademicSync(key)) return;
     try {
@@ -421,7 +451,7 @@ export async function openMailbox(id: string) {
   return result.path;
 }
 const updateStatus = z.object({
-  current: z.string(), latest: z.string().nullable(), ready: z.string().nullable(),
+  autoInstall: z.boolean().optional(), current: z.string(), latest: z.string().nullable(), ready: z.string().nullable(),
   size: z.number().nonnegative(), received: z.number().nonnegative(),
   checkedAt: z.string().nullable(), error: z.string().nullable(),
   phase: z.enum(["idle", "checking", "downloading", "installing"]),
@@ -429,6 +459,7 @@ const updateStatus = z.object({
 export type SoftwareStatus = z.infer<typeof updateStatus>;
 export type UpdateAction = "check" | "download" | "install";
 export const updateCache = pageCache("software", updateStatus);
+export const setAutoInstall = (enabled: boolean) => campusRequest("/api/updates/automatic", { enabled }, updateStatus);
 export const getUpdateStatus = () => request("/api/updates", updateStatus);
 export function softwareUpdate(action: UpdateAction, version: string | null) {
   return mutate("/api/updates/" + action, {
@@ -436,3 +467,12 @@ export function softwareUpdate(action: UpdateAction, version: string | null) {
     body: JSON.stringify(action === "install" ? { version } : {}),
   });
 }
+
+export const githubStatus = z.object({
+  login: z.string().nullable(), starred: z.boolean(), cli: z.boolean(), latest: z.number().int().positive().nullable(),
+  pending: z.array(z.object({ id: z.string(), title: z.string(), body: z.string(), retryAt: z.number(), draft: z.number() })),
+});
+export type GithubStatus = z.infer<typeof githubStatus>;
+export const getGithubStatus = () => request("/api/github", githubStatus);
+export const githubAction = (action: "link" | "unlink" | "wish" | "star" | "retry" | "discard", data: object) =>
+  campusRequest("/api/github/" + action, { ...data, confirm: true }, githubStatus);

@@ -4,7 +4,7 @@
   align-items: center;
   gap: 24px;
 }
-.campus-compact > a {
+.billing-actions > a {
   display: inline-flex;
   justify-self: end;
   align-items: center;
@@ -17,8 +17,8 @@
   font-weight: 550;
   text-decoration: none;
 }
-.campus-compact > a:hover { color: var(--accent-dark); }
-.campus-compact > a:only-child { grid-column: 1 / -1; margin-top: 14px; }
+.billing-actions > a:hover { color: var(--accent-dark); }
+.billing-actions > a:only-child { grid-column: 1 / -1; margin-top: 14px; }
 
 .billing-ring {
   --remaining: #16847b;
@@ -89,12 +89,28 @@
   .billing-ring { grid-row: 1 / 3; }
   .billing-plans { align-self: end; gap: 12px; }
   .billing-plans dd { font-size: 14px; }
-  .campus-compact > a { justify-self: start; align-self: start; }
+  .billing-actions > a { justify-self: start; align-self: start; }
 }
 @container campus (max-width: 470px) {
   .campus-compact { grid-template-columns: minmax(0, 1fr) auto; gap: 18px 10px; }
   .billing-ring { grid-column: 1 / -1; grid-row: 1; }
   .billing-plans { gap: 8px; align-self: center; }
   .billing-plans div { gap: 8px; }
-  .campus-compact > a { align-self: center; font-size: 12px; padding: 8px 10px; }
+  .billing-actions > a { align-self: center; font-size: 12px; padding: 8px 10px; }
+}
+.billing-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.billing-actions small { color: var(--warning); }
+.plan-list { display: grid; gap: 14px; padding: 8px; }
+.plan-list > button {
+  display: grid; gap: 5px; text-align: left; padding: 14px 16px;
+  border-radius: var(--control-radius); box-shadow: var(--raised-sm);
+}
+.plan-list > button:disabled { box-shadow: var(--inset-sm); opacity: .8; }
+.plan-list strong { display: flex; align-items: center; justify-content: space-between; color: var(--accent-dark); }
+.plan-list span, .plan-current, .plan-review p { color: var(--muted); font-size: 13px; line-height: 1.65; }
+.plan-review .plan-warning { color: var(--warning); }
+.confirm-actions { display: flex; justify-content: end; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
+@container campus (max-width: 515px) {
+  .billing-actions { grid-column: 1 / -1; justify-content: end; }
+  .billing-plans { grid-column: 1 / -1; }
 }

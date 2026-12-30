@@ -45,7 +45,7 @@ function Records({ id }: { id: string }) {
     const data = await campusRequest(path, { group: id }, coursesSchema);
     if (data.group !== id) throw new Error("课程分类已变化，请刷新方案");
     return data;
-  });
+  }, true, "修读记录");
   return (
     <div className="study-records">
       {records.error && (
@@ -114,7 +114,7 @@ function PlanNode({ item, groups, level = 0 }: { item: Group; groups: Group[]; l
 
 export function StudyPlan({ close }: { close: () => void }) {
   const { data, loading, error, reload } = useCachedResource(planCache, "", (force) =>
-    campusRequest(path, { refresh: force }, planSchema),
+    campusRequest(path, { refresh: force }, planSchema), true, "培养方案", "Plan",
   );
   const profile = data?.profile;
   const roots = data?.groups.filter((group) => !group.parent) ?? [];

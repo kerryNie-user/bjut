@@ -52,6 +52,8 @@ function refresh(force = false): void {
   }
   if (force && state.status === "success") {
     publish({ status: "success", data: { ...state.data, checking: true } });
+  } else if (force && state.status === "error") {
+    publish({ status: "loading" });
   }
   const currentGeneration = generation;
   const revision = eventRevision;

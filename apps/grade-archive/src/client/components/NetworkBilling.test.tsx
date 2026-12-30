@@ -27,7 +27,8 @@ it("流量环保持只读，另列流量提醒和本人设备入口", async () =
   expect(card).not.toHaveTextContent(/计费周期|变更时间|按月计费|202[67]-|10 元|已预约|来源|上次查询|JFSELF|3 GB/);
   expect(screen.getByRole("link", { name: "自助服务" })).toHaveAttribute("href", "https://jfself.bjut.edu.cn/");
   expect(card.querySelector(".billing-ring button")).toBeNull();
-  expect(screen.getAllByRole("button")).toHaveLength(2);
+  expect(screen.getByRole("button", {name: "刷新网费与订阅"})).toBeEnabled();
+  expect(screen.getByRole("button", {name: "修改套餐"})).toBeVisible();
   expect(screen.getByRole("button", {name: "流量提醒"})).toBeVisible();
   expect(screen.getByRole("button", {name: "已登录设备"})).toBeVisible();
   expect(getNetworkBilling).toHaveBeenCalledOnce();

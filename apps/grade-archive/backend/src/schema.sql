@@ -96,3 +96,33 @@ CREATE TABLE IF NOT EXISTS enrollment_queries (
   owner TEXT NOT NULL, term TEXT NOT NULL, snapshot TEXT NOT NULL,
   PRIMARY KEY(owner, term)
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS refresh_state (
+  scope TEXT NOT NULL,
+  task TEXT NOT NULL,
+  succeeded_at INTEGER,
+  retry_at INTEGER,
+  PRIMARY KEY(scope, task)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS github_links (
+  owner TEXT PRIMARY KEY,
+  github_id INTEGER NOT NULL,
+  login TEXT NOT NULL,
+  vault_key TEXT,
+  starred INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS github_wishes (
+  id TEXT PRIMARY KEY,
+  owner TEXT NOT NULL,
+  github_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  retry_at INTEGER NOT NULL,
+  attempted INTEGER NOT NULL DEFAULT 0,
+  issue INTEGER,
+  delivered_at INTEGER
+) STRICT;
+CREATE INDEX IF NOT EXISTS github_outbox ON github_wishes(owner,github_id,retry_at) WHERE issue IS NULL;

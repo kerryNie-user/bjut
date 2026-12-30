@@ -47,7 +47,9 @@ fn validate(v: &Value) -> Result<(&str, &str)> {
     Ok((name, password))
 }
 fn changed(s: &App) {
+    s.webvpn.account_changed();
     s.academics.credentials_changed();
+    s.reschedule.notify_one();
     s.campus.clear();
     network::credentials_changed(s);
 }
@@ -62,14 +64,17 @@ async fn credentials(State(s): State<App>, Input(v): Input) -> Result<StatusCode
     let _lock = s.account.lock().await;
     platform::save(n, p).await?;
     s.db.set("username", n)?;
+    s.db.set("login_revision", &uuid::Uuid::new_v4().to_string())?;
     changed(&s);
-    academic::sync_now(s.clone());
     Ok(StatusCode::NO_CONTENT)
 }
 async fn delete(State(s): State<App>) -> Result<StatusCode> {
     let _lock = s.account.lock().await;
     let name = s.db.username()?;
     if !name.is_empty() {
+        if platform::Vault::WebVpn.has(&name).await? {
+            platform::Vault::WebVpn.delete(&name).await?;
+        }
         platform::delete(&name).await?
     }
     s.db.set("username", "")?;

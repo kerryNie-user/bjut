@@ -105,6 +105,11 @@ impl Learning {
         }
         Ok(Some(value))
     }
+    pub fn saved_scope(&self) -> Result<Option<String>> {
+        Ok(self
+            .credential_file()?
+            .map(|raw| crate::digest(raw.as_slice())))
+    }
     pub(super) async fn credentials(&self) -> Result<Option<Credentials>> {
         self.load_login(&Vault::Learning).await
     }

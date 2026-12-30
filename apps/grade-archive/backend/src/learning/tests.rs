@@ -2,6 +2,7 @@ use super::*;
 use crate::tests::{call, fixture};
 use library::{Directory, Item};
 use scan::Materials;
+use std::time::Duration;
 use url::Url;
 pub fn course() -> Course {
     Course {
@@ -229,7 +230,7 @@ fn scope_combinations_match_the_browser() {
     assert_eq!(directory("abc", "chapters"), "abc:chapters")
 }
 #[tokio::test]
-async fn chapter_text_is_readable_but_never_queued_or_persisted() {
+async fn chapter_text_is_saved_only_by_explicit_export_and_not_queued_or_cached_on_disk() {
     let (tmp, app) = fixture();
     let library = prepare(&app, tmp.path());
     let store = app.learning.inner.lock().store(&app.learning);
@@ -258,7 +259,24 @@ async fn chapter_text_is_readable_but_never_queued_or_persisted() {
             .0,
         409
     );
+    let path = tmp.path().join("示例课/章节/1.1 课程简介/1.1 课程简介.txt");
+    assert!(!path.exists());
+    app.learning.inner.lock().session = Some(Session::new(Default::default()).unwrap());
+    for expected in [true, false] {
+        let answer = call(&app, "/api/learning/reading/save", "POST", req.clone()).await;
+        assert_eq!(answer, (200, json!({"ok":true,"saved":expected})));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "第一页\n\n第二页\n"
+        );
+    }
     req["url"] = "https://example.com".into();
+    assert_eq!(
+        call(&app, "/api/learning/reading/save", "POST", req.clone())
+            .await
+            .0,
+        400
+    );
     assert_eq!(
         call(&app, "/api/learning/reading", "POST", req.clone())
             .await
@@ -330,4 +348,142 @@ async fn legacy_chapter_snapshots_hide_only_generated_files_and_keep_real_upload
     assert_eq!(v["files"][0]["folders"], json!(["章节", "1.1 课程简介"]));
     assert_eq!(saved.checks["1-2:chapters"].missing, 1);
     assert!(saved.find("1-2:chapters", &uploaded).is_some());
+}
+
+#[tokio::test]
+async fn named_downloads_survive_reconnect_and_can_be_organized_without_overwrite() {
+    let (tmp, app) = fixture();
+    let id = prepare(&app, tmp.path());
+    let post = |v| call(&app, "/api/learning/layout", "POST", v);
+    let defaults = json!({"materials":"课件","homework":"练习","chapters":"单元"});
+    assert_eq!(
+        post(json!({"libraryId":id,"folders":defaults})).await.0,
+        200
+    );
+    let session = Session::new(Default::default()).unwrap();
+    let control = Control::default();
+    let store = || app.learning.inner.lock().store(&app.learning);
+    let mut file = item();
+    file.id = "1".into();
+    file.folders = vec!["作业".into()]; // The teacher's own folder is unrelated to homework.
+    let (_, downloaded) = store().download(&file, &session).await.unwrap();
+    let original = tmp.path().join("示例课/课件/作业/题面.txt");
+    assert_eq!(downloaded.path.as_ref(), Some(&original));
+    let mut homework = item();
+    homework.id = "work:17:attachment".into();
+    let mut chapter = item();
+    chapter.folders = vec!["章节".into(), "第1节".into()];
+    chapter.id = "chapter:20:1:file".into();
+    let initial = store();
+    for (entry, path, key) in [
+        (&file, "示例课/课件/作业/题面.txt", "1-2"),
+        (&homework, "示例课/练习/实验/题面.txt", "1-2:homework"),
+        (&chapter, "示例课/单元/第1节/题面.txt", "1-2:chapters"),
+    ] {
+        let (_, result) = initial.download(entry, &session).await.unwrap();
+        assert_eq!(result.path, Some(tmp.path().join(path)));
+        let mut dir = Directory::new(&app, &initial, &control, key);
+        let mut page = Materials::folder(entry.folders.clone());
+        page.items.push(entry.clone());
+        dir.add(page).await.unwrap();
+        dir.save().await.unwrap();
+    }
+    let mut rename = json!({"libraryId":id,"courseId":"1-2","name":"计算机",
+        "folders":{"materials":"","homework":"任务","chapters":""}});
+    assert_eq!(post(rename.clone()).await.1["moved"], 0);
+    assert!(original.is_file());
+    assert!(!store().download(&file, &session).await.unwrap().0);
+    assert!(!tmp.path().join("计算机").exists());
+    let reopened = Library::open(&app.db, "example", tmp.path()).unwrap();
+    assert_eq!(
+        reopened.preferences["layout"]["courses"]["1-2"]["name"],
+        "计算机"
+    );
+    assert_eq!(reopened.preferences["layout"]["folders"], defaults);
+    assert_eq!(
+        Library::open(&app.db, "other", tmp.path())
+            .unwrap()
+            .preferences
+            .get("layout"),
+        None
+    );
+    app.learning.inner.lock().library = Some(reopened);
+    let target = tmp.path().join("计算机/课件/作业/题面.txt");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(&target, "用户文件").unwrap();
+    let edited = tmp.path().join("示例课/单元/第1节/题面.txt");
+    std::fs::write(&edited, "已修改的附件").unwrap();
+    rename["organize"] = true.into();
+    let (code, report) = post(rename.clone()).await;
+    assert_eq!(code, 200);
+    assert_eq!(report, json!({"ok":true,"moved":1,"skipped":2}));
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "用户文件");
+    assert!(original.is_file());
+    assert_eq!(std::fs::read_to_string(edited).unwrap(), "已修改的附件");
+    let next = tmp.path().join("计算机/任务/实验/题面.txt");
+    assert!(!tmp.path().join("示例课/练习/实验/题面.txt").exists());
+    assert_eq!(store().inspect(&homework).await.unwrap().path, Some(next));
+    assert!(!store().download(&homework, &session).await.unwrap().0);
+    assert_eq!(post(rename).await.1["moved"], 0);
+}
+
+#[tokio::test]
+async fn reject_unsafe_or_conflicting_names_and_stale_layout_requests() {
+    let (tmp, app) = fixture();
+    let id = prepare(&app, tmp.path());
+    let post = |v| call(&app, "/api/learning/layout", "POST", v);
+    let names = json!({"materials":"课件","homework":"练习","chapters":"单元"});
+    for name in [
+        "../外部",
+        "..",
+        "ab/c",
+        "工作\\区",
+        "con",
+        ".",
+        "a:drive",
+        "\u{001b}",
+        "AB.",
+        "   ",
+    ] {
+        let req = json!({"libraryId":id,"courseId":"1-2","name":name,"folders":names});
+        assert_eq!(post(req).await.0, 400);
+        let mut folders = names.clone();
+        folders["materials"] = name.into();
+        assert_eq!(post(json!({"libraryId":id,"folders":folders})).await.0, 400);
+    }
+    for (input, status) in [
+        (json!({"libraryId":"stale","folders":names}), 409),
+        (
+            json!({"libraryId":id,"courseId":"invalid","folders":names}),
+            409,
+        ),
+        (json!({"libraryId":id,"root":"/etc","folders":names}), 400),
+        (
+            json!({"libraryId":id,"folders":{"materials":"FILE","chapters":"file","homework":""}}),
+            400,
+        ),
+        (
+            json!({"libraryId":id,"folders":{"materials":"作业","chapters":"","homework":""}}),
+            400,
+        ),
+    ] {
+        assert_eq!(post(input).await.0, status);
+    }
+    app.learning
+        .inner
+        .lock()
+        .labels
+        .push(json!({"id":"3-4","name":"另一个班"}));
+    assert_eq!(
+        post(json!({"libraryId":id,"courseId":"1-2","name":"另一个班","folders":names}))
+            .await
+            .0,
+        400
+    );
+    let _busy = app.learning.begin().unwrap();
+    assert_eq!(post(json!({"libraryId":id,"folders":names})).await.0, 409);
+    let prefs = Library::open(&app.db, "example", tmp.path())
+        .unwrap()
+        .preferences;
+    assert_eq!(prefs.get("layout"), None);
 }

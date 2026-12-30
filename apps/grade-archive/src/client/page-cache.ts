@@ -10,6 +10,10 @@ function generation(group: Group) {
   catch { return ""; }
 }
 
+export function academicGeneration() {
+  return generation("academic");
+}
+
 // Only a change of account invalidates its snapshots. Private tabs may have no storage.
 export function clearPageCache(group: Group) {
   const marker = generationKey(group);

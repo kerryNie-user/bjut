@@ -103,7 +103,8 @@
 .learning-course-name:hover, .learning-course-name[aria-expanded=true] { color: var(--accent-dark); }
 .learning-course-actions { gap: 10px; }
 .learning-course-actions button { min-height: 32px; padding: 5px 11px; border-radius: 10px; font-size: 12px; }
-.learning-course-actions button:first-child:where(:enabled:not(:hover, :active)) { box-shadow: none; }
+.learning-course-actions .learning-rename { width: 32px; padding: 0; color: var(--muted); }
+.learning-course-actions :is(.learning-rename, button:nth-child(2)):where(:enabled:not(:hover, :active)) { box-shadow: none; }
 .learning-course-actions button:last-child:enabled { color: var(--accent); }
 .course-check { color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .course-check .learning-text-action { font-size: inherit; min-height: 0; padding: 4px 6px; font-weight: 650; }
@@ -134,7 +135,7 @@
   .learning-courses .learning-tools button { flex-grow: 1; }
   .learning-course-actions { gap: 4px; }
   .learning-course-actions button { padding: 6px 8px; font-size: 12px; }
-  .learning-course-actions svg { display: none; }
+  .learning-course-actions button:not(.learning-rename) svg { display: none; }
   .learning-course-row .course-check { padding-left: 20px; font-size: 11px; }
   .learning-course-row { gap: 4px 6px; }
   .learning-course-name { font-size: 13px; gap: 5px; }
@@ -145,7 +146,11 @@
 @container learning (max-width: 337px) {
   .learning-tools button:not(.choice-select) svg, .learning-toolbar > .learning-text-action svg { display: none; }
   .learning-tools button, .learning-switch button { padding-inline: 6px; }
-  .learning-course-row .course-check { padding-left: 0; }
+  .learning-course-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .learning-course-row .course-check { padding-left: 0; grid-column: 1 / -1; }
+  .learning-course-actions { grid-row: 1; }
+  .learning-course-actions button { padding-inline: 6px; }
+  .learning-course-name .learning-folder-icon { display: none; }
 }
 @container learning (max-width: 290px) {
   .learning-tools button, .learning-switch button { font-size: 11px; }
@@ -153,15 +158,41 @@
 
 .learning-options {
   display: grid;
-  grid-template-columns: minmax(0, 176px);
+  grid-template-columns: minmax(0, 176px) max-content;
   align-items: center;
   gap: 12px;
   padding-bottom: 16px;
 }
 .learning-courses .learning-tools { min-height: var(--control-height); }
 @container learning (max-width: 370px) {
-  .learning-options { grid-template-columns: minmax(0, 176px); }
+  .learning-options { gap: 6px; }
+  .learning-options .learning-text-action { font-size: 12px; }
   .learning-options .choice-select { gap: 4px; font-size: 12px; padding: 0 9px; }
+}
+
+.learning-default-dirs { padding-inline: 8px; }
+.learning-folder-form, .learning-dir-branches { display: grid; gap: 14px; }
+.learning-dir-field { display: grid; grid-template-columns: 86px minmax(0, 1fr); align-items: center; gap: 10px; }
+.learning-dir-field > span, .learning-dir-existing, .learning-dir-actions {
+  display: flex; align-items: center; gap: 10px;
+}
+.learning-dir-field > span { font-size: 13px; color: var(--muted); font-weight: 550; }
+.learning-dir-field svg { color: var(--accent); }
+.learning-dir-field input {
+  width: 100%; box-shadow: var(--inset-sm); border-radius: var(--control-radius);
+  padding: 10px 13px; height: 40px;
+}
+.learning-folder-form .course-alias { padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.course-alias input { font-weight: 600; }
+.learning-dir-existing { cursor: pointer; font-size: 13px; padding-top: 4px; }
+.learning-dir-error { color: var(--danger); font-size: 13px; }
+.learning-dir-actions { justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border); }
+.learning-dir-actions .learning-text-action { padding-inline: 6px; }
+.learning-dir-actions .primary-button { min-width: 86px; }
+@media(max-width: 410px) {
+  .learning-dir-field { grid-template-columns: 60px minmax(0, 1fr); }
+  .learning-dir-field > span { gap: 5px; }
+  .learning-dir-existing { font-size: 12px; }
 }
 
 .learning-page [inert] .learning-switch span { visibility: hidden; }
@@ -192,6 +223,8 @@
  .work-row { grid-template-columns:minmax(0,1fr) auto; gap:6px; }
  .work-time,.work-actions { grid-column:1 / -1; }
  .work-actions { justify-content:flex-start; }
+ .work-scope { flex-basis: 100%; }
+ .work-scope button { flex: 1; }
  .work-toolbar .learning-search { order:3; flex-basis:100%; }
  .work-toolbar .icon-button { margin-left:auto; }
 }

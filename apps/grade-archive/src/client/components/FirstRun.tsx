@@ -4,23 +4,40 @@ import { useEffect, useState, type ReactNode } from "react";
 import { getSettings, saveCredentials, snapshots, type SettingsDto } from "../api";
 import { pauseAutomaticAcademicSync } from "../academic-sync-policy";
 import { AccountForm } from "./AccountForm";
+import { connectWebVpn } from "./WebVpn";
 import "./first-run.css";
 
 function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => void }) {
   const [username, setUsername] = useState(settings.username);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const { notify } = useToast();
+  const { begin } = useToast();
+
+  const [vpnUser, setVpnUser] = useState("");
+  async function vpnLogin() {
+    setBusy(true);
+    const report = begin("webvpn", "请在学校窗口完成登录");
+    try {
+      await connectWebVpn(username.trim());
+      setVpnUser(username.trim());
+      report("WebVPN 已连接");
+    } catch (error) {
+      report({ kind: "error", message: error instanceof Error ? error.message : "WebVPN 连接失败" });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function connect() {
     setBusy(true);
+    const report = begin("login", "正在连接教务系统");
     try {
       await saveCredentials(username.trim(), password, true);
       snapshots.settings.write({ ...settings, username: username.trim(), hasPassword: true });
-      notify({ kind: "success", message: "教务已连接，成绩已同步" });
+      report({ kind: "success", message: "教务已连接，成绩已同步" });
       finish();
     } catch (error) {
-      notify({ kind: "error", message: error instanceof Error ? error.message : "连接失败，请稍后重试" });
+      report({ kind: "error", message: error instanceof Error ? error.message : "连接失败，请稍后重试" });
     } finally {
       setPassword("");
       setBusy(false);
@@ -36,7 +53,11 @@ function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => vo
         password={password} onPassword={setPassword} busy={busy} saved={false}
         submitLabel="连接并同步" onSubmit={() => void connect()} />
       <small><LockKeyhole size={14} aria-hidden="true" />密码保存在本机，供教务、MY 邮箱和校园网使用。</small>
-      <div className="welcome-options"><Action className="welcome-later" disabled={busy} onClick={() => window.location.assign("/example/")}>体验示例</Action>
+      <div className="welcome-options">
+      <Action className="welcome-later" disabled={busy || !username.trim() || username.trim() === vpnUser} onClick={() => void vpnLogin()}>
+        {vpnUser && vpnUser === username.trim() ? "WebVPN 已连接" : "校外登录"}
+      </Action>
+      <Action className="welcome-later" disabled={busy} onClick={() => window.location.assign("/example/")}>体验示例</Action>
       <Action className="welcome-later" disabled={busy} onClick={() => {
         pauseAutomaticAcademicSync({ code: "MISSING_CREDENTIALS" });
         finish();

@@ -16,13 +16,6 @@
 .campus-panel .error-state { flex-wrap: wrap; margin: 0; }
 .campus-panel .error-state > span { flex: 1 1 150px; }
 .campus-panel .error-state a { color: var(--accent); }
-.campus-loading {
-  margin: 0;
-  padding: 36px 0;
-  font-size: 13px;
-  color: var(--muted);
-  text-align: center;
-}
 .campus-summary {
   display: grid;
   grid-template-columns: minmax(230px, 29%) minmax(0, 1fr);

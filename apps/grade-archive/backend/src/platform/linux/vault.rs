@@ -14,6 +14,8 @@ impl Vault {
             cmd.arg(match self {
                 Self::Academic => "--label=BJUT 教务账号",
                 Self::Learning => "--label=BJUT 学习通账号",
+                Self::WebVpn => "--label=BJUT WebVPN",
+                Self::Github => "--label=BJUT GitHub",
             });
         }
         cmd.args(["service", self.service(), "account", name]);

@@ -28,6 +28,7 @@ fn unavailable() -> Error {
 }
 fn report(e: Error) -> Error {
     match e.code {
+        code if code.starts_with("WEBVPN_") => e,
         "MISSING_CREDENTIALS"
         | "AUTHENTICATION_FAILED"
         | "CAMPUS_UNAVAILABLE"
@@ -46,17 +47,23 @@ pub fn routes() -> Router<App> {
         .route("/api/mail/launch/{key}", get(launch))
         .route("/api/network/billing", post(bill))
         .route("/api/network/devices", post(devices::view))
+        .route("/api/network/devices/disconnect", post(devices::disconnect))
+        .route("/api/network/plans", post(billing::plans::view))
+        .route("/api/network/plans/change", post(billing::plans::change))
 }
 #[derive(Default)]
 pub struct Campus(parking_lot::Mutex<Option<Arc<Account>>>);
 type Cache<T> = Mutex<Option<(Instant, T)>>;
 #[derive(Default)]
 struct Account {
+    binding: String,
+    servicing: Mutex<()>,
     name: String,
     portal: Cache<Portal>,
     inbox: Cache<Value>,
     bill: Cache<Value>,
-    self_service: Cache<reqwest::Client>,
+    devices: Cache<Value>,
+    self_service: Cache<Result<crate::webvpn::Client>>,
     links: parking_lot::Mutex<HashMap<String, (Instant, url::Url)>>,
 }
 impl Campus {
@@ -75,6 +82,7 @@ impl Campus {
             return Ok(a.clone());
         }
         let next = Arc::new(Account {
+            binding: uuid::Uuid::new_v4().to_string(),
             name,
             ..Default::default()
         });
@@ -87,6 +95,7 @@ enum Item {
     Portal,
     Inbox,
     Bill,
+    Devices,
     SelfService,
 }
 impl Account {
@@ -123,6 +132,7 @@ impl Account {
                     Item::Portal => evict(&a.portal, stamp).await,
                     Item::Inbox => evict(&a.inbox, stamp).await,
                     Item::Bill => evict(&a.bill, stamp).await,
+                    Item::Devices => evict(&a.devices, stamp).await,
                     Item::SelfService => evict(&a.self_service, stamp).await,
                 }
             }
@@ -140,7 +150,7 @@ impl Account {
             .await
             .map_err(|_| Error::missing())?;
         self.check(s)?;
-        let p = Portal::login(&self.name, &pw).await.map_err(report)?;
+        let p = Portal::login(s, &self.name, &pw).await.map_err(report)?;
         self.check(s)?;
         let at = Instant::now();
         *entry = Some((at, p.clone()));
@@ -185,6 +195,11 @@ impl Account {
         }
         .await;
         self.check(s)?;
+        let vpn_error = primary
+            .as_ref()
+            .err()
+            .filter(|e| e.code.starts_with("WEBVPN_"))
+            .cloned();
         let notice = if primary
             .as_ref()
             .is_err_and(|e| e.code == "AUTHENTICATION_FAILED")
@@ -204,14 +219,17 @@ impl Account {
                     if result["subscriptions"].is_null() {
                         result["subscriptions"] = Value::Null;
                         if result["notice"].is_null() {
-                            result["notice"] = notice.into()
+                            result["notice"] = vpn_error
+                                .as_ref()
+                                .map_or(notice, |e| e.message.as_str())
+                                .into()
                         }
                     }
                 }
                 Err(e) => {
                     self.portal.lock().await.take();
                     if result["subscriptions"].is_null() && result["traffic"].is_null() {
-                        return Err(report(e));
+                        return Err(vpn_error.unwrap_or_else(|| report(e)));
                     }
                 }
             }
@@ -251,9 +269,38 @@ async fn mail(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
 async fn bill(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let force = refresh(&v)?;
     let a = s.campus.account(&s)?;
+    let _guard = a.servicing.lock().await;
     let result = a.billing(&s, force).await?;
     a.check(&s)?;
     Ok(Json(result))
+}
+pub async fn refresh_account(app: App, task: crate::scheduler::Task) -> Result<()> {
+    use crate::scheduler::Task::*;
+    match task {
+        Mail => {
+            let Json(value) = mail(State(app), Input(json!({"refresh":true}))).await?;
+            if value["mailboxes"]
+                .as_array()
+                .is_none_or(|rows| rows.iter().any(|m| m["inbox"].is_null()))
+            {
+                return Err(unavailable());
+            }
+        }
+        Billing => {
+            let Json(value) = bill(State(app), Input(json!({"refresh":true}))).await?;
+            if value["subscriptions"].is_null()
+                || value["balance"].is_null()
+                || !value["notice"].is_null()
+            {
+                return Err(unavailable());
+            }
+        }
+        Devices => {
+            let _ = devices::view(State(app), Input(json!({"refresh":true}))).await?;
+        }
+        _ => return Err(Error::internal()),
+    }
+    Ok(())
 }
 fn acknowledge(v: &mut Value, mailbox: &str, id: &str) {
     let Some(boxes) = v["mailboxes"].as_array_mut() else {
@@ -294,9 +341,10 @@ async fn read(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
         .and_then(|m| m["unread"].as_bool())
         .ok_or_else(|| Error::invalid("邮件列表已变化，请刷新邮箱后重试。"))?;
     let result = async {
-        let link = a.portal(&s).await?.link(mailbox).await?;
+        let portal = a.portal(&s).await?;
+        let link = portal.link(mailbox).await?;
         a.check(&s)?;
-        message::read(&link, id, unread).await
+        message::read(&link, id, unread, portal.mail_client()?).await
     }
     .await;
     a.check(&s)?;
@@ -320,7 +368,7 @@ async fn open(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
         return Err(invalid());
     }
     let a = s.campus.account(&s)?;
-    let target = match a.portal(&s).await?.link(id).await {
+    let target = match a.portal(&s).await?.browser_link(id).await {
         Ok(t) => t,
         Err(e) => {
             a.portal.lock().await.take();

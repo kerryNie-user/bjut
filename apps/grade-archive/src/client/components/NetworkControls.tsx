@@ -8,9 +8,11 @@ import {
   Form,
   IconButton,
   Input,
+  useQueryNotice,
   useToast,
 } from "./ui";
-import { Bell, Copy, MonitorSmartphone, Pause, Play, RefreshCw } from "lucide-react";
+import { PlanDialog } from "./PlanDialog";
+import { CreditCard, Bell, Copy, MonitorSmartphone, Pause, Play, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 import { campusRequest, networkStatusSchema, type NetworkStatus } from "../api";
@@ -30,20 +32,21 @@ const localTime = new Intl.DateTimeFormat("zh-CN", {
 function useNetworkSetting(path: "pause" | "traffic") {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { notify } = useToast();
+  const { begin } = useToast();
   async function save(body: object, success: string) {
     if (busy) return false;
     setBusy(true);
     setError("");
+    const finish = begin("network-" + path, "正在保存网络设置");
     try {
       const data = await campusRequest("/api/network/" + path, body, networkStatusSchema);
       acceptNetworkUpdate(data);
-      notify({ kind: "success", message: success });
+      finish(success);
       return true;
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "设置未保存，请重试";
       setError(message);
-      if (path === "pause") notify({ kind: "error", message });
+      finish({ kind: "error", message });
       return false;
     } finally {
       setBusy(false);
@@ -150,6 +153,7 @@ const devicesSchema = z.object({
   checkedAt: z.string().datetime({ offset: true }),
   devices: z.array(
     z.object({
+      key: z.string().optional(),
       since: z.string(),
       mac: z.union([z.mac(), savedMac]).nullable(),
       address: z.union([z.ipv4(), ipv6Address, savedIp]).nullable(),
@@ -179,19 +183,49 @@ const devicesCache = pageCache<z.infer<typeof devicesSchema>>(
 );
 
 function Devices({ close }: { close: () => void }) {
-  const { data, loading, error, reload } = useCachedResource(devicesCache, "", () =>
-    campusRequest("/api/network/devices", {}, devicesSchema),
+  const { data, loading, error, reload } = useCachedResource(devicesCache, "", (force) =>
+    campusRequest("/api/network/devices", force ? { refresh: true } : {}, devicesSchema), true, undefined, "Devices",
   );
+  const { begin } = useToast();
+  const [chosen, select] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const current = data?.devices.find(d => chosen && d.key === chosen);
+  const refresh = useQueryNotice("devices", loading, "正在查询已登录设备",
+    error && data ? "刷新失败，显示上次查询结果" : error);
+  async function disconnect(key: string) {
+    if (busy || loading || error) return;
+    setBusy(true);
+    const finish = begin("disconnect", "正在断开设备");
+    try {
+      await campusRequest("/api/network/devices/disconnect", { key, confirm: true }, z.object({ disconnected: z.literal(true) }));
+      finish("设备已下线");
+    } catch (cause) {
+      finish({ kind: "error", message: cause instanceof Error ? cause.message : "请刷新设备列表" });
+    } finally {
+      select(undefined);
+      setBusy(false);
+      reload();
+    }
+  }
+  if (current && chosen) return <Dialog title="确认下线设备" close={() => { if (!busy) select(undefined); }}>
+    <div className="plan-review">
+      <strong>{current.mac ?? current.address}</strong>
+      <p>{current.address}　{current.since} 登录</p>
+      <p className="plan-warning">该设备会断开校园网。如果选择的是本机，当前连接也会中断。</p>
+      <div className="confirm-actions">
+        <Button disabled={busy} onClick={() => select(undefined)}>取消</Button>
+        <Button variant="primary" busy={busy} onClick={() => void disconnect(chosen)}>确认下线</Button>
+      </div>
+    </div>
+  </Dialog>;
   return (
     <Dialog title="已登录设备" close={close}>
       <div className="devices-heading">
         <span>校园网自助服务{data && " · " + localTime.format(new Date(data.checkedAt))}</span>
-        <IconButton aria-label="刷新设备" disabled={loading} onClick={reload}>
+        <IconButton aria-label="刷新设备" disabled={loading} onClick={() => refresh(reload, "已更新设备列表")}>
           <RefreshCw size={15} className={loading ? "spin" : ""} />
         </IconButton>
       </div>
-      {error && <p className="net-message">{data ? "刷新失败，显示上次查询结果" : error}</p>}
-      {loading && !data && <p>正在查询当前账号…</p>}
       {data?.devices.length === 0 && <p>没有在线设备</p>}
       {data?.devices.map((device, i) => (
         <div className="sheet-row device-row" key={i}>
@@ -210,6 +244,7 @@ function Devices({ close }: { close: () => void }) {
                 </div>
               ),
           )}
+          {device.key && <Button className="device-cut" disabled={loading || !!error} onClick={() => select(device.key)}>下线</Button>}
           <small>{device.since} 登录</small>
           <span>
             {device.usageMb == null
@@ -272,11 +307,11 @@ function TrafficSettings({ network, close }: { network: NetworkStatus | undefine
   );
 }
 
-export function NetworkTools() {
+export function NetworkTools({ refresh, busy }: { refresh?: () => void; busy?: boolean } = {}) {
   const { state } = useNetworkStatus();
   const network = state.status === "success" ? state.data : undefined;
   const monitor = network?.trafficMonitor;
-  const [panel, setPanel] = useState<"traffic" | "devices" | null>(null);
+  const [panel, setPanel] = useState<"traffic" | "devices" | "plans" | null>(null);
   const close = () => setPanel(null);
   const status = !monitor?.threshold
     ? ""
@@ -294,10 +329,12 @@ export function NetworkTools() {
         流量提醒{monitor?.threshold ? " · " + monitor.threshold + " MiB" : ""}
       </Button>
       <small>{status}</small>
+      {refresh && <Button disabled={busy} onClick={() => setPanel("plans")}><CreditCard size={15} />修改套餐</Button>}
       <Button onClick={() => setPanel("devices")}>
         <MonitorSmartphone size={15} />
         已登录设备
       </Button>
+      {panel === "plans" && refresh && <PlanDialog close={close} refresh={refresh} />}
       {panel === "devices" && <Devices close={close} />}
       {panel === "traffic" && <TrafficSettings network={network} close={close} />}
     </div>

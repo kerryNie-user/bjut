@@ -105,7 +105,7 @@ it("switches weeks and semesters without losing cached lessons after a sync fail
     </ToastProvider>,
   );
   expect((await screen.findAllByText("操作系统")).length).toBeGreaterThan(0);
-  expect(screen.queryByText("教务暂时不可达")).not.toBeInTheDocument();
+  expect((await screen.findByText("教务暂时不可达")).closest(".toast")).toHaveClass("error");
   const week = screen.getByRole("combobox", { name: "教学周" });
   fireEvent.click(week);
   expect(screen.getAllByRole("option").map(o => o.textContent)).toEqual(["第 1 周", "第 3 周"]);
@@ -113,7 +113,7 @@ it("switches weeks and semesters without losing cached lessons after a sync fail
   expect(screen.queryByRole("button", { name: "历史版本" })).not.toBeInTheDocument();
   holdSync = true;
   fireEvent.click(screen.getByRole("button", { name: "同步课表" }));
-  await screen.findByText("检查更新中");
+  await screen.findByText("正在同步课表");
   await waitFor(() => expect(syncUrls).toContain("/api/timetable/sync?term=2026-2027-1"));
   expect(screen.getByLabelText("学期")).toBeEnabled();
   expect(screen.getByRole("button", { name: "今天" })).toBeEnabled();

@@ -1,9 +1,9 @@
 use super::{portal::MAIL, unavailable};
+use crate::webvpn::Client;
 use crate::{
     Error, Result, Value, json,
-    transport::{self, number, selector, string, text},
+    transport::{number, selector, string, text},
 };
-use reqwest::Client;
 use scraper::{ElementRef, Html};
 use std::time::Duration;
 use url::Url;
@@ -16,12 +16,14 @@ fn api(login: &Url, func: &str) -> Result<Url> {
 }
 async fn post(client: &Client, link: &Url, func: &str, body: Value) -> Result<Value> {
     let response = client
-        .post(api(link, func)?)
-        .header("content-type", "application/json;charset=UTF-8")
-        .header("origin", MAIL)
-        .header("referer", format!("{MAIL}/coremail/"))
-        .json(&body)
-        .send()
+        .send(
+            client
+                .post(api(link, func)?)
+                .header("content-type", "application/json;charset=UTF-8")
+                .header("origin", MAIL)
+                .header("referer", format!("{MAIL}/coremail/"))
+                .json(&body),
+        )
         .await?;
     if response.status().as_u16() != 200 {
         return Err(unavailable());
@@ -32,8 +34,7 @@ async fn post(client: &Client, link: &Url, func: &str, body: Value) -> Result<Va
     }
     Ok(value)
 }
-pub async fn inbox(login: &Url) -> Result<Value> {
-    let client = transport::client(10)?.build()?;
+pub async fn inbox(login: &Url, client: Client) -> Result<Value> {
     let options = json!({
         "fid": 1, "start": 0, "limit": 20,
         "order": "receivedDate", "desc": true,
@@ -264,9 +265,11 @@ async fn body(client: &Client, link: &Url, id: &str) -> Result<String> {
             .append_pair("mid", id)
             .append_pair("part", &string(&p["id"]));
         let response = client
-            .get(url)
-            .header("referer", format!("{MAIL}/coremail/"))
-            .send()
+            .send(
+                client
+                    .get(url)
+                    .header("referer", format!("{MAIL}/coremail/")),
+            )
             .await?;
         if response.status().as_u16() != 200
             || !response
@@ -299,8 +302,7 @@ async fn body(client: &Client, link: &Url, id: &str) -> Result<String> {
     }
     Err(unavailable())
 }
-pub async fn read(link: &Url, id: &str, unread: bool) -> Result<Value> {
-    let client = transport::client(16)?.build()?;
+pub async fn read(link: &Url, id: &str, unread: bool, client: Client) -> Result<Value> {
     let failure = || {
         Error::new(
             502,
@@ -430,7 +432,7 @@ mod tests {
         ))
         .unwrap();
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let result = read(&link, "demo", unread).await;
+        let result = read(&link, "demo", unread, reqwest::Client::new().into()).await;
         server.abort();
         (result, log.lock().clone())
     }

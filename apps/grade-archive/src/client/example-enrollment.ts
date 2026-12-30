@@ -14,7 +14,7 @@ export function exampleEnrollment(term: string) {
     });
   }
   add("major", "A0103", "交互设计", "五", "1-2", 14);
-  add("major", "A0207", "数据可视化", "五", "3-4", 30, { conflict: "与《课程三》时间冲突" });
+  add("major", "A0207", "数据可视化", "五", "3-4", 30, { conflict: "与《软件工程》时间冲突" });
   add("major", "A0508", "软件架构", "二", "5-6", 42);
   add("major", "A0706", "图形学", "三", "1-2", 18, { chosen: true });
   add("campus", "B0108", "城市设计与公共空间", "五", "7-8", 32);
@@ -34,16 +34,16 @@ export function exampleEnrollment(term: string) {
     chosen.courses.push({name, meetings: [{ day, first, last: first + 1, weeks }]});
   };
   occupy("图形学", 3, 1, 16);
-  occupy("课程一", 1, 3, 16);
-  occupy("课程二", 2, 1, 8);
-  occupy("课程三", 5, 3, 16);
-  occupy("课程四", 3, 5, 6);
-  occupy("课程五", 4, 3, 16);
-  occupy("课程六", 1, 7, 12);
-  occupy("课程七", 2, 3, 16);
-  occupy("课程八", 4, 5, 8, 8);
-  occupy("课程九", 3, 7, 16);
-  chosen.courses.push({ name: "实践", meetings: [] });
+  occupy("数据结构", 1, 3, 16);
+  occupy("城市摄影", 2, 1, 8);
+  occupy("软件工程", 5, 3, 16);
+  occupy("设计实践", 3, 5, 6);
+  occupy("计算机网络", 4, 3, 16);
+  occupy("概率论", 1, 7, 12);
+  occupy("操作系统", 2, 3, 16);
+  occupy("模型设计", 4, 5, 8, 8);
+  occupy("人工智能导论", 3, 7, 16);
+  chosen.courses.push({ name: "专业实习", meetings: [] });
 
   let data: Enrollment = {
     term, timetable: chosen, search: null, revision: "", checkedAt: null, notice: "",

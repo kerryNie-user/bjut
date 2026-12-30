@@ -1,4 +1,4 @@
-use super::{library::Item, session::Session};
+use super::{layout::Layout, library::Item, session::Session};
 use crate::{
     Error, Result, Value, digest, json,
     platform::{self, atomic_write},
@@ -14,7 +14,7 @@ use tokio::{
 };
 use unicode_normalization::UnicodeNormalization;
 
-fn safe_name(value: &str) -> String {
+pub(super) fn safe_name(value: &str) -> String {
     let cleaned = re!(r#"[<>:"/\\|?*\x00-\x1f]"#)
         .replace_all(&value.nfc().collect::<String>(), "_")
         .trim_end_matches(['.', ' '])
@@ -88,6 +88,7 @@ pub struct Store {
     root: PathBuf,
     account: PathBuf,
     records: PathBuf,
+    layout: Layout,
 }
 impl Store {
     pub fn new(base: &Path, root: &Path, phone: &str) -> Self {
@@ -101,15 +102,40 @@ impl Store {
             root,
             account,
             records,
+            layout: Layout::default(),
         }
     }
+    pub fn with_layout(mut self, layout: Layout) -> Self {
+        self.layout = layout;
+        self
+    }
+    pub fn course_name(&self, id: &str, original: &str) -> String {
+        self.layout.name(id, original).to_owned()
+    }
     fn folder(&self, item: &Item) -> PathBuf {
-        let mut path = self.root.join(safe_name(&item.course_name));
-        path.extend(item.folders.iter().map(|name| safe_name(name)));
+        let (course, category) = self.layout.folders(item);
+        self.destination(item, &course, &category)
+    }
+    fn destination(&self, item: &Item, course: &str, category: &str) -> PathBuf {
+        let mut path = self.root.join(safe_name(course)).join(safe_name(category));
+        path.extend(item.subfolders().iter().map(|name| safe_name(name)));
         path
     }
-    fn matches_folder(&self, item: &Item, path: &Path) -> bool {
-        let folder = self.folder(item);
+    fn matches_folder(&self, item: &Item, path: &Path, receipt: &Value) -> bool {
+        // The key is independent of labels. Reconstruct the path for the
+        // original download, even after an alias or a directory name changes.
+        let folder = match (
+            receipt["courseFolder"].as_str(),
+            receipt["categoryFolder"].as_str(),
+        ) {
+            (Some(course), Some(category)) => self.destination(item, course, category),
+            (None, None) => {
+                let mut dir = self.root.join(safe_name(&item.course_name));
+                dir.extend(item.folders.iter().map(|name| safe_name(name)));
+                dir
+            }
+            _ => return false,
+        };
         if path.parent() == Some(&folder) {
             return true;
         }
@@ -134,6 +160,65 @@ impl Store {
             .join("manual")
             .join(format!("{}.json", item.key()))
     }
+    async fn receipt(&self, item: &Item) -> Result<Value> {
+        let key = format!("{}.json", item.key());
+        if let Some(record) = read(&self.records.join(&key)).await? {
+            Ok(record)
+        } else {
+            Ok(read(&self.account.join(&key)).await?.unwrap_or_default())
+        }
+    }
+
+    // Only a user-requested reorganization may relocate a verified download.
+    // No directory enumeration, no overwrite, and no fallback to a linked file.
+    pub async fn organize(&self, item: &Item) -> Result<bool> {
+        if read(&self.manual(item)).await?.is_some() {
+            return Ok(false);
+        }
+        let mut receipt = self.receipt(item).await?;
+        if receipt.is_null() {
+            return Ok(false);
+        }
+        let original = PathBuf::from(receipt["path"].as_str().unwrap_or_default());
+        let changed = || Error::conflict("本地文件已变化，保留原位置");
+        if !self.matches_folder(item, &original, &receipt) {
+            return Err(changed());
+        }
+        if original.parent() == Some(&self.folder(item)) {
+            return Ok(false);
+        }
+        let mut current = self.root.clone();
+        for part in original.strip_prefix(&self.root).map_err(|_| changed())? {
+            current.push(part);
+            let meta = fs::symlink_metadata(&current).await?;
+            if current == original {
+                if !meta.is_file() || receipt["bytes"] != meta.len() {
+                    return Err(changed());
+                }
+            } else if !meta.is_dir() {
+                return Err(changed());
+            }
+        }
+        if receipt["sha256"] != hash(&original).await? {
+            return Err(changed());
+        }
+        let folder = self.ensure_folder(item).await?;
+        let target = folder.join(original.file_name().ok_or_else(changed)?);
+        let (course, category) = self.layout.folders(item);
+        receipt["path"] = json!(&target);
+        receipt["courseFolder"] = course.into();
+        receipt["categoryFolder"] = category.into();
+        let bytes = serde_json::to_vec(&receipt)?;
+        // Link before updating the receipt; on unsupported filesystems the
+        // operation fails closed. Never unlink a source without a durable target.
+        std::fs::hard_link(&original, &target)?;
+        if let Err(err) = atomic_write(&self.records.join(format!("{}.json", item.key())), &bytes) {
+            let _ = std::fs::remove_file(&target);
+            return Err(err);
+        }
+        std::fs::remove_file(original)?;
+        Ok(true)
+    }
     pub async fn inspect(&self, item: &Item) -> Result<Inspection> {
         let manual = read(&self.manual(item)).await?.unwrap_or_default();
         if manual["state"] == "marked" {
@@ -144,16 +229,13 @@ impl Store {
             });
         }
         let linked = manual["state"] == "linked";
-        let key = format!("{}.json", item.key());
         let receipt = if linked {
             manual
-        } else if let Some(record) = read(&self.records.join(&key)).await? {
-            record
         } else {
-            read(&self.account.join(&key)).await?.unwrap_or_default()
+            self.receipt(item).await?
         };
         let path = PathBuf::from(receipt["path"].as_str().unwrap_or_default());
-        if !path.is_absolute() || (!linked && !self.matches_folder(item, &path)) {
+        if !path.is_absolute() || (!linked && !self.matches_folder(item, &path, &receipt)) {
             return Ok(Inspection::pending(None));
         }
         let verify = async {
@@ -200,8 +282,12 @@ impl Store {
     async fn ensure_folder(&self, item: &Item) -> Result<PathBuf> {
         fs::create_dir_all(&self.root).await?;
         let mut current = self.root.clone();
-        for component in std::iter::once(&item.course_name).chain(&item.folders) {
-            current.push(safe_name(component));
+        let folder = self.folder(item);
+        for component in folder
+            .strip_prefix(&self.root)
+            .map_err(|_| Error::internal())?
+        {
+            current.push(component);
             match fs::create_dir(&current).await {
                 Err(err) if err.kind() != ErrorKind::AlreadyExists => return Err(err.into()),
                 _ => (),
@@ -270,7 +356,8 @@ impl Store {
         // Publication and the receipt are one non-yielding commit. Cancellation
         // can only leave a complete file, never a successful partial receipt.
         let path = publish(tmp, &folder.join(safe_name(&item.name)))?;
-        let record = json!({"path":path,"bytes":bytes,"sha256":hex::encode(h.finalize())});
+        let (course, category) = self.layout.folders(item);
+        let record = json!({"path":path,"bytes":bytes,"sha256":hex::encode(h.finalize()),"courseFolder":course,"categoryFolder":category});
         atomic_write(
             &self.records.join(format!("{}.json", item.key())),
             &serde_json::to_vec(&record)?,
@@ -378,9 +465,61 @@ mod tests {
         assert!(!store.download(&attachment, &session).await.unwrap().0);
         assert!(path.is_file());
         let folder = store.folder(&attachment);
-        assert!(!store.matches_folder(&attachment, &folder.join("第1页/other.txt")));
-        assert!(!store.matches_folder(&attachment, &folder.join("第2页/extra/other.txt")));
-        assert!(!store.matches_folder(&attachment, &folder.join("other/第2页/other.txt")));
+        let receipt = json!({"courseFolder":attachment.course_name,"categoryFolder":"章节"});
+        assert!(!store.matches_folder(&attachment, &folder.join("第1页/other.txt"), &receipt));
+        assert!(!store.matches_folder(
+            &attachment,
+            &folder.join("第2页/extra/other.txt"),
+            &receipt
+        ));
+        assert!(!store.matches_folder(
+            &attachment,
+            &folder.join("other/第2页/other.txt"),
+            &receipt
+        ));
+    }
+    #[tokio::test]
+    async fn flat_material_is_not_downloaded_twice_and_moves_only_on_request() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let new = || Store::new(tmp.path(), &root, "demo");
+        let store = new();
+        let mut file = item();
+        file.folders.clear();
+        let path = root.join("示例课/题面.txt");
+        let target = root.join("示例课/资料/题面.txt");
+        fs::create_dir_all(path.parent().unwrap()).await.unwrap();
+        fs::write(&path, b"legacy").await.unwrap();
+        let receipt = json!({"path": path, "bytes": 6, "sha256": hash(&path).await.unwrap()});
+        atomic_write(
+            &store.records.join(format!("{}.json", file.key())),
+            &serde_json::to_vec(&receipt).unwrap(),
+        )
+        .unwrap();
+        let session = Session::new(Default::default()).unwrap();
+        assert!(!store.download(&file, &session).await.unwrap().0);
+        assert!(path.is_file() && !target.exists());
+        store.mark(&file).unwrap();
+        assert!(!store.organize(&file).await.unwrap());
+        store.link(&file, &path).await.unwrap();
+        assert!(!store.organize(&file).await.unwrap());
+        store.reset(&file).unwrap();
+        #[cfg(unix)]
+        {
+            let outside = tmp.path().join("outside");
+            fs::create_dir(&outside).await.unwrap();
+            let other = target.parent().unwrap();
+            std::os::unix::fs::symlink(&outside, other).unwrap();
+            assert!(store.organize(&file).await.is_err());
+            assert!(path.is_file() && !target.exists());
+            fs::remove_file(other).await.unwrap();
+        }
+        assert!(store.organize(&file).await.unwrap());
+        assert!(!path.exists());
+        assert_eq!(fs::read(&target).await.unwrap(), b"legacy");
+        assert_eq!(new().inspect(&file).await.unwrap().path, Some(target));
+        assert!(!new().organize(&file).await.unwrap());
+        assert!(!new().download(&file, &session).await.unwrap().0);
     }
     #[tokio::test]
     async fn checksums_survive_restart_and_modified_files_are_never_overwritten() {

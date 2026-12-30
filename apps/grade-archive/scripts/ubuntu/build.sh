@@ -24,7 +24,7 @@ Architecture: $arch
 Maintainer: kerryNie-user <181686151+kerryNie-user@users.noreply.github.com>
 Section: education
 Priority: optional
-Depends: libc6 (>= 2.39), libssl3t64, ca-certificates, libsecret-tools, iproute2, zenity, xdg-utils, xdg-user-dirs, systemd, dbus-user-session, pkexec, libnotify-bin, libglib2.0-bin
+Depends: libc6 (>= 2.39), libssl3t64, libwebkit2gtk-4.1-0, ca-certificates, libsecret-tools, iproute2, zenity, xdg-utils, xdg-user-dirs, systemd, dbus-user-session, pkexec, libnotify-bin, libglib2.0-bin
 Recommends: network-manager, gnome-keyring
 Description: BJUT personal campus dashboard
  Local Rust service and browser interface for grades, schedules and coursework.

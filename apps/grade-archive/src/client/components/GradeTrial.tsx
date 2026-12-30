@@ -28,7 +28,7 @@ function average(value: number | null) {
 type Data = Awaited<ReturnType<typeof getGradeTrial>>;
 
 function TrialSheet({ data }: { data: Data }) {
-  const { notify } = useToast();
+  const { begin } = useToast();
   const [draft, setDraft] = useState(data.draft);
   const [term, setTerm] = useStoredValue("bjut:trial:" + data.owner + ":term", z.string(), "");
   const [saving, setSaving] = useState<"idle" | "saving" | "failed">("idle");
@@ -54,13 +54,14 @@ function TrialSheet({ data }: { data: Data }) {
     const version = ++latest.current;
     setDraft(next);
     setSaving("saving");
+    const finish = begin("trial-save", "正在保存试算");
     try {
       await saveGradeTrial(data.owner, next);
-      if (latest.current === version) setSaving("idle");
+      if (latest.current === version) { setSaving("idle"); finish("试算已保存"); }
     } catch {
       if (latest.current !== version) return;
       setSaving("failed");
-      notify({ kind: "error", message: "测试成绩保存失败，请重试" });
+      finish({ kind: "error", message: "测试成绩保存失败，请重试" });
     }
   }
 
@@ -134,7 +135,7 @@ function TrialSheet({ data }: { data: Data }) {
 }
 
 export function GradeTrial({ onClose }: { onClose: () => void }) {
-  const { state, reload } = useApiQuery(getGradeTrial, snapshots.trial);
+  const { state, reload } = useApiQuery(getGradeTrial, snapshots.trial, "成绩试算");
   return <Panel className="grade-trial">
     <PanelHeading as="div"><h3>测试成绩</h3><Button onClick={onClose}><ArrowLeft size={15} />返回明细</Button></PanelHeading>
     {state.status === "success" ? <TrialSheet key={state.data.owner} data={state.data} />

@@ -1,13 +1,57 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
+import * as api from "./api";
+import { AppStartup } from "./components/AppStartup";
+import { ToastProvider, useToast } from "./components/ui";
+import { onRefresh, SYNC_EVENT } from "./startup";
 
 describe("application shell", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
     window.history.replaceState({}, "", "/");
+  });
+
+  it("返回标签页补读已同步的数据，不重播旧通知或保留重启前的进度", async () => {
+    const status = { id: "", running: false, current: "", total: 0, completed: 0, finished: 0, failed: [], attention: false };
+    const probe = vi.spyOn(api, "getSyncProgress").mockResolvedValue(status);
+    const reload = vi.fn();
+    const stop = onRefresh("Timetable", reload);
+    try {
+      const { result } = renderHook(useToast, {
+        wrapper: ({ children }) => <ToastProvider><AppStartup />{children}</ToastProvider>,
+      });
+      await act(async () => {});
+      const resume = async (report: api.SyncProgress) => {
+        probe.mockResolvedValue(report);
+        await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      };
+      const done = { ...status, id: "yesterday", finished: 1, total: 2, completed: 2, updated: ["Timetable"] };
+      await resume(done);
+      await resume(done);
+      expect(reload).toHaveBeenCalledOnce();
+      expect(result.current.snapshot()).toHaveLength(0);
+      const automatic = { ...status, id: "today", current: "课表", total: 2, running: true };
+      await resume(automatic);
+      expect(result.current.snapshot()).toHaveLength(0);
+      const finished = Math.floor(Date.now() / 1000);
+      await resume({ ...done, id: automatic.id, finished });
+      expect(reload).toHaveBeenCalledTimes(2);
+      expect(result.current.snapshot()).toHaveLength(0);
+      await resume({ ...done, id: "failure", finished, failed: ["邮箱"] });
+      expect(result.current.snapshot()[0]?.kind).toBe("error");
+      const manual = { ...automatic, id: "manual" };
+      probe.mockResolvedValue(manual);
+      await act(async () => { window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: manual })); });
+      expect(result.current.snapshot()[0]?.kind).toBe("loading");
+      await resume(status);
+      expect(result.current.snapshot()).toHaveLength(0);
+    } finally {
+      stop();
+      probe.mockRestore();
+    }
   });
 
   it("shows the BJUT brand and current online status", async () => {

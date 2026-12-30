@@ -57,7 +57,7 @@ fn only_atomically_replaces_a_verified_download() {
 }
 
 #[test]
-fn rejects_unsigned_metadata_and_persists_daily_status() {
+fn rejects_unsigned_metadata_and_persists_install_preference() {
     let dir = tempfile::tempdir().unwrap();
     let m = Updates::new(dir.path().into());
     let forged = Signed {
@@ -70,9 +70,10 @@ fn rejects_unsigned_metadata_and_persists_daily_status() {
     m.finish(Err(invalid()));
     assert_eq!(m.view()["phase"], "idle");
     assert!(m.view()["error"].is_string());
-    m.edit(|s| s.auto_day = Some(today())).unwrap();
+    assert_eq!(m.view()["autoInstall"], false);
+    m.edit(|s| s.auto_install = true).unwrap();
     let next = Updates::new(dir.path().into());
-    assert_eq!(next.state.lock().auto_day, Some(today()));
+    assert_eq!(next.view()["autoInstall"], true);
     assert_eq!(next.view()["current"], CURRENT);
 }
 

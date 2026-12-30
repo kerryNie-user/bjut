@@ -65,17 +65,20 @@ function BillingDetail({ data }: { data: Billing }) {
 // MY can report the balance even if the traffic or subscription lookup failed.
 function reconcileBilling(previous: Billing, incoming: Billing): Billing {
   const balance = incoming.balance ?? previous.balance;
-  const subscriptions = incoming.subscriptions ?? previous.subscriptions;
+  // Do not attach an old reservation to a newer balance or carry it into another billing month.
+  const subscriptions = incoming.subscriptions ?? (nextMonth(previous.checkedAt) === nextMonth(incoming.checkedAt)
+    ? previous.subscriptions?.filter(plan => plan.status !== "已预约") ?? null : null);
   const used = incoming.traffic?.used ?? previous.traffic?.used;
   const available = incoming.traffic?.available ?? previous.traffic?.available;
   if (balance === incoming.balance && subscriptions === incoming.subscriptions &&
       used === incoming.traffic?.used && available === incoming.traffic?.available) return incoming;
-  return { ...incoming, balance, subscriptions, traffic: { used, available } };
+  return { ...incoming, balance, subscriptions, traffic: { used, available },
+    ...(!incoming.subscriptions && { notice: incoming.notice || "下月预约暂未更新" }) };
 }
 
 export function NetworkBilling() {
   return (
-    <CampusPanel cache={snapshots.billing} reconcile={reconcileBilling} title="网费与订阅" load={getNetworkBilling} footer={<NetworkTools />}
+    <CampusPanel source="Billing" cache={snapshots.billing} reconcile={reconcileBilling} title="网费与订阅" load={getNetworkBilling} autoRefresh footer={(refresh, busy) => <NetworkTools refresh={refresh} busy={busy} />}
       placeholder={<><BillingRing data={{ checkedAt: "", source: "my", balance: null, subscriptions: null }} />
         <dl className="billing-plans"><div><dt>本月</dt><dd>—</dd></div><div><dt>下月</dt><dd>—</dd></div></dl></>}
       portal={{ href: "https://jfself.bjut.edu.cn/", label: "自助服务" }}>

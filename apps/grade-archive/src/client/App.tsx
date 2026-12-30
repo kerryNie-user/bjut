@@ -1,7 +1,8 @@
-import { Panel, ToastProvider } from "./components/ui";
+import { WebVpnProvider } from "./components/WebVpn";
+import { ToastProvider } from "./components/ui";
 import { clientStorage, example } from "./runtime";
 import { LearningProvider } from "./hooks/useLearningStatus";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { AppShell } from "./components/AppShell";
@@ -16,16 +17,21 @@ import { usePageLoading } from "./hooks/usePageLoading";
 import { ExamsPage } from "./pages/ExamsPage";
 import { LearningPage } from "./pages/LearningPage";
 import { MailPage } from "./pages/MailPage";
-import { NetworkPage } from "./pages/NetworkPage";
-import { SettingsPage } from "./pages/SettingsPage";
 
-const rememberedPages = new Set(['/', '/courses', '/timetable', '/enrollment', '/exams', '/learning', '/mail', '/network', '/settings']);
+const rememberedPages = new Set(['/', '/courses', '/timetable', '/classrooms', '/enrollment', '/exams', '/learning', '/mail', '/network', '/settings']);
 
+const SettingsPage = lazy(async () => ({ default: (await import("./pages/SettingsPage")).SettingsPage }));
+const NetworkPage = lazy(async () => ({ default: (await import("./pages/NetworkPage")).NetworkPage }));
+const ClassroomsPage = lazy(() => import("./pages/ClassroomsPage"));
 const EnrollmentPage = lazy(async () => ({ default: (await import("./pages/EnrollmentPage")).EnrollmentPage }));
 
 function LoadingPage() {
   usePageLoading(true);
-  return <Panel className="loading">正在加载自主选课…</Panel>;
+  return null;
+}
+
+function deferred(page: ReactNode) {
+  return <Suspense fallback={<LoadingPage />}>{page}</Suspense>;
 }
 
 function AppRoutes() {
@@ -56,12 +62,13 @@ function AppRoutes() {
         <Route index element={<DashboardPage />} />
         <Route path="courses" element={<CoursesPage key={location.search} />} />
         <Route path="timetable" element={<TimetablePage />} />
-        <Route path="enrollment" element={<Suspense fallback={<LoadingPage />}><EnrollmentPage /></Suspense>} />
+        <Route path="classrooms" element={deferred(<ClassroomsPage />)} />
+        <Route path="enrollment" element={deferred(<EnrollmentPage />)} />
         <Route path="exams" element={<ExamsPage key={location.search} />} />
         <Route path="learning" element={<LearningPage key={location.search} />} />
         <Route path="mail" element={<MailPage />} />
-        <Route path="network" element={<NetworkPage />} />
-        <Route path="settings" element={<SettingsPage />} />
+        <Route path="network" element={deferred(<NetworkPage />)} />
+        <Route path="settings" element={deferred(<SettingsPage />)} />
         <Route path="*" element={<Navigate to="/courses" replace />} />
       </Route>
     </Routes>
@@ -73,11 +80,13 @@ export function App() {
     <BrowserRouter basename={example ? "/example" : "/"}>
       <ToastProvider>
         <FirstRun>
-          <AppStartup />
-          <LearningProvider>
-            {!example && <ChangeMonitor />}
-            <EnrollmentProvider><AppRoutes /></EnrollmentProvider>
-          </LearningProvider>
+          <WebVpnProvider>
+            <AppStartup />
+            <LearningProvider>
+              {!example && <ChangeMonitor />}
+              <EnrollmentProvider><AppRoutes /></EnrollmentProvider>
+            </LearningProvider>
+          </WebVpnProvider>
         </FirstRun>
       </ToastProvider>
     </BrowserRouter>

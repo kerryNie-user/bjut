@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 import { useTermData } from "../hooks/useTermData";
 import { describeSemester } from "../../domain/semester.js";
 import { snapshots, ApiError, getExams, syncExams } from "../api";
-import { startupReady } from "../startup";
+import { onRefresh } from "../startup";
 import "../exams.css";
 
 function termLabel(code: string) {
@@ -47,7 +47,7 @@ export function ExamsPage() {
     initialTerm ? { term: initialTerm, automatic: true } : { automatic: true },
   );
   const { data, accept, select } = useTermData(snapshots.exams, initialTerm);
-  const { notify } = useToast();
+  const { begin } = useToast();
   const [busy, setBusy] = useState(true);
   usePageLoading(busy && !data);
   const [failed, setFailed] = useState(false);
@@ -81,16 +81,17 @@ export function ExamsPage() {
     let active = true;
     setBusy(true);
     setFailed(false);
-    const resume = () => setRequest({ ...request });
+    const resume = () => setRequest({ ...request, automatic: true });
+    const unsubscribe = onRefresh("Exams", resume);
+    const finish = begin("exam-sync", "正在查询考试安排", !automatic);
     async function refresh() {
       try {
         if (automatic) {
           const cached = await getExams(term);
           if (!active) return;
           accept(cached, term);
-          await startupReady;
-          if (!active) return;
           if (document.visibilityState === "hidden") {
+            finish();
             document.addEventListener("visibilitychange", resume, { once: true });
             return;
           }
@@ -100,14 +101,14 @@ export function ExamsPage() {
         const latest = await getExams(term);
         if (active) {
           accept(latest, term);
-          if (!automatic) notify({ operation: "exam-sync", kind: "success", message: "考试安排已更新" });
+          finish(automatic ? undefined : "考试安排已更新");
         }
       } catch (cause) {
         if (!active) return;
         const detail =
           cause instanceof ApiError && cause.code !== "INVALID_RESPONSE" ? cause.message : "请稍后重试。";
         setFailed(true);
-        notify({ operation: "exam-sync", kind: "error", message: `考试安排更新失败，${detail}` });
+        finish({ kind: "error", message: `考试安排更新失败，${detail}` });
       } finally {
         if (active) setBusy(false);
       }
@@ -115,9 +116,11 @@ export function ExamsPage() {
     void refresh();
     return () => {
       active = false;
+      finish();
+      unsubscribe();
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [request, notify, accept]);
+  }, [request, begin, accept]);
 
   return (
     <section className="exams-page" aria-label="考试安排">

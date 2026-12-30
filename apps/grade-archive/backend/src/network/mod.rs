@@ -207,7 +207,7 @@ impl Network {
         self.revision.fetch_add(1, Ordering::AcqRel);
         self.notify.notify_one();
     }
-    fn mark_check(&self) {
+    pub(crate) fn mark_check(&self) {
         if self.sleeping() {
             return;
         }

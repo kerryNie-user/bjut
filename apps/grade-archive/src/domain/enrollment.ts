@@ -86,6 +86,9 @@ export type EnrollmentAction =
 function weekRanges(weeks: Set<number>) {
   const ranges: string[] = [];
   const sorted = [...weeks].sort((a, b) => a - b);
+  if (sorted.length >= 3 && sorted.slice(1).every((w, i) => w === sorted[i]! + 2)) {
+    return sorted[0] + "–" + sorted.at(-1) + (sorted[0]! % 2 ? " 单" : " 双");
+  }
   for (let i = 0; i < sorted.length; i++) {
     const first = sorted[i];
     while (sorted[i + 1] === sorted[i]! + 1) i++;
@@ -111,11 +114,21 @@ export function courseAvailability({ courses, weeks, periods }: EnrollmentSchedu
   }
   return table.map(row => row.map(cell => {
     const occupied = new Set<number>();
-    const names = Array.from(cell, ([name, slot]) => {
+    const lessons = Array.from(cell, ([name, slot]) => {
       slot.forEach(w => occupied.add(w));
-      return name + "（" + weekRanges(slot) + " 周）";
+      return { name, weeks: Array.from(slot).sort((a, b) => a - b), label: weekRanges(slot) + "周" };
     });
-    const free = weeks - occupied.size;
-    return { free, names, tone: free === weeks ? "free" : free * 2 >= weeks ? "partial" : "busy" };
+    return { free: weeks - occupied.size, lessons };
   }));
+}
+
+// Keep split periods if any day changes class, including alternating weeks.
+export function classBands(timetable: EnrollmentSchedule) {
+  const rows = courseAvailability(timetable);
+  return rows.flatMap((cells, i) => {
+    const pair = i - i % 2;
+    const together = rows[pair + 1] && JSON.stringify(rows[pair]) === JSON.stringify(rows[pair + 1]);
+    if (together && i % 2) return [];
+    return [{ period: together ? (i + 1) + "–" + (i + 2) : String(i + 1), cells }];
+  });
 }

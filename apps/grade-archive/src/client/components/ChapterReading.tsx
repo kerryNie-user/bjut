@@ -8,9 +8,11 @@ function saveText(title: string, text: string) {
   saveBlob(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }), filename);
 }
 
-export function ChapterReading({ reading, read, asSection = false }: {
+export function ChapterReading({ reading, read, save, disabled, asSection = false }: {
   reading: LearningReading;
   read: (key: string) => Promise<string>;
+  save?: ((key: string) => void) | undefined;
+  disabled?: boolean;
   asSection?: boolean;
 }) {
   const id = useId();
@@ -41,7 +43,7 @@ export function ChapterReading({ reading, read, asSection = false }: {
   const preview = open && <div id={id} className="chapter-copy" aria-live="polite" aria-busy={busy}>
       {busy ? '正在读取正文…' : text ? <>
         <p>{text}</p>
-        <Action className="learning-text-action" onClick={() => saveText(title, text)}>
+        <Action className="learning-text-action" disabled={disabled} onClick={() => save ? save(reading.key) : saveText(title, text)}>
           <Download size={14} aria-hidden="true" />保存为文本
         </Action>
       </> : '本节暂无正文'}

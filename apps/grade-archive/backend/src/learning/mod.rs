@@ -2,6 +2,7 @@ mod content;
 mod control;
 mod credentials;
 mod job;
+mod layout;
 mod library;
 mod scan;
 mod session;
@@ -28,7 +29,6 @@ use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
     sync::Arc,
-    time::Duration,
 };
 use store::Store;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
@@ -37,7 +37,6 @@ pub struct Learning {
     dir: PathBuf,
     inner: Mutex<Inner>,
     operation: Arc<AsyncMutex<()>>,
-    retry: tokio::sync::Notify,
 }
 #[derive(Default)]
 struct Inner {
@@ -47,7 +46,7 @@ struct Inner {
     login_error: String,
     vault_warning: Option<&'static str>,
     session: Option<Session>,
-    task_links: tasks::Links,
+    task_lists: tasks::Lists,
     courses: Vec<Course>,
     labels: Vec<Value>,
     suggested: Vec<String>,
@@ -63,7 +62,12 @@ impl Inner {
             .ok_or_else(|| Error::conflict("学习通账号或目录已变化"))
     }
     fn store(&self, l: &Learning) -> Store {
-        Store::new(&l.dir, &self.root, &self.account)
+        let layout = self
+            .library
+            .as_ref()
+            .map(|lib| layout::Layout::from_preferences(&lib.preferences))
+            .unwrap_or_default();
+        Store::new(&l.dir, &self.root, &self.account).with_layout(layout.resolve(&self.labels))
     }
 }
 #[derive(Serialize, Deserialize)]
@@ -108,7 +112,6 @@ impl Learning {
                 ..Default::default()
             }),
             operation: Default::default(),
-            retry: Default::default(),
         }
     }
     fn begin(&self) -> Result<OwnedMutexGuard<()>> {
@@ -169,7 +172,7 @@ async fn connect(
         }
     }
     if state.account != credentials.phone {
-        state.task_links.clear();
+        state.task_lists.clear();
     }
     state.account = credentials.phone.clone();
     state.courses = list;
@@ -195,35 +198,30 @@ async fn reconnect(app: &App) -> Result<()> {
     }
     result
 }
-pub fn start(app: App) {
-    tokio::spawn(async move {
-        let mut seconds = 30;
-        let mut retry = true;
-        loop {
-            if !retry {
-                tokio::select! {_=app.shutdown.cancelled()=>break,_=app.learning.retry.notified()=>()}
-                seconds = 30;
+pub async fn refresh(app: App, task: crate::scheduler::Task) -> Result<()> {
+    use crate::scheduler::Task::*;
+    let _guard = app.learning.begin()?;
+    if app.learning.inner.lock().control.is_some() {
+        return Err(Error::conflict("学习通任务进行中"));
+    }
+    if task == Learning || app.learning.inner.lock().session.is_none() {
+        reconnect(&app).await?;
+    }
+    if task != Learning {
+        let kind = if task == Homework { "work" } else { "exam" };
+        // A standalone retry can outlive the previous session. Only repeat the read.
+        let read = || tasks::list(State(app.clone()), Input(json!({"kind":kind})));
+        if let Err(e) = read().await {
+            if e.code != "LEARNING_EXPIRED" {
+                return Err(e);
             }
-            let guard = tokio::select! {_=app.shutdown.cancelled()=>break,guard=app.learning.operation.lock()=>guard};
-            let needed = {
-                let state = app.learning.inner.lock();
-                !state.login_error.is_empty() || state.session.is_none()
-            };
-            if needed {
-                let result =
-                    tokio::select! {_=app.shutdown.cancelled()=>break,res=reconnect(&app)=>res};
-                retry = result.is_err_and(|e| e.code == "LEARNING_NETWORK");
-            } else {
-                retry = false;
-            }
-            drop(guard);
-            if retry {
-                tokio::select! {_=app.shutdown.cancelled()=>break,_=tokio::time::sleep(Duration::from_secs(seconds))=>(),_=app.learning.retry.notified()=>()}
-                seconds = (seconds * 2).min(300);
-            }
+            reconnect(&app).await?;
+            let _ = read().await?;
         }
-    });
+    }
+    Ok(())
 }
+
 pub async fn shutdown(app: &App) {
     if let Some(c) = &app.learning.inner.lock().control {
         c.stop.cancel()
@@ -291,6 +289,7 @@ async fn status(State(app): State<App>) -> Json<Value> {
         response["vaultWarning"] = msg.into();
     }
     if let Some(lib) = library {
+        response["canSaveReading"] = true.into();
         response["preferences"] = lib.preferences.clone();
         response["libraryId"] = lib.id.clone().into();
         response["checks"] = json!(&lib.checks);
@@ -433,6 +432,44 @@ async fn reading(State(app): State<App>, Input(v): Input) -> Result<Json<Value>>
     lib.cache_reading(id, key, body.clone());
     Ok(Json(json!({"text":body})))
 }
+async fn save_reading(State(app): State<App>, Input(v): Input) -> Result<Json<Value>> {
+    let invalid = || Error::invalid("请选择有效的章节");
+    if !strict(&v, &["key", "courseId", "libraryId"]) {
+        return Err(invalid());
+    }
+    let key = v["key"]
+        .as_str()
+        .filter(|s| valid_key(s))
+        .ok_or_else(invalid)?;
+    let id = v["courseId"].as_str().ok_or_else(invalid)?;
+    let library = v["libraryId"].as_str().ok_or_else(invalid)?;
+    let learning = &app.learning;
+    let _guard = learning.begin()?;
+    let (item, store, session) = {
+        let state = learning.inner.lock();
+        let course = state
+            .courses
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(invalid)?;
+        let entry = state
+            .library(library)?
+            .reading(id, key)
+            .ok_or_else(invalid)?;
+        if entry.body.is_empty() {
+            return Err(Error::conflict("请先重新打开章节正文"));
+        }
+        let mut item = entry.export(course);
+        item.text = Some(format!("{}\n", entry.body));
+        let session = state
+            .session
+            .clone()
+            .ok_or_else(|| Error::invalid("请先登录学习通"))?;
+        (item, state.store(learning), session)
+    };
+    let (saved, _) = store.download(&item, &session).await?;
+    Ok(Json(json!({"ok":true,"saved":saved})))
+}
 async fn action(State(app): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let invalid = || Error::invalid("请选择有效的资料和操作");
     let key = v["key"]
@@ -506,14 +543,12 @@ async fn login(State(app): State<App>, Input(v): Input) -> Result<Json<Value>> {
     connect(&app, &value, true, Arc::default())
         .await
         .map_err(|e| Error::invalid(e.message))?;
+    app.reschedule.notify_one();
     Ok(ok())
 }
 async fn restore(State(app): State<App>) -> Result<Json<Value>> {
     let _guard = app.learning.begin()?;
     if let Err(e) = reconnect(&app).await {
-        if e.code == "LEARNING_NETWORK" {
-            app.learning.retry.notify_one()
-        }
         return Err(Error::invalid(e.message));
     }
     Ok(ok())
@@ -525,9 +560,11 @@ pub fn routes() -> Router<App> {
         .route("/api/learning/tasks/{kind}/{id}", get(tasks::open))
         .route("/api/learning/settings", post(settings))
         .route("/api/learning/preferences", post(preferences))
+        .route("/api/learning/layout", post(layout::save))
         .route("/api/learning/selection", post(selection))
         .route("/api/learning/materials", get(materials).post(action))
         .route("/api/learning/reading", post(reading))
+        .route("/api/learning/reading/save", post(save_reading))
         .route("/api/learning/login", post(login))
         .route("/api/learning/restore", post(restore))
         .route("/api/learning/download", post(job::download))

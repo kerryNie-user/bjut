@@ -1,7 +1,8 @@
 import { exampleEnrollment } from "./example-enrollment";
 import { version } from "../../package.json";
-import { shanghaiDate } from "../domain/timetable";
+import { shanghaiDate, weekDate } from "../domain/timetable";
 import { loadingLibrary } from "./learning-status";
+import type { LearningLayout } from "../domain/learning-materials";
 
 const now = new Date();
 const checkedAt = now.toISOString();
@@ -98,6 +99,18 @@ const periods = [
   startTime: time.split("/")[0],
   endTime: time.split("/")[1],
 }));
+function roomOccupancy(name: string, day: string) {
+  const d = new Date(day);
+  const weekday = (d.getUTCDay() + 6) % 7;
+  if (weekday > 4) return 0;
+  const lesson = (Number(name.slice(-2)) + weekday + d.getUTCDate()) % 4;
+  const mask = (3 << (lesson * 2)) | (weekday === 2 ? 192 : 0);
+  // The default search in the demo should show every sample building.
+  if (day === date(1)) return mask & ~3;
+  if (day !== today) return mask;
+  const current = periods.findIndex(p => Date.parse(today + "T" + p.endTime + ":00+08:00") > now.valueOf());
+  return current < 0 ? mask : mask & ~(3 << (current - current % 2));
+}
 const lessons = (
   [
     [1, 1, 1],
@@ -159,6 +172,7 @@ const checks = {
   failed: false,
   readings: 3,
 };
+let exampleLayout: LearningLayout = { folders: { materials: "", homework: "", chapters: "" }, courses: {} };
 const learning = {
   ...loadingLibrary,
   loggedIn: true,
@@ -207,6 +221,20 @@ const settings = {
 };
 let draft: unknown = { plans: [], scores: {} };
 let unread = true;
+const examplePlans = [
+  { id: "basic", name: "示例基础套餐", description: "10 元 / 月 · 30 GB" },
+  { id: "plus", name: "示例畅享套餐", description: "20 元 / 月 · 60 GB" },
+];
+let examplePlan = "";
+let exampleConnected = true;
+let exampleAutomatic = false;
+const github = { login: null, starred: false, cli: false, latest: null, pending: [] as object[] };
+function reservedPlan() {
+  const plan = examplePlans.find(x => x.id === examplePlan);
+  if (!plan) return null;
+  const d = new Date(checkedAt);
+  return { name: plan.name, status: "已预约", period: new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)).toISOString().slice(0,10) };
+}
 const response = (data: unknown) => Response.json(data);
 const disabled = () =>
   Response.json({ code: "EXAMPLE", message: "示例模式不会操作真实账号或设备" }, { status: 403 });
@@ -217,12 +245,50 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
   const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
   if (pathname === "/api/enrollment" || pathname.startsWith("/api/enrollment/")) return enrollment(pathname, body);
   switch (pathname) {
+    case "/api/classrooms/options":
+      return response({ term: term.code, start: term.startDate, end: date(48), campus: "1", type: "005",
+        campuses: ["本部", "通州校区"].map((label, i) => ({
+          label, value: String(i + 1),
+          buildings: ["1教", "2教", "3教", "4教"].map(b => ({ value: b, label: i ? "通" + b : b })),
+          periods: i ? ["08:30-09:15", "09:20-10:05", "10:25-11:10", "11:15-12:00", "13:30-14:15", "14:20-15:05",
+            "15:25-16:10", "16:15-17:00", "18:00-18:45", "18:50-19:35", "19:45-20:30", "20:35-21:20"]
+            : [...periods.map(p => p.startTime + "-" + p.endTime), "18:00-18:45", "18:50-19:35", "19:55-20:40", "20:45-21:30"],
+        })),
+        types: [{ value: "005", label: "多媒体教室" }, { value: "011", label: "研讨型智慧教室" }] });
+    case "/api/classrooms/search":
+    case "/api/classrooms/schedule": {
+      const directory = pathname.endsWith("/schedule");
+      if (directory && body.room) {
+        const days = Array.from({ length: 7 }, (_, i) => weekDate(body.date, 1, i + 1))
+          .filter(d => d <= date(48))
+          .map(d => roomOccupancy(body.room.name, d));
+        return response({ date: body.date, id: body.room.id, days, available: days.map(n => 0xfff & ~n) });
+      }
+      return response({ rooms: ["1教", "2教", "3教", "4教"]
+        .flatMap((building, n) => Array.from({ length: !body.building || body.building === building ? 9 - n : 0 }, (_, i) => {
+          const site = body.campus === "2" ? "通" + building : building;
+          const name = site + (102 + i);
+          return { id: name, name, building: site, seats: 36 + (i % 3) * 32, kind: body.kind === "011" ? "研讨型智慧教室" : "多媒体教室" };
+        })).filter(room => {
+          if (directory) return true;
+          const end = body.endDate ?? body.date;
+          for (let d = body.date; d <= end; d = weekDate(d, 1, 2)) {
+            const first = d === body.date ? body.first : 1;
+            const last = d === end ? body.last : 12;
+            const mask = (1 << last) - (1 << (first - 1));
+            if (roomOccupancy(room.name, d) & mask) return false;
+          }
+          return true;
+        }) });
+    }
     case "/api/session":
       return response({ csrfToken: "example".repeat(6) });
     case "/api/reminders":
       if (init?.method === "POST")
         reminders = { lessonMinutes: body.lessonMinutes, examMinutes: body.examMinutes, issue: null };
       return response(reminders);
+    case "/api/github":
+      return response(github);
     case "/api/settings":
       return response(settings);
     case "/api/dashboard":
@@ -234,6 +300,8 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
     case "/api/grade-trial":
       if (body.draft) draft = body.draft;
       return response({ courses, owner: "example", draft });
+    case "/api/sync/all":
+      return response({id: String(Date.now()), running: false, completed: 10, total: 10, current:"", failed:[], attention:false, finished: Math.floor(Date.now()/1000)});
     case "/api/sync":
       return response(run);
     case "/api/sync-runs":
@@ -272,9 +340,13 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
       });
     }
     case "/api/learning":
-      return response(learning);
+      return response({ ...learning, preferences: { ...learning.preferences, layout: exampleLayout } });
+    case "/api/learning/layout":
+      if (body.courseId) exampleLayout.courses[body.courseId] = { name: body.name, folders: body.folders };
+      else exampleLayout = { ...exampleLayout, folders: body.folders };
+      return response({ ok: true, moved: 0, skipped: 0 });
     case "/api/learning/preferences":
-      learning.preferences = body;
+      learning.preferences = { ...learning.preferences, ...body };
       return response({});
     case "/api/learning/selection":
       learning.selectedCourseIds = body.courseIds ?? learning.selectedCourseIds;
@@ -289,7 +361,7 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
         checkedAt,
         folders: [],
         files: [
-          ...(regular ? [{ name: "阅读材料.pdf", folders: [], state: "pending", key: "file" }] : []),
+          ...(regular ? [{ name: "阅读材料.pdf", folders: scope === "materials" ? [] : ["资料"], state: "pending", key: "file" }] : []),
           ...(work ? [{ name: "作业5附件.pdf", folders: ["作业", "作业5"], state: "pending", key: "work" }] : []),
           ...(chapter ? files : []),
         ],
@@ -302,6 +374,7 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
       const work = body.kind === "work";
       return response({
         checkedAt,
+        ...(work && { currentCourseIds: ["demo"] }),
         items: (work ? [0, 3, null, -1, 5] : [2, 6, null]).map((d, i) => ({
           id: String(i + 1).repeat(64),
           title: (work ? "作业" : "测验") + (i + 1),
@@ -353,18 +426,33 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
     case "/api/network/traffic":
       network.trafficMonitor.threshold = body.threshold;
       return response(network);
+    case "/api/webvpn/links":
+      return response({});
+    case "/api/webvpn/status":
+      return response({state:"idle"});
+    case "/api/network/plans":
+      return response({revision:"example", choices:examplePlans, canBook:true, canCancel:!!examplePlan, reserved:reservedPlan()});
+    case "/api/network/plans/change":
+      if (body.confirm !== true || body.revision !== "example") return disabled();
+      examplePlan = body.plan;
+      return response({reserved:reservedPlan()});
+    case "/api/network/devices/disconnect":
+      if (body.key !== "example-device" || body.confirm !== true) return disabled();
+      exampleConnected = false;
+      return response({disconnected:true});
     case "/api/network/billing":
       return response({
         checkedAt,
         balance: 28,
         source: "jfself",
-        subscriptions: [{ name: "示例套餐", price: "10 元/月", status: "生效中" }],
+        subscriptions: [{ name: "示例套餐", price: "10 元/月", status: "生效中" }, ...(examplePlan ? [reservedPlan()] : [])],
         traffic: { used: "6 GB", available: "24 GB" },
       });
     case "/api/network/devices":
       return response({
         checkedAt,
-        devices: [{
+        devices: !exampleConnected ? [] : [{
+          key:"example-device",
           since: today + " 08:10",
           mac: "02:00:00:00:01:23",
           address: "192.0.2.17",
@@ -400,8 +488,11 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
     case "/api/mail/message":
       unread = false;
       return response({ readSynced: true, text: "这是示例邮件，退出示例后自动清除。" });
+    case "/api/updates/automatic":
     case "/api/updates":
+      if (pathname.endsWith("/automatic")) exampleAutomatic = body.enabled;
       return response({
+        autoInstall: exampleAutomatic,
         current: version,
         latest: null,
         ready: null,

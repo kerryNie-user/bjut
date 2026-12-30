@@ -1,4 +1,4 @@
-import { Action, Anchor, ControlLabel, IconButton, Input, PageLink, Panel, Select } from "./ui";
+import { Action, Anchor, ControlLabel, IconButton, Input, PageLink, Panel, SegmentedControl, Select } from "./ui";
 import { ArrowUpRight, FolderOpen, RefreshCw, Search } from "lucide-react";
 import { z } from "zod";
 import { clockLabel, dayLabel } from "../../domain/agenda";
@@ -7,14 +7,17 @@ import { shanghaiDate } from "../../domain/timetable";
 import { useLearningTasks } from "../hooks/useAgenda";
 import { useClock } from "../hooks/useCachedResource";
 import { useStoredValue } from "../hooks/useStoredValue";
+import type { LearningCourse } from "../learning-status";
 import { taskHref } from "../agenda-links";
 
 const keys = Object.keys(taskFilters) as TaskFilter[];
 export function HomeworkList({
   libraryId,
+  courses,
   showFiles,
 }: {
   libraryId: string;
+  courses: LearningCourse[];
   showFiles: (id: string, title: string) => void;
 }) {
   const now = useClock();
@@ -22,13 +25,21 @@ export function HomeworkList({
   const key = "bjut:work:" + libraryId;
   const [filter, setFilter] = useStoredValue<TaskFilter>(key + ":filter", z.enum(keys), "pending");
   const [query, setQuery] = useStoredValue(key + ":query", z.string(), "");
-  const items = tasks.data?.items ?? [];
+  const [current, setCurrent] = useStoredValue(key + ":current", z.boolean(), false);
+  const byId = new Map(courses.map(c => [c.id, c]));
+  const ids = new Set(tasks.data?.currentCourseIds);
+  const items = (tasks.data?.items ?? []).filter(task => !current || (task.courseId && ids.has(task.courseId)));
+  const displayName = (task: typeof items[number]) => (task.courseId && byId.get(task.courseId)?.name) || task.course;
   const visible = matchingTasks(items, filter, now).filter((item) =>
-    (item.title + " " + item.course).toLowerCase().includes(query.trim().toLowerCase()),
+    (item.title + " " + item.course + " " + displayName(item)).toLowerCase().includes(query.trim().toLowerCase()),
   );
   return (
     <Panel aria-label="作业清单">
       <div className="work-toolbar">
+        <SegmentedControl className="learning-switch work-scope" aria-label="作业课程范围">
+          <Action aria-pressed={current} onClick={() => setCurrent(true)}>本学期</Action>
+          <Action aria-pressed={!current} onClick={() => setCurrent(false)}>全部课程</Action>
+        </SegmentedControl>
         <Select
           aria-label="截止时间与提交状态"
           value={filter}
@@ -72,7 +83,7 @@ export function HomeworkList({
             <div className="work-row" key={task.id}>
               <div className="work-name">
                 <strong>{task.title}</strong>
-                <small>{task.course || "未标明课程"}</small>
+                <small>{displayName(task) || "未标明课程"}</small>
               </div>
               <span className={"work-state " + task.state}>{task.status || "提交状态未知"}</span>
               <span
@@ -115,7 +126,7 @@ export function HomeworkList({
             ? "正在读取作业…"
             : tasks.error && !tasks.data
               ? "暂时无法读取作业"
-              : "没有符合条件的作业"}
+              : current && !ids.size ? "暂无匹配本学期的课程" : "没有符合条件的作业"}
         </p>
       )}
     </Panel>

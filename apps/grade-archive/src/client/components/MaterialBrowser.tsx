@@ -9,8 +9,11 @@ import { ChapterReading } from './ChapterReading';
 import '../material-browser.css';
 
 interface MaterialBrowserProps {
+  categoryNames?: Record<string, string>;
+  prefix?: string;
   workTitle?: string | undefined;
   storageKey?: string;
+  onSaveReading?: ((key: string) => void) | undefined;
   onRead?: (key: string) => Promise<string>;
   onDownloadSelected?: (keys: string[]) => void;
   materials: LearningMaterials;
@@ -90,7 +93,10 @@ function FileActions({ file, disabled, onAction }: Pick<MaterialBrowserProps, 'd
   </div>;
 }
 
-export function MaterialBrowser({ workTitle, storageKey, onRead, onDownloadSelected, materials, disabled, pendingOnly, onAction, onViewChange }: MaterialBrowserProps) {
+export function MaterialBrowser({ categoryNames = {}, prefix, workTitle, storageKey, onRead, onSaveReading, onDownloadSelected, materials, disabled, pendingOnly, onAction, onViewChange }: MaterialBrowserProps) {
+  // Local directory names do not change snapshot paths, expanded keys or work deep links.
+  const label = (name: string) => Object.hasOwn(categoryNames, name) ? categoryNames[name]! : name;
+  const location = (path: string[]) => [prefix, ...path.map((part, i) => i ? part : label(part))].filter(Boolean).join(" / ");
   const [paths, setPaths] = useStoredValue(workTitle ? undefined : storageKey, z.array(z.string()), []);
   const expanded = new Set(paths);
   const root = useMemo(() => buildTree(materials), [materials]);
@@ -159,7 +165,7 @@ export function MaterialBrowser({ workTitle, storageKey, onRead, onDownloadSelec
       <div className="material-info">
         <span>{file.name}</span>
         {pendingOnly && <Action className="material-location" onClick={() => locate(file)}>
-          <Folder size={12} aria-hidden="true" />{file.folders.length ? file.folders.join(' / ') : '课程根目录'}
+          <Folder size={12} aria-hidden="true" />{location(file.folders) || '课程根目录'}
         </Action>}
         {file.pendingReason && <small>{pendingReasons[file.pendingReason]}</small>}
         {file.localName && file.localName !== file.name && <small>本机文件 · {file.localName}</small>}
@@ -175,14 +181,15 @@ export function MaterialBrowser({ workTitle, storageKey, onRead, onDownloadSelec
     if (!folders.length && !files.length && !folder.readings.length) return <p id={id} className="material-empty" role="status">
       本次查询没有可显示的内容
     </p>;
-    return <ul id={id} className="material-list" data-depth={path.length} aria-label={path.at(-1) ?? '文件夹内容'}>
+    return <ul id={id} className="material-list" data-depth={path.length} aria-label={path.length === 1 ? label(path[0]!) : path.at(-1) ?? '文件夹内容'}>
       {onRead && (folder.readings.length > 1 || !path.length) && folder.readings.map(reading =>
-        <ChapterReading key={reading.key} reading={reading} read={onRead} asSection />)}
+        <ChapterReading key={reading.key} reading={reading} read={onRead} save={onSaveReading} disabled={disabled} asSection />)}
       {folders.map(([name, child], index) => {
         if (onRead && !child.total && !child.folders.size && child.readings.length === 1) {
           const reading = child.readings[0]!;
-          return <ChapterReading key={reading.key} reading={reading} read={onRead} asSection />;
+          return <ChapterReading key={reading.key} reading={reading} read={onRead} save={onSaveReading} disabled={disabled} asSection />;
         }
+        const display = path.length ? name : label(name);
         const childPath = [...path, name];
         const key = JSON.stringify(childPath);
         const childId = `${id}-${index}`;
@@ -190,19 +197,19 @@ export function MaterialBrowser({ workTitle, storageKey, onRead, onDownloadSelec
         const Icon = open ? FolderOpen : Folder;
         const count = child.pending.filter(fileKey => checked.has(fileKey)).length;
         return <li key={key} className="material-folder-row">
-          {onDownloadSelected && child.total > 0 && <Checkbox aria-label={`选择文件夹 ${name}`}
+          {onDownloadSelected && child.total > 0 && <Checkbox aria-label={`选择文件夹 ${display}`}
             disabled={disabled || !child.pending.length} checked={count > 0 && count === child.pending.length}
             ref={input => { if (input) input.indeterminate = count > 0 && count < child.pending.length; }}
             onChange={event => choose(child.pending, event.target.checked)} />}
           <Action className="material-folder" onClick={() => toggle(key)} aria-expanded={open}
-            aria-label={`${open ? '收起' : '打开'}文件夹 ${name}`} aria-controls={open ? childId : undefined}>
+            aria-label={`${open ? '收起' : '打开'}文件夹 ${display}`} aria-controls={open ? childId : undefined}>
             <span className="material-folder-label">
               <ChevronRight className="learning-chevron" size={14} aria-hidden="true" />
               <Icon className="learning-folder-icon" size={17} aria-hidden="true" />
-              <span>{name}</span>
+              <span>{display}</span>
             </span>
           </Action>
-          {onRead && child.readings.length === 1 && <ChapterReading key={child.readings[0]!.key} reading={child.readings[0]!} read={onRead} />}
+          {onRead && child.readings.length === 1 && <ChapterReading key={child.readings[0]!.key} reading={child.readings[0]!} read={onRead} save={onSaveReading} disabled={disabled} />}
           <small className="material-count">{folderCount(child)}</small>
           {open && renderFolder(child, childPath, childId)}
         </li>;

@@ -10,7 +10,6 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use chrono::Local;
 use manifest::{Package, Signed, version};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -34,7 +33,8 @@ fn invalid() -> Error {
 #[serde(default)]
 struct Saved {
     checked: Option<String>,
-    auto_day: Option<String>,
+    auto_install: bool,
+    prompted: Option<String>,
     latest: Option<Signed>,
     ready: Option<Signed>,
 }
@@ -70,7 +70,6 @@ impl Updates {
         if state.latest.as_ref().is_some_and(|s| s.verify().is_err()) {
             state.latest = None;
             state.checked = None;
-            state.auto_day = None;
         }
         if let Some(saved) = &state.ready {
             let package = saved.verify().ok();
@@ -82,7 +81,6 @@ impl Updates {
                     let _ = fs::remove_file(folder.join(p.asset.name));
                 }
                 state.ready = None;
-                state.auto_day = None;
                 let _ = save(&folder, &state);
             }
         }
@@ -113,7 +111,7 @@ impl Updates {
             .and_then(|s| s.verify().ok())
             .filter(Package::newer);
         let progress = self.progress.lock();
-        json!({"current":CURRENT,"latest":latest.as_ref().map(|p|&p.version),
+        json!({"current":CURRENT,"autoInstall":state.auto_install,"latest":latest.as_ref().map(|p|&p.version),
           "size":latest.map(|p|p.asset.size).unwrap_or_default(), "ready":ready.map(|p|p.version),
           "checkedAt":state.checked, "phase":progress.phase.unwrap_or("idle"),
           "received":progress.received,"error":progress.error})
@@ -204,7 +202,6 @@ impl Updates {
         if let Err(error) = package.validate(&path) {
             self.edit(|s| {
                 s.ready = None;
-                s.auto_day = None;
             })?;
             return Err(error);
         }
@@ -216,10 +213,6 @@ fn save(folder: &Path, state: &Saved) -> Result<()> {
     platform::atomic_write(&folder.join("state.json"), &serde_json::to_vec(state)?)
 }
 
-fn today() -> String {
-    Local::now().date_naive().to_string()
-}
-
 async fn execute(app: &App, task: Task, expected: &str) -> Result<()> {
     let manager = &app.updates;
     if matches!(task, Task::Daily | Task::Check) {
@@ -227,9 +220,6 @@ async fn execute(app: &App, task: Task, expected: &str) -> Result<()> {
     }
     if matches!(task, Task::Daily | Task::Download) {
         manager.pull().await?;
-        if matches!(task, Task::Daily) {
-            manager.edit(|s| s.auto_day = Some(today()))?;
-        }
     }
     if matches!(task, Task::Install) {
         let path = manager.verified(expected)?;
@@ -259,19 +249,40 @@ fn run(app: App, task: Task, expected: String) -> Result<()> {
     Ok(())
 }
 
-pub fn start(app: App) {
-    tokio::spawn(async move {
-        loop {
-            if app.updates.state.lock().auto_day.as_deref() != Some(&today()) {
-                let _ = run(app.clone(), Task::Daily, String::new());
-            }
-            tokio::select! {_=app.shutdown.cancelled()=>break, _=tokio::time::sleep(Duration::from_secs(3600))=>()}
+pub async fn automatic(app: &App) -> Result<()> {
+    app.updates.begin(Task::Daily)?;
+    let result = execute(app, Task::Daily, "").await;
+    app.updates.finish(result.clone());
+    result?;
+    let v = app.updates.view();
+    if let Some(version) = v["ready"].as_str()
+        && v["latest"] == version
+        && v["autoInstall"] == true
+        && app.updates.state.lock().prompted.as_deref() != Some(version)
+    {
+        if app.academics.busy() || app.learning.busy() || app.network.busy() {
+            return Err(Error::conflict("本机正在执行其他任务"));
         }
-    });
+        // A dismissal belongs to the user. Never repeatedly launch the same installer.
+        app.updates
+            .edit(|s| s.prompted = Some(version.to_owned()))?;
+        run(app.clone(), Task::Install, version.to_owned())?;
+    }
+    Ok(())
 }
 
 pub fn routes() -> Router<App> {
     Router::new()
+        .route(
+            "/api/updates/automatic",
+            post(|State(app): State<App>, Input(body): Input| async move {
+                let enabled = body["enabled"]
+                    .as_bool()
+                    .ok_or_else(|| Error::invalid("自动安装设置无效"))?;
+                app.updates.edit(|s| s.auto_install = enabled)?;
+                Ok::<_, Error>(Json(app.updates.view()))
+            }),
+        )
         .route(
             "/api/updates",
             get(|State(app): State<App>| async move { Json(app.updates.view()) }),

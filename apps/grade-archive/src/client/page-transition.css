@@ -23,14 +23,28 @@
   .page > .view-stack > .view-layer {
     overflow-y: auto;
     scrollbar-gutter: stable;
-    overscroll-behavior: contain;
+    overscroll-behavior: none;
+    overflow-x: hidden;
     padding: 20px var(--gutter) var(--gutter) 18px;
     scroll-padding: 20px;
   }
 }
 @media (max-width: 820px) {
   .page { overflow: clip; overflow-clip-margin: 14px; }
-  .page > .view-stack { min-height: 60dvh; }
+  .page > .view-stack, .page > .view-stack > .view-layer { height: 100%; }
+  .page > .view-stack > .view-layer {
+    overflow: hidden auto;
+    overscroll-behavior-x: none;
+    overscroll-behavior-y: auto;
+    padding: 15px var(--gutter) calc(var(--gutter) + env(safe-area-inset-bottom));
+    scroll-padding: 15px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .page > .view-stack > .view-layer { overscroll-behavior-y: none; }
+}
+@media (pointer: coarse) {
+  .page > .view-stack > .view-layer { overscroll-behavior-y: auto; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -80,8 +94,8 @@
   100% { box-shadow: var(--raised); }
 }
 
-/* Only a slow first visit needs a progress cue. Keep it outside the page flow. */
-.view-stack[aria-busy="true"]::after {
+/* Page-level reads already report progress in the shared notification area. */
+.view-stack[aria-busy="true"]:not(.page > *)::after {
   content: "";
   position: absolute;
   z-index: 1;
@@ -93,7 +107,7 @@
   opacity: .55;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .view-stack[aria-busy="true"]::after { animation: view-wait 1.3s ease-in-out 300ms infinite both; }
+  .view-stack[aria-busy="true"]:not(.page > *)::after { animation: view-wait 1.3s ease-in-out 300ms infinite both; }
 }
 @keyframes view-wait {
   0% { opacity: 0; background-position-x: -125%; }

@@ -51,7 +51,7 @@ async function mockEnrollment(page: Page) {
   return {state, calls};
 }
 
-test("已选课表支持按周次标色、键盘定位与手动刷新", async ({ page }) => {
+test("已选课表支持按周筛选、连堂、键盘定位与手动刷新", async ({ page }) => {
   const { state, calls } = await mockEnrollment(page);
   state.timetable = {
     checkedAt:stamp, weeks:16, periods:12,
@@ -62,20 +62,25 @@ test("已选课表支持按周次标色、键盘定位与手动刷新", async ({
     ],
   };
   await page.goto("/enrollment");
-  await expect(page.locator(".enroll-calendar .panel-heading")).toHaveText("已选课表");
-  await expect(page.locator(".availability-row button")).toHaveCount(84);
-  await expect(page.locator("[data-tone=free]:is(button)")).toHaveCount(80);
-  await expect(page.locator("[data-tone=partial]:is(button)")).toHaveCount(2);
-  const busy = page.getByRole("button",{ name: /周五 第 1 节/ });
-  await expect(busy).toHaveAttribute("data-tone", "busy");
-  await expect(busy).toHaveAttribute("data-tip", /已选甲/);
-  await expect(busy).not.toHaveAttribute("title");
+  await expect(page.locator(".enroll-calendar .panel-heading h3")).toHaveText("已选课表");
+  await expect(page.locator(".class-period button")).toHaveCount(42);
+  await expect(page.locator(".class-period [data-filled]")).toHaveCount(2);
+  const busy = page.getByRole("button",{ name: /周五 第 1–2 节/ });
+  await expect(busy).toContainText("已选甲");
+  await expect(page.locator(".class-period [data-regular]")).toHaveText(/已选甲/);
+  await expect(page.locator(".class-period [data-partial]")).toHaveText(/已选乙/);
   await busy.click();
-  await expect(page.locator(".availability-detail")).toContainText("已选甲（1–16 周）");
+  await expect(page.locator(".class-detail")).toContainText("1–16周");
   await busy.press("ArrowDown");
-  await expect(page.getByRole("button",{ name: /周五 第 2 节/ })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".availability-detail")).toHaveCount(0);
+  await expect(page.getByRole("button",{ name: /周五 第 3–4 节/ })).toBeFocused();
+  await expect(page.locator(".class-detail")).toContainText("全学期空闲");
+  await page.locator(".class-pending summary").click();
+  await expect(page.locator(".class-pending")).toContainText("待排课");
+  await expect(button(page, "培养方案")).toBeVisible();
+  await combo(page,"已选周次").click();
+  await page.getByRole("option", { name:"第 2 周", exact:true }).click();
+  await expect(page.locator(".class-period [data-filled]")).toHaveCount(1);
+  await expect(page.locator(".class-week")).not.toContainText("已选乙");
   expect(calls).toEqual([]);
   await button(page, "刷新已选课表").click();
   await expect(button(page, "刷新已选课表")).toBeEnabled();

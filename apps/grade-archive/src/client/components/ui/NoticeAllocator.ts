@@ -1,5 +1,5 @@
 export type NoticeSpace = { right: number; width: number };
-export type NoticeRequest = { id: number; width: number; minWidth?: number; progress?: boolean };
+export type NoticeRequest = { id: number; width: number; minWidth?: number; progress?: boolean; changed?: boolean };
 export const noticeGap = 12;
 export const moreWidth = 40;
 const minMessage = 112;
@@ -31,7 +31,7 @@ export class NoticeAllocator {
   private allocations = new Map<number, NoticeSpace>();
   private capacity = 0;
 
-  layout(width: number, requests: readonly NoticeRequest[]): ReadonlyMap<number, NoticeSpace> {
+  layout(width: number, requests: readonly NoticeRequest[], foreground?: number): ReadonlyMap<number, NoticeSpace> {
     const capacity = Math.max(0, Math.floor(width) - moreWidth - noticeGap);
     const eligible = fitRequests(requests, capacity);
     const next = new Map<number, NoticeSpace>();
@@ -52,7 +52,7 @@ export class NoticeAllocator {
       const current = next.get(request.id);
       if (current) {
         // Restore clipped text without displacing another notification.
-        if (capacity > this.capacity && current.width < request.width) {
+        if (current.width < request.width && (capacity > this.capacity || requests.some(r => r.id === request.id && r.changed))) {
           const index = occupied.indexOf(current);
           const width = Math.min(request.width, limit(index + 1) - current.right);
           if (width > current.width) {
@@ -81,6 +81,15 @@ export class NoticeAllocator {
       if (!best) continue;
       next.set(request.id, best);
       occupied.splice(index, 0, best);
+    }
+    // Keep the most recent action visible even on a phone full of passive status reads.
+    if (foreground != null && !next.has(foreground)) {
+      const front = requests.find(r => r.id === foreground);
+      if (front && !front.progress && capacity >= 72) {
+        const width = Math.min(capacity, front.width);
+        for (const [id, slot] of next) if (slot.right < width + noticeGap) next.delete(id);
+        next.set(foreground, { right: 0, width });
+      }
     }
     this.capacity = capacity;
     this.allocations = next;

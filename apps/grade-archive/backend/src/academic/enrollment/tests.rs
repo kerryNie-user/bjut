@@ -214,8 +214,13 @@ async fn site() -> Site {
         .build()
         .unwrap();
     let handle = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    *app.academics.enrollment.access.lock().await =
-        Access::for_test("demo", Session { base, http });
+    *app.academics.enrollment.access.lock().await = Access::for_test(
+        "demo",
+        Session {
+            base,
+            http: http.into(),
+        },
+    );
     Site {
         _tmp: root,
         app,
@@ -600,4 +605,26 @@ async fn invalid_filters_do_not_contact_the_portal() {
         );
     }
     assert_eq!(site.state.lock().index_count, 0);
+}
+
+#[test]
+fn webvpn_tabs_accept_only_one_known_handler_for_the_same_student() {
+    let page = index(1)
+        .replace(
+            "queryCourse(",
+            "var vpn_return;eval(vpn_rewrite_js((function () { queryCourse(",
+        )
+        .replace(
+            "')\">",
+            "') }).toString().slice(14, -2), 1));return vpn_return;\">",
+        );
+    assert!(Index::parse(&page, "demo").unwrap().is_some());
+    assert!(Index::parse(&page, "other").is_err());
+    for invalid in [
+        "other(",
+        "other();queryCourse(",
+        "queryCourse('x');queryCourse(",
+    ] {
+        assert!(Index::parse(&page.replace("queryCourse(", invalid), "demo").is_err());
+    }
 }

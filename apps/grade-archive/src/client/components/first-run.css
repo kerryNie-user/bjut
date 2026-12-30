@@ -1,8 +1,11 @@
 .welcome {
   display: grid;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden auto;
+  overscroll-behavior-x: none;
   padding: 28px 18px;
-  place-items: center;
+  justify-items: center;
+  align-items: safe center;
   --control-height: 45px;
 }
 .welcome .panel {
@@ -25,8 +28,8 @@
   .welcome .panel { animation: welcome-in .42s var(--relief-release); }
   @keyframes welcome-in { from { transform: scale(.975); box-shadow: var(--inset-sm); } }
 }
-.welcome-options { display: flex; align-items: center; justify-content: center; gap: 14px; }
-.welcome-options .welcome-later { margin-inline: 0; }
+.welcome-options { display: flex; align-items: center; justify-content: space-evenly; flex-wrap: wrap; gap: 0 6px; }
+.welcome-options .welcome-later { margin-inline: 0; padding-inline: 5px; }
 .example-badge { display: inline-flex; align-items: center; gap: 14px; color: var(--accent); font-size: 13px; white-space: nowrap; }
 .example-badge a { padding: 7px 13px; background: var(--bg); box-shadow: var(--raised-sm); color: var(--accent); border-radius: var(--control-radius); font-weight: 550; }
 @media (max-width: 510px) { .example-badge { gap: 8px; font-size: 12px; } .example-badge a { padding-inline: 8px; } }

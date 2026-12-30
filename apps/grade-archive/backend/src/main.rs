@@ -35,14 +35,17 @@ mod campus;
 mod changes;
 mod db;
 mod error;
+mod github;
 mod grades;
 mod learning;
 mod network;
 mod platform;
 mod reminders;
+mod scheduler;
 mod settings;
 mod transport;
 mod updates;
+mod webvpn;
 use error::{Error, Result};
 type App = Arc<Server>;
 struct Server {
@@ -51,6 +54,9 @@ struct Server {
     domain: PathBuf,
     account: tokio::sync::Mutex<()>,
     reschedule: tokio::sync::Notify,
+    schedule: scheduler::Service,
+    webvpn: webvpn::Connection,
+    github: github::Service,
     restarting: AtomicBool,
     shutdown: CancellationToken,
     academics: academic::Academic,
@@ -70,6 +76,9 @@ impl Server {
             domain: platform::domain_file(&data),
             account: Default::default(),
             reschedule: Default::default(),
+            schedule: Default::default(),
+            webvpn: Default::default(),
+            github: Default::default(),
             restarting: Default::default(),
             shutdown: CancellationToken::new(),
             academics: Default::default(),
@@ -165,6 +174,9 @@ fn router(app: App, dist: Option<StaticSite>) -> Router {
         )
         .merge(grades::routes())
         .merge(settings::routes())
+        .merge(scheduler::routes())
+        .merge(github::routes())
+        .merge(webvpn::routes())
         .merge(updates::routes())
         .route("/api/changes/take", axum::routing::post(changes::take))
         .merge(academic::routes())
@@ -210,6 +222,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut packaged = false;
     if let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--webvpn-login") => return webvpn::window::open(),
             #[cfg(not(target_os = "macos"))]
             Some("--apply-domain") => {
                 let domain = args.next();
@@ -286,10 +299,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let background = env::var("GRADE_ARCHIVE_DISABLE_BACKGROUND").as_deref() != Ok("1");
     network::start(app.clone(), background);
     if background {
-        updates::start(app.clone());
-        academic::start(app.clone());
-
-        learning::start(app.clone());
+        webvpn::start(app.clone());
+        scheduler::start(app.clone());
+        github::start(app.clone());
         reminders::start(app.clone());
     }
     println!("BJUT {} 127.0.0.1:{port}", env!("CARGO_PKG_VERSION"));

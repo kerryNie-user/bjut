@@ -50,7 +50,13 @@ impl Kind {
 }
 const LINK_LIFETIME: Duration = Duration::from_secs(3600);
 type Destinations = HashMap<String, Url>;
-pub(super) type Links = HashMap<Kind, (Instant, Destinations)>;
+pub(super) type Lists = HashMap<Kind, Listing>;
+
+pub(super) struct Listing {
+    at: Instant,
+    rows: Value,
+    urls: Destinations,
+}
 
 fn read(row: ElementRef<'_>, query: &str) -> String {
     row.select(&selector(query))
@@ -237,12 +243,20 @@ fn parse(
 }
 
 pub(super) async fn list(State(app): State<App>, Input(body): Input) -> Result<Json<Value>> {
-    if !super::strict(&body, &["kind"]) {
+    if !super::strict(&body, &["kind", "cached"])
+        || body.get("cached").is_some_and(|v| !v.is_boolean())
+    {
         return Err(Error::invalid("学习通列表参数无效"));
     }
     let kind = Kind::from(body["kind"].as_str().unwrap_or_default())?;
     let (session, courses, owner) = {
         let inner = app.learning.inner.lock();
+        if body["cached"] == true
+            && let Some(list) = inner.task_lists.get(&kind)
+            && list.at.elapsed() < LINK_LIFETIME
+        {
+            return Ok(Json(list.rows.clone()));
+        }
         (
             inner
                 .session
@@ -254,7 +268,27 @@ pub(super) async fn list(State(app): State<App>, Input(body): Input) -> Result<J
     };
     // Only request the aggregate list. No preview, countdown or exam endpoint is opened on refresh.
     let page = session.text(&Url::parse(kind.source())?, None).await?;
-    let (value, links) = parse(&page, &courses, kind, Utc::now())?;
+    if page.url.host_str() == Some("passport2.chaoxing.com")
+        || page
+            .dom()
+            .select(&selector("form input[type=password]"))
+            .next()
+            .is_some()
+    {
+        return Err(Error::new(401, "LEARNING_EXPIRED", "学习通登录已失效"));
+    }
+    let now = Utc::now();
+    let (mut value, links) = parse(&page, &courses, kind, now)?;
+    if kind == Kind::Work {
+        let today = now
+            .with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
+            .date_naive();
+        value["currentCourseIds"] = json!(super::terms::current_courses(
+            &courses,
+            &app.db,
+            &today.to_string()
+        )?);
+    }
     let mut inner = app.learning.inner.lock();
     if owner != inner.account {
         return Err(Error::conflict("学习通账号已变化"));
@@ -265,18 +299,21 @@ pub(super) async fn list(State(app): State<App>, Input(body): Input) -> Result<J
         crate::reminders::cache_tasks(&app.db.lock(), &library.id, &value["items"])?;
     }
     let created = Instant::now();
-    inner.task_links.insert(kind, (created, links));
+    inner.task_lists.insert(
+        kind,
+        Listing {
+            at: created,
+            rows: value.clone(),
+            urls: links,
+        },
+    );
     let weak = std::sync::Arc::downgrade(&app);
     tokio::spawn(async move {
         tokio::time::sleep(LINK_LIFETIME).await;
         if let Some(app) = weak.upgrade() {
             let mut inner = app.learning.inner.lock();
-            if inner
-                .task_links
-                .get(&kind)
-                .is_some_and(|(at, _)| *at == created)
-            {
-                inner.task_links.remove(&kind);
+            if inner.task_lists.get(&kind).is_some_and(|v| v.at == created) {
+                inner.task_lists.remove(&kind);
             }
         }
     });
@@ -293,10 +330,10 @@ pub(super) async fn open(
     }
     let inner = app.learning.inner.lock();
     let link = inner
-        .task_links
+        .task_lists
         .get(&kind)
-        .filter(|(at, _)| at.elapsed() < LINK_LIFETIME)
-        .and_then(|(_, urls)| urls.get(&id))
+        .filter(|v| v.at.elapsed() < LINK_LIFETIME)
+        .and_then(|v| v.urls.get(&id))
         .map(|u| u.as_str())
         .unwrap_or(kind.source());
     Ok((

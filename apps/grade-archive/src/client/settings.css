@@ -105,3 +105,8 @@
   .home-settings { grid-template-columns: minmax(0, 1fr); }
   .home-settings .settings-check { justify-self: stretch; min-height: 44px; }
 }
+.site-directory summary { font-size: 13px; font-weight: 550; padding: 9px 12px; border-radius: 11px; box-shadow: var(--raised-sm); }
+.site-directory:is([open], :active) summary { box-shadow: var(--inset-sm); color: var(--accent); }
+.site-directory > div:first-of-type { display: grid; grid-template-columns: repeat(auto-fill,minmax(115px,1fr)); gap: 10px; padding: 14px 0; }
+.site-directory a { display: flex; align-items: center; gap: 4px; padding: 7px; color: var(--accent-dark); font-size: 13px; text-decoration: none; }
+.site-directory a:hover { text-decoration: underline; }

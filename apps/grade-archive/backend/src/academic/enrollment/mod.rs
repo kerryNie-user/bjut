@@ -203,6 +203,28 @@ async fn timetable(State(app): State<App>) -> Result<Json<Value>> {
     load(app, Read::Timetable).await
 }
 
+// Scheduled refresh reads the roster without replacing the current search.
+pub(super) async fn refresh_roster(app: &App) -> Result<()> {
+    let owner = user(app)?;
+    let mut access = app.academics.enrollment.acquire()?;
+    let Some(idx) = access.index(app, &owner).await? else {
+        return Ok(());
+    };
+    let mut snapshot = read(&app.db.lock(), &owner, Some(&idx.term))?;
+    let Some(category) = idx.category(snapshot.search.as_ref().map(|r| r.filter.category)) else {
+        return Ok(());
+    };
+    let Some(tab) = access.tab(&idx, category).await?.filter(|t| t.readable) else {
+        return Ok(());
+    };
+    let roster = access.roster(&tab).await?;
+    snapshot.record_roster(app, &owner, &roster)?;
+    snapshot.notice.clear();
+    snapshot.checked_at = Some(now());
+    snapshot.revision = Uuid::new_v4().to_string();
+    snapshot.save(app, &owner)
+}
+
 async fn load(app: App, request: Read) -> Result<Json<Value>> {
     let owner = user(&app)?;
     // A reconnect joins the same read. A closed tab cannot orphan the result

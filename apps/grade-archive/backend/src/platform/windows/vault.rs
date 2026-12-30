@@ -6,6 +6,8 @@ impl Vault {
         data_dir("GradeArchive").join(match self {
             Self::Academic => "credentials.json",
             Self::Learning => "learning-protected.json",
+            Self::WebVpn => "webvpn-protected.json",
+            Self::Github => "github-protected.json",
         })
     }
     fn entries(self) -> Result<BTreeMap<String, String>> {

@@ -56,7 +56,6 @@ function LoadMore({ revision, paused }: { revision: string; paused: boolean }) {
   useEffect(() => {
     const node = end.current;
     if (!node || paused || failed) return;
-    // The desktop view scrolls in its own layer, phones scroll the document.
     // Require a downward scroll for each batch. Filtering to an empty list
     // must not drain the entire catalog while the button stays visible.
     const layer = node.closest(".view-layer");
@@ -121,10 +120,9 @@ function Catalog({ data }: { data: Enrollment }) {
       </Button>
     </Form>
     {(busy === "search" || busy === "read") && <Loading />}
-    {data.notice && <div className="enroll-notice">{data.notice}{results && " · 上次查询"}</div>}
     {results && <>
       <div className="enroll-search-meta">
-        <span>{categories[results.filter.category]} · {days[results.filter.day]?.label}
+        <span>{data.notice && "上次查询 · "}{categories[results.filter.category]} · {days[results.filter.day]?.label}
           {results.filter.keyword && " · " + results.filter.keyword} · {rows?.length} 个班</span>
         <span title={new Date(results.checkedAt).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai"})}>{stamp(results.checkedAt)}</span>
       </div>
@@ -153,7 +151,11 @@ function Catalog({ data }: { data: Enrollment }) {
 }
 
 export function EnrollmentPage() {
-  const { data, error, refresh } = useEnrollment();
+  const { data, error, refresh, setPageMounted } = useEnrollment();
+  useEffect(() => {
+    setPageMounted(true);
+    return () => setPageMounted(false);
+  }, [setPageMounted]);
   usePageLoading(!data && !error);
   return <section className="enrollment-page" aria-label="自主选课">
     {error && <ErrorState>

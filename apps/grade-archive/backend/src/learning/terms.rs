@@ -4,6 +4,7 @@ use crate::{
     db::{Db, rows},
     json,
 };
+use rusqlite::OptionalExtension;
 use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 
@@ -21,6 +22,7 @@ fn title(name: &str) -> Title {
     let pattern = re!(r"\(([0-9]{4}-[0-9]{4}-[12])\s*(?:全部课堂)?\)");
     let term = pattern.captures(&raw).map(|m| m[1].to_string());
     let no_term = pattern.replace_all(&raw, "");
+    let no_term = re!(r"\s*(?:—+|--+)\s*本科生\s*$").replace(&no_term, "");
     let clean = key(&re!(r"\s+(?:周|星期)[一二三四五六日天]\s*$").replace(&no_term, ""));
     Title {
         raw: key(&raw),
@@ -78,6 +80,56 @@ fn selected_term(name: &str, timetable: &[Reference], grades: &[Reference]) -> O
     }
     only(candidates)
 }
+fn references(db: &Db) -> Result<(Vec<Reference>, Vec<Reference>)> {
+    let refs = |sql: &str| -> Result<Vec<Reference>> {
+        Ok(rows(&db.lock(), sql, [])?
+            .into_iter()
+            .map(|v| {
+                (
+                    title(v["name"].as_str().unwrap_or("")),
+                    v["term_code"].as_str().unwrap_or("").into(),
+                )
+            })
+            .collect())
+    };
+    let timetable = refs(
+        "SELECT DISTINCT l.name,r.term_code FROM timetable_revisions r JOIN timetable_lessons l ON r.id=l.revision_id WHERE r.id IN (SELECT max(id) FROM timetable_revisions GROUP BY term_code)",
+    )?;
+    let grades = refs("SELECT DISTINCT name,term_code FROM courses")?;
+    Ok((timetable, grades))
+}
+
+// A newly published timetable may already be the portal default while classes
+// for the previous term are still running. Use the same dates as the timetable.
+pub fn current_courses(list: &[Course], db: &Db, today: &str) -> Result<Vec<String>> {
+    let dated: Option<String> = db
+        .lock()
+        .query_row(
+            "SELECT code FROM timetable_terms WHERE start_date <= ?1
+         AND julianday(?1) - julianday(start_date) < 7 * max_week
+         ORDER BY code DESC LIMIT 1",
+            [today],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(term) = dated.or(db.get("timetable_current_term")?) else {
+        return Ok(vec![]);
+    };
+    let (timetable, grades) = references(db)?;
+    Ok(list
+        .iter()
+        .filter(|c| {
+            // Course titles from the teacher can explicitly disambiguate repeat classes.
+            title(&c.name)
+                .term
+                .or_else(|| selected_term(&c.name, &timetable, &grades))
+                .as_ref()
+                == Some(&term)
+        })
+        .map(|c| c.id.clone())
+        .collect())
+}
+
 pub fn labels(list: &[Course], db: &Db, suggest: bool) -> Result<(Vec<Value>, Vec<String>)> {
     let mut counts = HashMap::new();
     let titles: Vec<_> = list
@@ -90,21 +142,7 @@ pub fn labels(list: &[Course], db: &Db, suggest: bool) -> Result<(Vec<Value>, Ve
         .collect();
     let mut selected = Vec::new();
     if suggest {
-        let refs = |sql: &str| -> Result<Vec<Reference>> {
-            Ok(rows(&db.lock(), sql, [])?
-                .into_iter()
-                .map(|v| {
-                    (
-                        title(v["name"].as_str().unwrap_or("")),
-                        v["term_code"].as_str().unwrap_or("").into(),
-                    )
-                })
-                .collect())
-        };
-        let timetable = refs(
-            "SELECT DISTINCT l.name,r.term_code FROM timetable_revisions r JOIN timetable_lessons l ON r.id=l.revision_id WHERE r.id IN (SELECT max(id) FROM timetable_revisions GROUP BY term_code)",
-        )?;
-        let grades = refs("SELECT DISTINCT name,term_code FROM courses")?;
+        let (timetable, grades) = references(db)?;
         let matched: Vec<_> = list
             .iter()
             .zip(&titles)
@@ -138,6 +176,39 @@ pub fn labels(list: &[Course], db: &Db, suggest: bool) -> Result<(Vec<Value>, Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn homework_follows_the_teaching_dates_and_original_course_name() {
+        let (_tmp, app) = crate::tests::fixture();
+        let db = &app.db;
+        db.set("timetable_current_term", "2026-2027-2").unwrap();
+        db.lock()
+            .execute_batch(
+                "
+          INSERT INTO timetable_terms VALUES('2026-2027-1',2026,1,'2026-09-07',23,NULL);
+          INSERT INTO timetable_terms VALUES('2026-2027-2',2026,2,'2027-03-01',20,NULL);
+          INSERT INTO timetable_revisions VALUES(1,'2026-2027-1','now','f',NULL,23,1,0,0);
+          INSERT INTO timetable_lessons VALUES(1,'k','算法设计与分析','','','','','',1,1,2,'','');
+        ",
+            )
+            .unwrap();
+        let classes: Vec<_> = [
+            "算法设计与分析——本科生",
+            "语言（2026-2027-2）",
+            "算法设计与分析（2024-2025-1）",
+            "未知",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| Course {
+            id: i.to_string(),
+            name: name.to_string(),
+            ..crate::learning::tests::course()
+        })
+        .collect();
+        assert_eq!(current_courses(&classes, db, "2026-12-30").unwrap(), ["0"]);
+        assert_eq!(current_courses(&classes, db, "2027-03-01").unwrap(), ["1"]);
+    }
+
     #[test]
     fn normalization_keeps_ambiguous_levels_and_terms_unselected() {
         let a = "2025-2026-1";

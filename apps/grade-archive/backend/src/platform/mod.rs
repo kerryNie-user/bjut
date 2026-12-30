@@ -17,6 +17,8 @@ use zeroize::Zeroizing;
 pub enum Vault {
     Academic,
     Learning,
+    WebVpn,
+    Github,
 }
 #[cfg(not(windows))]
 impl Vault {
@@ -24,6 +26,8 @@ impl Vault {
         match self {
             Self::Academic => "cn.local.grade-archive",
             Self::Learning => "cn.local.grade-archive.chaoxing",
+            Self::WebVpn => "cn.local.grade-archive.webvpn",
+            Self::Github => "cn.local.grade-archive.github",
         }
     }
 }

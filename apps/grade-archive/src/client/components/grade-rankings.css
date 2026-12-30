@@ -23,7 +23,7 @@
 .grade-rankings .panel-heading { padding-top: 18px; display: grid; grid-template-columns: 1fr auto auto; gap: 12px; }
 .rank-filters { display: grid; grid-template-columns: 110px 110px 166px; gap: 12px; }
 .rank-filters .choice-select > span { color: inherit; }
-.grade-rankings .rank-cache { font-size: 12px; color: var(--muted); margin: 0 0 12px; }
+.grade-rankings .rank-cache { font-size: 12px; font-weight: 500; color: var(--muted); margin-inline-start: 8px; }
 @container rankings (width > 615px) {
   .grade-rankings :is(th, td):nth-child(2) { text-align: right; }
 }

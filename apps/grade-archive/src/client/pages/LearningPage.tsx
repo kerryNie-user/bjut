@@ -1,10 +1,11 @@
 import { Action, Button, CheckList, PageLink, Panel, SegmentedControl, useToast } from "../components/ui";
 import { clientStorage } from "../runtime";
+import { LearningFolders } from "../components/LearningFolders";
 import { HomeworkList } from "../components/HomeworkList";
 import { usePageLoading } from "../hooks/usePageLoading";
 import { pageCache } from '../page-cache';
 import { z } from 'zod';
-import { directoryId, directoryIds, kindLabels, learningKinds, learningScopes, scopeKinds, toggleKind, type LearningScope } from '../../domain/learning-materials';
+import { directoryId, directoryIds, folderNames, kindLabels, learningKinds, learningScopes, scopeKinds, toggleKind, type LearningScope } from '../../domain/learning-materials';
 import { useStoredValue } from '../hooks/useStoredValue';
 import { ChevronRight, Download, Folder, FolderOpen, ListChecks, Search } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -76,37 +77,43 @@ function CourseFiles({ workTitle, scope, status, course, pendingOnly, disabled, 
   const cacheKey = [status.libraryId, course.id, scope].join(':');
   const cache = scopeKinds[scope].includes('chapters') ? chapterCache : directoryCache;
   const [materials, setMaterials] = useState<LearningMaterials | null>(() => cache.read(cacheKey));
-  const { notify } = useToast();
+  const { notify, begin } = useToast();
   const [readError, setReadError] = useState(false);
   const [reload, setReload] = useState(0);
   const check = scopeCheck(status, course.id, scope);
   const revision = check?.revision;
   const { libraryId } = status;
   const courseId = course.id;
+  const dirs = folderNames(status.preferences?.layout, courseId);
 
   useEffect(() => {
     if (!revision || status.busy) return;
     let alive = true;
+    const finish = begin("materials:" + courseId, "正在读取资料目录", false);
     setReadError(false);
     void learningCall('/materials?' + new URLSearchParams({ courseId, libraryId, scope })).then(data => {
       if (!alive) return;
       const listing = directorySchema.parse(data);
       cache.write(listing, cacheKey);
       setMaterials(listing);
+      finish();
     }).catch(error => {
       if (!alive) return;
       setReadError(true);
-      notify({ kind: 'error', message: error instanceof Error ? error.message : '无法读取资料目录' });
+      finish({ kind: 'error', message: error instanceof Error ? error.message : '无法读取资料目录' });
     });
-    return () => { alive = false; };
-  }, [revision, libraryId, courseId, reload, scope, cache, cacheKey, notify, status.busy]);
+    return () => { alive = false; finish(); };
+  }, [revision, libraryId, courseId, reload, scope, cache, cacheKey, begin, status.busy]);
 
   async function readChapter(key: string) {
+    const finish = begin("chapter:" + courseId, "正在读取章节", false);
     try {
       const data = await learningCall('/reading', { libraryId, courseId, key });
-      return z.object({ text: z.string() }).parse(data).text;
+      const text = z.object({ text: z.string() }).parse(data).text;
+      finish();
+      return text;
     } catch (error) {
-      notify({ kind: 'error', message: error instanceof Error ? error.message : '无法读取章节正文' });
+      finish({ kind: 'error', message: error instanceof Error ? error.message : '无法读取章节正文' });
       throw error;
     }
   }
@@ -120,8 +127,13 @@ function CourseFiles({ workTitle, scope, status, course, pendingOnly, disabled, 
   return <section id={id} className="learning-files" aria-label={`${course.name}资料`}>
     {readError && <Button onClick={() => setReload(value => value + 1)}>重新读取目录</Button>}
     {materials
-      ? <MaterialBrowser workTitle={workTitle} storageKey={`bjut:learning:${libraryId}:${courseId}:${scope}:folders`} materials={materials} disabled={disabled || readError} pendingOnly={pendingOnly}
-          onRead={readChapter} onDownloadSelected={itemKeys => void submit('/download', { courseIds: [courseId], itemKeys, scope })}
+      ? <MaterialBrowser workTitle={workTitle}
+          categoryNames={scope === "materials" ? {} : { 资料: dirs.materials, 作业: dirs.homework, 章节: dirs.chapters }}
+          prefix={scope === "materials" ? dirs.materials : ""}
+          storageKey={`bjut:learning:${libraryId}:${courseId}:${scope}:folders`} materials={materials} disabled={disabled || readError} pendingOnly={pendingOnly}
+          onRead={readChapter}
+          onSaveReading={status.canSaveReading ? key => void submit('/reading/save', { courseId, key }) : undefined}
+          onDownloadSelected={itemKeys => void submit('/download', { courseIds: [courseId], itemKeys, scope })}
           onAction={(item, action) => void fileAction(item, action)} onViewChange={onViewChange} />
       : !readError && <p className="learning-empty" role="status">{revision || check?.checking ? '正在读取目录…' : disabled ? '暂无目录，可在当前任务结束后查询' : '尚未查询'}</p>}
   </section>;
@@ -159,8 +171,9 @@ function CourseRow({ workTitle, scope, course, status, disabled, submit, start, 
             togglePending={() => setView(view === 'pending' ? null : 'pending')} />
         : <span className="course-check">—</span>}
       <div className="learning-course-actions">
-        <Button disabled={disabled} onClick={() => start([course], true)} aria-label={`查询${course.name}${kinds.map(kind => kindLabels[kind]).join('和')}`}><Search size={13} />查询</Button>
-        <Button disabled={disabled} onClick={() => start([course])} aria-label={`下载${course.name}`}><Download size={13} />下载</Button>
+        <LearningFolders course={course} layout={status.preferences?.layout} disabled={disabled} submit={submit} />
+        <Button disabled={disabled || !kinds.length} onClick={() => start([course], true)} aria-label={`查询${course.name}${kinds.map(kind => kindLabels[kind]).join('和')}`}><Search size={13} />查询</Button>
+        <Button disabled={disabled || !kinds.length} onClick={() => start([course])} aria-label={`下载${course.name}`}><Download size={13} />下载</Button>
       </div>
     </div>
     {open && <CourseFiles workTitle={workTitle} key={scope} scope={scope} id={id} status={status} course={course} disabled={disabled} submit={submit}
@@ -234,6 +247,7 @@ function CourseLibrary({ status, disabled, submit }: {
       <CheckList aria-label="查询与下载内容" options={contentOptions} selected={scopeKinds[scope]} disabled={disabled}
         summary={scope === 'all' ? '全部内容' : scopeKinds[scope].map(kind => kindLabels[kind]).join('、') || '选择内容'}
         onToggle={kind => remember(toggleKind(scope, kind))} />
+      <LearningFolders layout={status.preferences?.layout} disabled={disabled} submit={submit} />
     </div>
 
     {!status.loggedIn && <div className="learning-empty" role="status">
@@ -244,7 +258,7 @@ function CourseLibrary({ status, disabled, submit }: {
       {!status.courses.length ? '当前账号暂无可查询的课程' : all ? '没有匹配的课程' : '尚未选择在学课程'}
     </div>}
     {visible.map(course => <CourseRow scope={scope} key={course.id} status={status} course={course}
-      disabled={disabled || scope === 'none'} submit={submit} start={start} />)}
+      disabled={disabled} submit={submit} start={start} />)}
   </Panel>;
 }
 
@@ -256,7 +270,12 @@ export function LearningPage() {
       action: { label: '重试', run: () => window.dispatchEvent(new Event(LEARNING_REFRESH_EVENT)) } });
   }, [notify, pollError]);
   usePageLoading(!status && !pollError);
-  const library = status ?? loadingLibrary;
+  const base = status ?? loadingLibrary;
+  const names = base.preferences?.layout?.courses;
+  const library = !names ? base : { ...base, courses: base.courses.map(course => {
+    const alias = names[course.id]?.name;
+    return alias ? { ...course, name: alias, originalName: course.name } : course;
+  }) };
   const params=new URLSearchParams(location.search);
   const [tab,setTab]=useStoredValue("bjut:learning:view",z.enum(["files","work"]),"files");
   const [focus,setFocus]=useState(()=>({id:params.get("courseId"),workTitle:"",scope:z.enum(learningKinds).safeParse(params.get("scope")).data??"materials"}));
@@ -277,7 +296,7 @@ export function LearningPage() {
         <header className="learning-toolbar"><h3>{focus.workTitle||kindLabels[focus.scope]}</h3><Action className="learning-text-action" onClick={reset}>返回{tab==="work"?"作业清单":"资料目录"}</Action></header>
         <CourseRow workTitle={focus.workTitle} key={course.id+focus.scope} course={course} scope={focus.scope} status={library} disabled={disabled} submit={submit} focused
           start={(_,checkOnly=false)=>void submit("/download",{courseIds:[course.id],scope:focus.scope,checkOnly})}/>
-      </Panel>:tab==="work"?<HomeworkList key={library.libraryId} libraryId={library.libraryId} showFiles={(id,workTitle)=>{
+      </Panel>:tab==="work"?<HomeworkList key={library.libraryId} libraryId={library.libraryId} courses={library.courses} showFiles={(id,workTitle)=>{
         setFocus({id,workTitle,scope:"homework"});
         if(!disabled&&!library.checks?.[directoryId(id,"homework")]?.revision)
           void submit("/download",{courseIds:[id],scope:"homework",checkOnly:true});

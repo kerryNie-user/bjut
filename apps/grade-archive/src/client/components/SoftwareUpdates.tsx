@@ -1,7 +1,8 @@
-import { Button, SettingsSection, useToast } from "./ui";
+import { onRefresh } from "../startup";
+import { Button, SettingsSection, Switch, useToast } from "./ui";
 import { ArrowDownToLine, PackageCheck, RefreshCw, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getUpdateStatus, softwareUpdate, updateCache, type SoftwareStatus, type UpdateAction } from "../api";
+import { getUpdateStatus, setAutoInstall, softwareUpdate, updateCache, type SoftwareStatus, type UpdateAction } from "../api";
 
 function description(data: SoftwareStatus | null) {
   if (!data) return "暂未检查";
@@ -18,7 +19,7 @@ function description(data: SoftwareStatus | null) {
 }
 
 export function SoftwareUpdates() {
-  const { notify } = useToast();
+  const { begin, notify, dismissOperation } = useToast();
   const [status, setStatus] = useState(() => updateCache.read());
   const [sending, setSending] = useState(false);
   const sequence = useRef(0);
@@ -27,6 +28,7 @@ export function SoftwareUpdates() {
   const live = useRef(false);
   const busy = sending || (!!status && status.phase !== "idle");
 
+  const first = useRef(true);
   const refresh = useCallback(async () => {
     const id = ++sequence.current;
     try {
@@ -39,29 +41,41 @@ export function SoftwareUpdates() {
         return;
       }
       if (next.phase === "installing") installing.current = next.current;
-      if (next.phase !== "idle") return;
+      if (next.phase !== "idle") {
+        if (!pending.current && next.phase === "checking") return;
+        if (!pending.current) pending.current = next.phase === "downloading" ? "download" : next.phase === "checking" ? "check" : "install";
+        notify({ operation: "software", kind: "loading", message: description(next) });
+        return;
+      }
       installing.current = null;
-      if (pending.current) {
-        notify(next.error ? { kind: "error", message: next.error }
-          : { kind: "success", message: description(next) });
+      if (pending.current || first.current) {
+        first.current = false;
+        if (pending.current) {
+          notify({ operation: "software", kind: next.error ? "error" : "success", message: next.error || description(next) });
+        }
         pending.current = null;
       }
     } catch {
-      // 安装期间服务会短暂离线，保持上一次的版本和进度。
+      if (live.current && id === sequence.current && !installing.current && (pending.current || first.current)) {
+        notify({ operation: "software", kind: "error", message: "暂时无法读取更新状态" });
+        first.current = false;
+      }
     }
   }, [notify]);
 
   useEffect(() => {
     live.current = true;
     void refresh();
-    return () => { live.current = false; ++sequence.current; };
-  }, [refresh]);
+    return () => { live.current = false; ++sequence.current; if (pending.current || first.current) dismissOperation("software"); };
+  }, [refresh, dismissOperation]);
   useEffect(() => {
     if (sending) return;
+    const unsubscribe = onRefresh("Update", () => void refresh(), true);
     const timer = window.setInterval(() => void refresh(), busy || pending.current ? 850 : 60_000);
     const focus = () => void refresh();
     window.addEventListener("focus", focus);
     return () => {
+      unsubscribe();
       window.clearInterval(timer);
       window.removeEventListener("focus", focus);
     };
@@ -71,14 +85,33 @@ export function SoftwareUpdates() {
     if (busy) return;
     ++sequence.current;
     setSending(true);
+    notify({ operation: "software", foreground: true, kind: "loading", message: action === "check" ? "正在检查更新" : action === "download" ? "正在下载更新" : "正在启动安装" });
     try {
       await softwareUpdate(action, status?.ready ?? null);
       pending.current = action;
       if (action === "install") installing.current = status?.current ?? null;
       await refresh();
     } catch (error) {
-      notify({ kind: "error", message: error instanceof Error ? error.message : "更新失败" });
+      notify({ operation: "software", kind: "error", message: error instanceof Error ? error.message : "更新失败" });
       await refresh();
+    } finally { setSending(false); }
+  }
+
+  async function automatic(enabled: boolean) {
+    if (busy) return;
+    const finish = begin("automatic-update", "正在保存更新设置");
+    const previous = status;
+    if (status) setStatus({ ...status, autoInstall: enabled });
+    ++sequence.current;
+    setSending(true);
+    try {
+      const next = await setAutoInstall(enabled);
+      updateCache.write(next);
+      setStatus(next);
+      finish(enabled ? "已开启自动安装" : "已关闭自动安装");
+    } catch (e) {
+      setStatus(previous);
+      finish({ kind: "error", message: e instanceof Error ? e.message : "更新设置未保存" });
     } finally { setSending(false); }
   }
 
@@ -92,7 +125,7 @@ export function SoftwareUpdates() {
     <div className="update-controls">
       <div className="update-details">
         <strong aria-live="polite">{description(status)}</strong>
-        <span>{checked && "上次检查 " + checked + " · "}每天自动下载</span>
+        {checked && <span>上次检查 {checked}</span>}
       </div>
       <Button disabled={busy} onClick={() => void run("check")}>
         <RefreshCw size={15} className={status?.phase === "checking" ? "spin" : ""} />检查更新
@@ -105,5 +138,6 @@ export function SoftwareUpdates() {
         {showVersion ? "安装 v" + ready : "安装更新"}
       </Button>
     </div>
+    <Switch label="自动安装更新" checked={!!status?.autoInstall} disabled={!status || busy} onChange={enabled => void automatic(enabled)} />
   </SettingsSection>;
 }

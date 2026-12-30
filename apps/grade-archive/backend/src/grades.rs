@@ -273,13 +273,41 @@ async fn sync_runs(State(s): State<App>) -> Result<Json<Vec<Value>>> {
     Ok(Json(runs(&s.db.lock())?))
 }
 
-// Commit the official history, per-account ranking cache and sync status together.
+// A ranking-only retry writes one cache entry and never reimports the transcript.
+pub fn save_rankings(db: &Connection, username: &str, updates: &Value) -> Result<bool> {
+    let mut history = rankings(db, username)?;
+    let mut incomplete = false;
+    for kind in ["preview", "result"] {
+        let cached = history[kind]["rows"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let stale = updates[kind]
+            .as_array()
+            .is_none_or(|a| a.is_empty() && !cached.is_empty());
+        let items = if stale {
+            Value::Array(cached)
+        } else {
+            updates[kind].clone()
+        };
+        history[kind] = json!({"rows":items,"stale":stale});
+        incomplete |= stale;
+    }
+    db::set(
+        db,
+        &format!("grade_rankings:{}", digest(username)),
+        &history.to_string(),
+    )?;
+    Ok(incomplete)
+}
+
+// Manual sync commits the transcript, ranking cache and run state together.
 pub fn replace(
     db: &mut Connection,
     id: i64,
     username: &str,
     mut courses: Vec<Course>,
-    updates: Value,
+    updates: Option<Value>,
 ) -> Result<Value> {
     let tx = db.transaction()?;
     let prior = list(&tx)?
@@ -313,37 +341,21 @@ pub fn replace(
         tx.execute("INSERT INTO courses(id,external_id,dedupe_key,course_code,name,term_code,term_name,score_numeric,score_text,credits,category,inclusion_status,inclusion_source,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             params![c.id,c.external_id,key,c.course_code,c.name,c.term_code,c.term_name,c.score_numeric,c.score_text,c.credits,c.category,c.inclusion_status,c.inclusion_source,c.source])?;
     }
-    let mut history = rankings(&tx, username)?;
-    let mut incomplete = false;
-    for kind in ["preview", "result"] {
-        let cached = history[kind]["rows"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        let stale = updates[kind]
-            .as_array()
-            .is_none_or(|a| a.is_empty() && !cached.is_empty());
-        let items = if stale {
-            Value::Array(cached)
-        } else {
-            updates[kind].clone()
-        };
-        history[kind] = json!({"rows":items,"stale":stale});
-        incomplete |= stale;
-    }
+    let incomplete = match updates.as_ref() {
+        Some(data) => save_rankings(&tx, username, data)?,
+        None => false,
+    };
     crate::changes::grades(&tx, username, &courses)?;
     db::set(&tx, "username", username)?;
-    db::set(
-        &tx,
-        &format!("grade_rankings:{}", digest(username)),
-        &history.to_string(),
-    )?;
     tx.execute("UPDATE sync_runs SET finished_at=CURRENT_TIMESTAMP,status='succeeded',fetched_count=?,inserted_count=?,updated_count=? WHERE id=?",params![courses.len(),courses.len()-updated,updated,id])?;
     let mut result = runs(&tx)?
         .into_iter()
         .find(|r| r["id"] == id)
         .ok_or_else(Error::internal)?;
     result["rankingsIncomplete"] = incomplete.into();
+    if updates.as_ref().is_some_and(|data| data["denied"] == true) {
+        result["rankingsDenied"] = true.into();
+    }
     tx.commit()?;
     Ok(result)
 }

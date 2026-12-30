@@ -3,6 +3,7 @@ export type { LearningFile, LearningMaterials, LearningFileAction } from '../dom
 export interface LearningCourse {
   id: string;
   name: string;
+  originalName?: string | undefined;
 }
 
 export interface LearningCheck {
@@ -34,6 +35,7 @@ export interface LearningJob {
 }
 
 export interface LearningStatus {
+  canSaveReading?: boolean;
   preferences?: import('../domain/learning-materials').LearningPreferences;
   checks?: Record<string, LearningCheck>;
   loggedIn: boolean;

@@ -17,8 +17,8 @@ const statusLabel: Readonly<Record<InclusionStatus, string>> = { included: "计�
 const statusOptions = Object.entries(statusLabel).map(([value, label]) => ({ value, label }));
 
 export function CoursesPage() {
-  const { state, reload } = useApiQuery(getCourses, snapshots.courses);
-  const { notify } = useToast();
+  const { state, reload } = useApiQuery(getCourses, snapshots.courses, "成绩明细");
+  const { begin } = useToast();
   const [testing, setTesting] = useState(() => new URLSearchParams(location.search).has("trial"));
   function changeMode(active: boolean) {
     setTesting(active);
@@ -62,7 +62,7 @@ export function CoursesPage() {
     return course.termCode === activeTerm && haystack.includes(deferredQuery);
   }), [activeTerm, courses, deferredQuery]);
 
-  function notifyError(error: unknown) {
+  function notifyError(error: unknown, notify: ReturnType<typeof begin>) {
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof ApiError && error.code === "MISSING_CREDENTIALS") {
       notify({ kind: "error", message, action: { label: "去设置", href: "/settings" } });
@@ -76,23 +76,25 @@ export function CoursesPage() {
 
   async function update(id: string, inclusionStatus: InclusionStatus) {
     setSavingId(id);
+    const finish = begin("inclusion:" + id, "正在保存计入状态");
     try {
       await setCourseInclusion(id, inclusionStatus);
-      notify({ kind: "success", message: "计入状态已更新" });
+      finish({ kind: "success", message: "计入状态已更新" });
       reload();
     }
-    catch (error) { notifyError(error); }
+    catch (error) { notifyError(error, finish); }
     finally { setSavingId(null); }
   }
 
   async function synchronize() {
     setSyncing(true);
+    const finish = begin("grades", "正在同步成绩");
     try {
       const result = await startSync();
-      notify({ kind: "success", message: `已同步 ${result.fetchedCount} 门课程` });
+      finish({ kind: "success", message: `已同步 ${result.fetchedCount} 门课程` });
       reload();
     } catch (error) {
-      notifyError(error);
+      notifyError(error, finish);
     } finally {
       setSyncing(false);
     }

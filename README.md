@@ -1,6 +1,6 @@
 # BJUT · 北京工业大学校园助手
 
-查课表和考试、试算加权成绩、看专业排名、按章节下载学习通资料。BJUT 在你的电脑上运行，支持 macOS、Windows 和 Ubuntu。
+查课表和考试、试算加权成绩、看专业排名、找空教室、下载学习通资料。BJUT 在你的电脑上运行，支持 macOS、Windows 和 Ubuntu。
 
 **[下载最新版本](https://github.com/kerryNie-user/bjut/releases/latest)** · [选择安装包](#下载安装) · [反馈问题](https://github.com/kerryNie-user/bjut/issues)
 
@@ -28,11 +28,12 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 ## 从选课到出分
 
 - **查已选课程和教学班。** 在「自主选课」查看已选课表，按课程类别、星期和关键词查班。系统标出已选和冲突课程，选课和退课请在教务系统办理。
+- **找空教室。** 选好校区、教学楼和起止节次，可跨天查找空教室。选定一间教室也能查看整周的占用情况。
 - **查课表和考试。** 按周查看课程，导出整学期的白底黑字课表。教务考试和学习通测验按时间排列，上课和考试可以分别设置系统提醒。
-- **查作业和下载学习通资料。** 按截止时间和提交状态筛选作业。选择资料、作业或章节，再勾选整个文件夹或单个附件。正文可展开阅读或另存，已下载并校验通过的文件会跳过。
+- **查作业和下载学习通资料。** 可切换本学期和全部课程，按提交状态筛选作业。每门课的文件分存到「资料」「作业」「章节」。课程名和子目录名可在本机修改，旧文件默认留在原处。
 - **看成绩和专业排名。** 在培养方案中查看各类课程的学分完成情况。同图比较学期加权、累计加权和专业排名。排名包含通识课，开学时公布的名次显示在上一学期。
 - **读 MY 邮件。** 正文加载成功后，已读状态会同步回 MY 邮箱。同步失败可在邮件里重试。
-- **连校园网。** 在教学区和宿舍之间切换时按需认证，还能查看可用流量、网费余额和套餐。
+- **连校园网。** 在教学区和宿舍之间切换时按需认证，可查看流量与余额、更改套餐或断开在线设备。在「网络」页登录学校 WebVPN 后，可切换支持的校园服务的访问方式。
 
 在「设置 → 首页显示」分别打开或关闭成绩总览、今日安排和近期考试。关掉浏览器再打开，先看到上次成功同步的结果。后台刷新成功后再替换，教务系统暂时连不上时也能看课表和成绩。
 
@@ -52,13 +53,13 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 
 ## 下载安装
 
-下表可直接下载 [v0.5.1](https://github.com/kerryNie-user/bjut/releases/tag/v0.5.1) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
+下表可直接下载 [v0.6.0](https://github.com/kerryNie-user/bjut/releases/tag/v0.6.0) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
 
 | 系统 | 安装包 |
 | --- | --- |
-| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.5.1/BJUT-0.5.1-macOS-arm64.dmg) · [Intel 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.5.1/BJUT-0.5.1-macOS-x64.dmg) |
-| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.5.1/BJUT-0.5.1-Windows-x64.exe) |
-| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.5.1/BJUT-0.5.1-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.5.1/BJUT-0.5.1-Ubuntu-arm64.deb) |
+| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.6.0/BJUT-0.6.0-macOS-arm64.dmg) · [Intel 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.6.0/BJUT-0.6.0-macOS-x64.dmg) |
+| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.6.0/BJUT-0.6.0-Windows-x64.exe) |
+| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.6.0/BJUT-0.6.0-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.6.0/BJUT-0.6.0-Ubuntu-arm64.deb) |
 
 Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubuntu 用户用软件安装程序打开 DEB，或在下载目录运行 `sudo apt install ./文件名.deb`。
 
@@ -72,7 +73,9 @@ Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubu
 
 从旧版升级后，BJUT 首次读取学习通凭据时会尝试迁移，写入系统存储并读回核对后才会替换原文件。**如果迁移失败，`learning/credentials.json` 仍包含明文账号和密码。** 请在「设置 → 学习通账号」里重试。反馈问题时请勿上传数据目录、账号或含个人信息的截图。
 
-同步时应用会连接学校和学习通的服务。后台每天通过 [GitHub Releases](https://github.com/kerryNie-user/bjut/releases) 检查更新，自动下载并校验适合本机的安装包。你可以在「设置 → 软件更新」里单独检查或下载，点击「安装更新」才会安装并重启服务。
+同步时应用会连接学校和学习通的服务。后台在设定的同步时间通过 [GitHub Releases](https://github.com/kerryNie-user/bjut/releases) 检查更新，自动下载并校验适合本机的安装包。你可以在「设置 → 软件更新」里单独检查或下载，默认需要点击「安装更新」才会安装并重启服务。也可以打开「自动安装更新」。
+
+在「设置」里可选择连接 GitHub。「我要许愿」会向本仓库提交公开 Issue，发送失败的内容会留在本机重试。请勿填写个人信息。「为作者点赞」会用你连接的 GitHub 账号给仓库加星。
 
 ## 从源码运行
 

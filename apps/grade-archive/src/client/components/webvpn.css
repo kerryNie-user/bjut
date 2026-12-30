@@ -1,0 +1,16 @@
+.vpn-controls {
+  display: flex;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: var(--control-height);
+}
+.vpn-controls .settings-check { font-size: 14px; font-weight: 600; }
+.vpn-state { font-size: 13px; color: var(--muted); margin-right: auto; }
+.vpn-state[data-state="connected"] { color: var(--success); }
+.vpn-state:is([data-state="expired"], [data-state="offline"]) { color: var(--danger); }
+@media (max-width: 380px) {
+  .vpn-controls { column-gap: 7px; }
+  .vpn-controls .settings-check { font-size: 13px; gap: 7px; }
+  .vpn-controls > button { padding-inline: 8px; }
+}

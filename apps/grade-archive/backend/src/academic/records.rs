@@ -80,7 +80,7 @@ fn checked_page(result: &Value) -> Result<Vec<Course>> {
     }
     Ok(rows)
 }
-pub async fn fetch(s: &Session, user: &str) -> Result<(Vec<Course>, Value)> {
+pub(super) async fn fetch_transcript(s: &Session) -> Result<Vec<Course>> {
     let summary = query(s, None).await?;
     let terms = summary
         .iter()
@@ -99,10 +99,31 @@ pub async fn fetch(s: &Session, user: &str) -> Result<(Vec<Course>, Value)> {
     if expected.len() != summary.len() || actual.len() != detailed.len() || expected != actual {
         return Err(Error::parse());
     }
-    let preview = rankings(s, user, "2").await.ok();
-    let result = rankings(s, user, "1").await.ok();
-    Ok((detailed, json!({"preview":preview,"result":result})))
+    Ok(detailed)
 }
+
+pub(super) async fn fetch_rankings(s: &Session, user: &str) -> Value {
+    let preview = rankings(s, user, "2").await;
+    let result = rankings(s, user, "1").await;
+    let denied = [&preview, &result]
+        .iter()
+        .any(|res| res.as_ref().is_err_and(|e| e.code == "RANKINGS_DENIED"));
+    json!({"preview": preview.ok(), "result": result.ok(), "denied": denied})
+}
+
+fn ranking_page(data: &Value) -> Result<(&Vec<Value>, usize)> {
+    if data
+        .as_str()
+        .is_some_and(|msg| msg.contains("访问") && msg.contains("权限"))
+    {
+        return Err(Error::new(403, "RANKINGS_DENIED", "教务暂未授权查询排名"));
+    }
+    Ok((
+        data["items"].as_array().ok_or_else(Error::parse)?,
+        number(&data["totalCount"])?,
+    ))
+}
+
 const METRICS: [&str; 4] = ["weighted", "average", "weightedGpa", "averageGpa"];
 pub fn valid_rank(v: &Value) -> bool {
     let positive = |x: &Value| x.is_null() || x.as_u64().is_some_and(|n| n > 0);
@@ -187,8 +208,7 @@ async fn rankings(s: &Session, user: &str, kind: &str) -> Result<Vec<Value>> {
                 ],
             )
             .await?;
-        let items = data["items"].as_array().ok_or_else(Error::parse)?;
-        let count = number(&data["totalCount"])?;
+        let (items, count) = ranking_page(&data)?;
         if total.is_some_and(|n| n != count)
             || rows.len() + items.len() > count
             || items.is_empty() && count > 0
@@ -240,6 +260,21 @@ mod tests {
         assert!(parse_grades(&json!({"items":[grade("a","90")],"totalCount":2})).is_err());
         assert!(parse_grades(&json!({"items":[{"kcmc":"缺少关键字段"}]})).is_err());
     }
+    #[test]
+    fn ranking_access_denial_is_not_an_empty_result_or_a_sign_in_failure() {
+        assert_eq!(
+            ranking_page(&json!("没有访问权限!")).unwrap_err().code,
+            "RANKINGS_DENIED"
+        );
+        assert_eq!(
+            ranking_page(&json!("服务器错误")).unwrap_err().code,
+            "PARSER_CHANGED"
+        );
+        assert_eq!(
+            ranking_page(&json!({"items":[],"totalCount":0})).unwrap().1,
+            0
+        );
+    }
     fn example_rank() -> Value {
         json!({"XH":"test","TJLX":"2","XNM":"2026","XQM":"12","CZSJ":"2027-03-01 11:01:03","JQCJ":"92.1","PM":"5","NJZYRS":"100","JQPMBFB":"5%"})
     }
@@ -275,18 +310,18 @@ mod tests {
             id,
             "test",
             new("90"),
-            json!({"preview":[ranking],"result":[]}),
+            Some(json!({"preview":[ranking],"result":[]})),
         )
         .unwrap();
         let id = start(&db);
         let mut duplicate = new("78");
         duplicate.extend(new("70"));
-        assert!(crate::grades::replace(&mut db, id, "test", duplicate, Value::Null).is_err());
+        assert!(crate::grades::replace(&mut db, id, "test", duplicate, None).is_err());
         assert_eq!(
             crate::grades::list(&db).unwrap()[0].score_numeric,
             Some(90.)
         );
-        assert!(crate::grades::replace(&mut db, 999, "other", new("82"), Value::Null).is_err());
+        assert!(crate::grades::replace(&mut db, 999, "other", new("82"), None).is_err());
         assert_eq!(
             crate::db::get(&db, "username").unwrap().as_deref(),
             Some("test")
@@ -300,7 +335,7 @@ mod tests {
             id,
             "test",
             new("96"),
-            json!({"preview":[],"result":null}),
+            Some(json!({"preview":[],"result":null})),
         )
         .unwrap();
         assert_eq!(v["rankingsIncomplete"], true);
@@ -310,5 +345,23 @@ mod tests {
         let saved: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(saved["preview"]["stale"], true);
         assert_eq!(saved["preview"]["rows"][0], ranking);
+        let id = start(&db);
+        crate::grades::replace(&mut db, id, "test", new("97"), None).unwrap();
+        let before = crate::db::get(&db, &format!("grade_rankings:{}", crate::digest("test")))
+            .unwrap()
+            .unwrap();
+        assert_eq!(before, text);
+        let count_runs = || {
+            db.query_row("SELECT COUNT(*) FROM sync_runs", [], |r| r.get::<_, i64>(0))
+                .unwrap()
+        };
+        let attempts = count_runs();
+        let recovered = json!({"preview":[ranking],"result":[]});
+        assert!(!crate::grades::save_rankings(&db, "test", &recovered).unwrap());
+        assert_eq!(attempts, count_runs());
+        assert_eq!(
+            crate::grades::list(&db).unwrap()[0].score_numeric,
+            Some(97.)
+        );
     }
 }

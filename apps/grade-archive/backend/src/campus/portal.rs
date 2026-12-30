@@ -1,10 +1,11 @@
+mod cas;
 use super::{message, unavailable};
+use crate::webvpn::Client;
 use crate::{
     Error, Result, Value, json, now,
-    transport::{client, number, selector, string},
+    transport::{client, number, string},
 };
-use reqwest::{Client, Response};
-use scraper::Html;
+use reqwest::Response;
 use url::Url;
 
 const MY: &str = "https://my.bjut.edu.cn";
@@ -31,29 +32,23 @@ fn next(r: &Response) -> Result<Url> {
         .ok_or_else(unavailable)?;
     r.url().join(loc).map_err(|_| unavailable())
 }
-fn execution(source: &str) -> Result<String> {
-    let doc = Html::parse_document(source);
-    if re!(r#"["']?captcha["']?\s*:\s*true"#).is_match(source)
-        || doc
-            .select(&selector("#loginForm input[name=captcha]"))
-            .next()
-            .is_some()
-    {
-        return Err(Error::auth("统一认证需要验证码，请先在 MY 门户完成验证。"));
-    }
-    doc.select(&selector("#loginForm input[name=execution]"))
-        .next()
-        .and_then(|e| e.attr("value"))
-        .filter(|v| !v.is_empty())
-        .map(str::to_string)
-        .ok_or_else(unavailable)
-}
 fn validate_cas(target: &Url) -> Result<()> {
-    if !at(target, CAS)
-        || target.path() != "/login"
-        || !target
-            .query_pairs()
-            .any(|(k, v)| k == "service" && v == format!("{MY}{CALLBACK}?redirect_url={MY}/"))
+    if !at(target, CAS) || target.path() != "/login" || target.fragment().is_some() {
+        return Err(unavailable());
+    }
+    let mut services = target.query_pairs().filter(|(key, _)| key == "service");
+    let (_, service) = services.next().ok_or_else(unavailable)?;
+    let callback = crate::webvpn::service_link(&service).map_err(|_| unavailable())?;
+    let mut params = callback.query_pairs();
+    let (name, redirect) = params.next().ok_or_else(unavailable)?;
+    let home = crate::webvpn::service_link(&redirect).map_err(|_| unavailable())?;
+    if services.next().is_some()
+        || !at(&callback, MY)
+        || callback.path() != CALLBACK
+        || callback.fragment().is_some()
+        || name != "redirect_url"
+        || params.next().is_some()
+        || home.as_str() != format!("{MY}/")
     {
         return Err(unavailable());
     }
@@ -79,45 +74,40 @@ pub fn trusted_link(link: &str) -> Result<Url> {
     Ok(url)
 }
 impl Portal {
-    pub async fn login(name: &str, pass: &str) -> Result<Self> {
+    pub async fn login(app: &crate::App, name: &str, pass: &str) -> Result<Self> {
         // Keep MY and CAS cookies in separate jars; no automatic form redirects.
-        let my = client(10)?.cookie_store(true).build()?;
-        let cas = client(10)?.cookie_store(true).build()?;
+        let my = Client::campus(app, name, 10).await?;
         let entry = Url::parse_with_params(
             &format!("{MY}{CALLBACK}"),
             [("redirect_url", format!("{MY}/"))],
         )?;
-        let target = next(
-            &my.get(entry)
-                .header("accept-language", "zh-CN,zh;q=0.9")
-                .send()
-                .await?,
-        )?;
+        let first = my
+            .send(my.get(entry).header("accept-language", "zh-CN,zh;q=0.9"))
+            .await
+            .map_err(|e| my.opening_error(e))?;
+        let target = next(&first)?;
+        if my.via_vpn && at(&target, MY) && target.path().starts_with("/page/") {
+            return Ok(Self { my });
+        }
         validate_cas(&target)?;
-        let page = cas
-            .get(target.clone())
-            .header("accept-language", "zh-CN,zh;q=0.9")
-            .send()
-            .await?
-            .error_for_status()?
-            .text()
+        let cas: Client = if my.via_vpn {
+            my.clone()
+        } else {
+            client(10)?.cookie_store(true).build()?.into()
+        };
+        let response = cas
+            .send(
+                cas.get(target.clone())
+                    .header("accept-language", "zh-CN,zh;q=0.9"),
+            )
             .await?;
-        let exec = execution(&page)?;
-        let result = cas
-            .post(target.clone())
-            .header("origin", CAS)
-            .header("referer", target.as_str())
-            .header("accept-language", "zh-CN,zh;q=0.9")
-            .form(&[
-                ("username", name),
-                ("password", pass),
-                ("submit", "LOGIN"),
-                ("type", "username_password"),
-                ("execution", &exec),
-                ("_eventId", "submit"),
-            ])
-            .send()
-            .await?;
+        let result = if response.status().as_u16() == 302 {
+            response
+        } else {
+            let page = cas.normalize(response.error_for_status()?.text().await?);
+            cas.send(cas::submission(&cas, &target, &page, name, pass)?)
+                .await?
+        };
         if result.status().is_server_error() {
             return Err(unavailable());
         }
@@ -135,7 +125,7 @@ impl Portal {
         {
             return Err(Error::auth("请先在 MY 门户完成统一身份认证。"));
         }
-        let final_url = next(&my.get(callback).send().await?)?;
+        let final_url = next(&my.send(my.get(callback)).await?)?;
         if !at(&final_url, MY) {
             return Err(unavailable());
         }
@@ -144,11 +134,13 @@ impl Portal {
     async fn data(&self, path: &str) -> Result<Value> {
         let mut result: Value = self
             .my
-            .get(format!("{MY}/site/{path}"))
-            .header("x-requested-with", "XMLHttpRequest")
-            .header("referer", format!("{MY}/page/site/index"))
-            .header("accept-language", "zh-CN,zh;q=0.9")
-            .send()
+            .send(
+                self.my
+                    .get(format!("{MY}/site/{path}"))
+                    .header("x-requested-with", "XMLHttpRequest")
+                    .header("referer", format!("{MY}/page/site/index"))
+                    .header("accept-language", "zh-CN,zh;q=0.9"),
+            )
             .await?
             .error_for_status()?
             .json()
@@ -185,7 +177,17 @@ impl Portal {
             .into_iter()
             .find(|r| r["id"] == id)
             .ok_or_else(unavailable)?;
-        trusted_link(&string(&row["loginurl"]))
+        trusted_link(&self.my.normalize(string(&row["loginurl"])))
+    }
+    pub(super) async fn browser_link(&self, id: &str) -> Result<Url> {
+        self.my.public_link(self.link(id).await?)
+    }
+    pub(super) fn mail_client(&self) -> Result<Client> {
+        if self.my.via_vpn {
+            Ok(self.my.clone())
+        } else {
+            Ok(client(16)?.build()?.into())
+        }
     }
     pub async fn mail(&self) -> Result<Value> {
         let mut boxes = self.mailboxes().await?;
@@ -197,8 +199,8 @@ impl Portal {
                 .ok_or_else(unavailable)?
                 .remove("loginurl")
                 .unwrap_or_default();
-            let inbox = match trusted_link(&string(&link)) {
-                Ok(login) => message::inbox(&login).await,
+            let inbox = match trusted_link(&self.my.normalize(string(&link))) {
+                Ok(login) => message::inbox(&login, self.mail_client()?).await,
                 Err(e) => Err(e),
             };
             match inbox {
@@ -207,5 +209,34 @@ impl Portal {
             }
         }
         Ok(json!({"checkedAt":now(),"unread":total,"mailboxes":boxes}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_exact_portal_callback_is_valid_inside_gateway_redirects() {
+        let my = "https://webvpn.bjut.edu.cn/https/77726476706e69737468656265737421fdee0f9e2d257c1e7b0c9ce29b5b";
+        for base in [MY, my] {
+            let service = format!("{base}{CALLBACK}?redirect_url={base}/");
+            let login = |service: &str| {
+                Url::parse_with_params(&format!("{CAS}/login"), [("service", service)]).unwrap()
+            };
+            assert!(validate_cas(&login(&service)).is_ok());
+            for invalid in [
+                format!("{service}&extra=x"),
+                format!("{service}other"),
+                service.replace("redirect_url=", "redirect_url=https://other.invalid/"),
+            ] {
+                assert!(validate_cas(&login(&invalid)).is_err());
+            }
+            let mut repeated = login(&service);
+            repeated
+                .query_pairs_mut()
+                .append_pair("service", "https://other.invalid/");
+            assert!(validate_cas(&repeated).is_err());
+        }
     }
 }

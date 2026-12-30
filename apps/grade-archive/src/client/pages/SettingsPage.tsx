@@ -1,19 +1,23 @@
-import { Button, ControlLabel, ErrorState, Input, SettingsSection, Switch, TimeField, useToast } from "../components/ui";
+import { WebVpn } from "../components/WebVpn";
+import { Anchor, Button, Disclosure, DisclosureTitle, ControlLabel, ErrorState, Input, SettingsSection, Switch, TimeField, useToast } from "../components/ui";
+import { useCampusLink } from "../hooks/useCampusLink";
 import { ReminderSettings } from "../components/ReminderSettings";
 import { HomeLayoutSettings } from "../components/HomeLayoutSettings";
+import { GithubFeedback } from "../components/GithubFeedback";
 import { SoftwareUpdates } from "../components/SoftwareUpdates";
 import { AccountForm } from "../components/AccountForm";
 import { LearningAccountSettings } from '../components/LearningAccountSettings';
-import { Globe2, KeyRound, RefreshCw, RotateCw, Clock3 } from "lucide-react";
+import { ArrowUpRight, Globe2, KeyRound, RefreshCw, RotateCw, Clock3 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { getSettings, snapshots, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, startSync } from "../api";
+import { getSettings, snapshots, restartService, saveCredentials, saveLocalDomain, saveSyncSettings, saveWeightedOnly, syncEverything } from "../api";
 import { useApiQuery } from "../hooks/useApiQuery";
 import "../settings.css";
 
 export function SettingsPage() {
-  const { state, reload } = useApiQuery(getSettings, snapshots.settings);
-  const { notify } = useToast();
+  const campusLink = useCampusLink();
+  const { state, reload } = useApiQuery(getSettings, snapshots.settings, "设置", null);
+  const { begin } = useToast();
   const initial = state.status === "success" ? state.data : null;
   const [username, setUsername] = useState(initial?.username ?? "");
   const [password, setPassword] = useState("");
@@ -45,12 +49,13 @@ export function SettingsPage() {
 
   async function action(name: string, operation: () => Promise<string>, refresh = true) {
     setBusy(name);
+    const finish = begin("settings-" + name, name === "connect" ? "正在准备同步" : "正在保存设置");
     try {
       const message = await operation();
-      notify({ kind: "success", message });
+      finish(message);
       if (refresh) reload();
     }
-    catch (caught) { notify({ kind: "error", message: caught instanceof Error ? caught.message : String(caught) }); }
+    catch (caught) { finish({ kind: "error", message: caught instanceof Error ? caught.message : String(caught) }); }
     finally { setBusy(null); }
   }
 
@@ -72,8 +77,8 @@ export function SettingsPage() {
 
   function synchronizeNow() {
     void action("connect", async () => {
-      const result = await startSync();
-      return `联网成功，已同步 ${result.fetchedCount} 门课程`;
+      await syncEverything();
+      return "";
     }, false);
   }
 
@@ -83,7 +88,7 @@ export function SettingsPage() {
     void action("credentials", async () => {
       await saveCredentials(next.username, next.password);
       setPassword((current) => current === next.password ? "" : current);
-      return "凭据已安全保存，后台正在尝试连接教务系统";
+      return "教务凭据已保存";
     });
   }
 
@@ -119,6 +124,7 @@ export function SettingsPage() {
 
   async function restartLocalService() {
     setBusy("restart");
+    const finish = begin("settings-restart", "正在重启本地服务");
     try {
       const domain = localDomain.trim().toLowerCase();
       if (savedLocalDomain.current !== domain) {
@@ -128,10 +134,10 @@ export function SettingsPage() {
         setLocalDomain(domain);
       }
       const result = await restartService();
-      notify({ kind: "success", message: `服务重启已受理，新地址：${result.url}` });
+      finish("正在打开新地址");
       window.setTimeout(() => window.location.replace(new URL("/settings", `${result.url}/`).href), 0);
     } catch (caught) {
-      notify({
+      finish({
         kind: "error",
         message: caught instanceof Error ? caught.message : String(caught),
         action: { label: "故障恢复", href: "http://127.0.0.1:4319/settings" },
@@ -150,7 +156,6 @@ export function SettingsPage() {
   return <div className="settings-stack" inert={state.status === "loading"} aria-busy={state.status === "loading"}>
     <SettingsSection title="教务凭据" icon={KeyRound} detail={<>
       <span>{hasPassword ? "密码已配置" : "尚未配置密码"}</span>
-      <span>与 MY 邮箱、校园网共用</span>
     </>}>
       <AccountForm name="教务账号" username={username} onUsername={value => { edited.current.add("username"); setUsername(value); }} password={password}
         onPassword={setPassword} saved={hasPassword} busy={busy === "credentials"}
@@ -159,21 +164,36 @@ export function SettingsPage() {
     <LearningAccountSettings />
     <SettingsSection title="自动同步" icon={Clock3}>
       <div className="settings-form">
-        <ControlLabel><span>每日同步时间</span><TimeField value={syncTime} onChange={value => { edited.current.add("sync"); setSyncTime(value); }} /></ControlLabel>
-        <ControlLabel><span>教务系统地址</span>
-          <Input type="url" value={baseUrl} onChange={event => { edited.current.add("sync"); setBaseUrl(event.target.value); }} required />
-        </ControlLabel>
-        <Button variant="primary" disabled={busy !== null || !hasPassword} onClick={synchronizeNow}>
+        <ControlLabel className="wide-field"><span>每日同步时间</span><TimeField value={syncTime} onChange={value => { edited.current.add("sync"); setSyncTime(value); }} /></ControlLabel>
+        <Button variant="primary" disabled={busy !== null} onClick={synchronizeNow}>
           <RefreshCw size={15} className={busy === "connect" ? "spin" : ""} />
-          {busy === "connect" ? "正在联网" : "立即联网同步"}
+          {busy === "connect" ? "正在同步" : "立即同步全部"}
         </Button>
       </div>
       <Switch label="只看计入最终加权" checked={weightedOnly} disabled={busy !== null} onChange={changeWeightedOnly} />
     </SettingsSection>
     <ReminderSettings />
     <HomeLayoutSettings />
-    <SettingsSection title="本地访问" icon={Globe2}
-      detail={<span>{localDomain.trim() && `重启后访问 http://${localDomain.trim().toLowerCase()}`}</span>}>
+    <SettingsSection title="网站与本地访问" icon={Globe2}>
+      <WebVpn />
+      <Disclosure className="site-directory">
+        <DisclosureTitle>常用网站</DisclosureTitle>
+        <div>
+          {[
+            ["教务管理", baseUrl.startsWith("https://") ? baseUrl : "https://jwglxt.bjut.edu.cn/"],
+            ["查询空闲教室", "https://jwglxt.bjut.edu.cn/cdjy/cdjy_cxKxcdlb.html?gnmkdm=N2155"],
+            ["校园门户", "https://my.bjut.edu.cn/"], ["校园邮箱", "https://mail.bjut.edu.cn/"],
+            ["网络自助", "https://jfself.bjut.edu.cn/"], ["WebVPN", "https://webvpn.bjut.edu.cn/"],
+            ["学习通", "https://i.chaoxing.com/"], ["GitHub", "https://github.com/kerryNie-user/bjut"],
+          ].map(([name, url]) => <Anchor key={name} target="_blank" href={campusLink(url!)}>{name}<ArrowUpRight size={14} /></Anchor>)}
+        </div>
+        <div className="settings-form">
+          <ControlLabel className="wide-field"><span>教务系统地址</span>
+            <Input type="url" value={campusLink(baseUrl)} readOnly={campusLink(baseUrl) !== baseUrl}
+              onChange={event => { edited.current.add("sync"); setBaseUrl(event.target.value); }} required />
+          </ControlLabel>
+        </div>
+      </Disclosure>
       <div className="settings-form">
         <ControlLabel className="wide-field"><span>本地域名</span>
           <Input aria-label="本地域名" type="text" value={localDomain} disabled={busy === "localDomain"}
@@ -185,5 +205,6 @@ export function SettingsPage() {
       </div>
     </SettingsSection>
     <SoftwareUpdates />
+    <GithubFeedback key={state.status === "success" ? state.data.username : ""} />
   </div>;
 }

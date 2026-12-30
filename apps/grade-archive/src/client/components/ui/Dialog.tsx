@@ -20,6 +20,7 @@ export function Dialog({
     const node = ref.current!;
     if (typeof node.showModal === "function") node.showModal();
     else node.setAttribute("open", "");
+    document.dispatchEvent(new Event("bjut:dialog-open"));
     node.querySelector<HTMLElement>(".sheet-title h3")?.focus({ preventScroll: true });
     return () => node.close?.();
   }, []);

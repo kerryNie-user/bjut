@@ -7,6 +7,9 @@ export function Input(
 ) {
   return <input {...props} />;
 }
+export function TextArea(props: ComponentPropsWithRef<"textarea">) {
+  return <textarea {...props} />;
+}
 export function Checkbox(props: InputProps) {
   return <input {...props} type="checkbox" />;
 }

@@ -76,7 +76,7 @@ function ReminderRow({
 
 export function ReminderSettings() {
   const { notify } = useToast();
-  const { data, loading, error, reload } = useCachedResource(cache, "", getReminders);
+  const { data, loading, error, reload } = useCachedResource(cache, "", getReminders, true, "提醒设置");
   const [saved, setSaved] = useState<Saved | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState<"save" | "test" | null>(null);
@@ -101,6 +101,7 @@ export function ReminderSettings() {
       return;
     }
     setBusy(test ? "test" : "save");
+    notify({ operation: "reminders", kind: "loading", message: test ? "正在发送测试通知" : "正在保存提醒" });
     try {
       if (test) {
         await campusRequest("/api/reminders/test", {}, z.object({ ok: z.literal(true) }));

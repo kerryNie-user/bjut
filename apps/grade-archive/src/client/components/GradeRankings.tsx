@@ -47,7 +47,7 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
-  const { notify } = useToast();
+  const { begin } = useToast();
   const [latest] = weightedRankings(history);
   const group = history?.[type];
   const rows = (group?.rows ?? []).map(row => ({
@@ -59,14 +59,17 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
 
   async function refresh() {
     setBusy(true);
+    const finish = begin("ranking", "正在查询成绩与排名");
     try {
       const sync = await startSync();
       reload();
-      notify(sync.rankingsIncomplete
+      finish(sync.rankingsDenied
+        ? { kind: "error", message: "教务暂未授权查询排名" }
+        : sync.rankingsIncomplete
         ? { kind: "info", message: "部分排名未能更新，已保留上次记录" }
         : { kind: "success", message: "成绩与排名已同步" });
     } catch (error) {
-      notify({ kind: "error", message: error instanceof Error ? error.message : "同步失败" });
+      finish({ kind: "error", message: error instanceof Error ? error.message : "同步失败" });
     } finally {
       setBusy(false);
     }
@@ -81,7 +84,7 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
     </Action>
     <div id={detailsId} hidden={!expanded} className="rank-details">
       <PanelHeading as="div">
-        <h3>历年成绩排名统计</h3>
+        <h3>历年成绩排名统计{group?.stale && rows.length > 0 && <small className="rank-cache">上次记录</small>}</h3>
         <div className="rank-filters">
           <Select aria-label="排名指标" value={metric} options={options(metrics)}
             onChange={value => setMetric(value as keyof typeof metrics)} />
@@ -96,7 +99,6 @@ export function GradeRankings({ history, semesters, loading, reload }: Props) {
           <RefreshCw size={16} className={busy ? "spin" : ""} />
         </IconButton>
       </PanelHeading>
-      {group?.stale && rows.length > 0 && <p className="rank-cache">显示上次同步的排名</p>}
       {shown.length ? <TableFrame><DataTable aria-label={metrics[metric] + "排名"}>
         <thead><tr>
           <th scope="col">截至学期</th><th scope="col">{metrics[metric]}</th>

@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { prepareUI } from "./protect-ui.mjs";
+import { buildNotificationHelper } from "./macos/build-notification-helper.mjs";
 
 export const project = resolve(import.meta.dirname, "..");
 export function serverBinary(root = project, platform = process.platform) {
@@ -37,6 +38,10 @@ export function buildServer(root = project) {
       "--manifest-path", "backend/Cargo.toml", "--target-dir", "backend/target",
     ], { cwd: root, env, stdio: "inherit" });
     execFileSync(serverBinary(root), ["--verify-ui", output], { stdio: "inherit" });
+    // The local server also looks for the signed notification app beside its binary.
+    if (process.platform === "darwin") {
+      buildNotificationHelper({ root, work, resources: work, app: dirname(serverBinary(root)) });
+    }
     if (existsSync(dist)) renameSync(dist, old);
     try {
       renameSync(output, dist);

@@ -43,6 +43,11 @@ it("polls partial results and exposes a later error instead of leaving a false o
   await act(async () => {});
   await act(async () => vi.advanceTimersByTimeAsync(500));
   expect(hook.result.current.state).toMatchObject({ status: "error", error: { message: "服务不可用" } });
+  fetch.mockResolvedValueOnce(response(online));
+  act(() => hook.result.current.reload());
+  expect(hook.result.current.state.status).toBe("loading");
+  await act(async () => {});
+  expect(hook.result.current.state).toMatchObject({ status: "success", data: online });
 });
 
 it("refreshes when the window regains focus or the device comes online", async () => {
