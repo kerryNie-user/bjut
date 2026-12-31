@@ -1,6 +1,6 @@
 [
-  { "os": "macos-15", "target": "mac", "suffix": "macOS-arm64.dmg" },
-  { "os": "windows-2025", "target": "windows", "suffix": "Windows-x64.exe" },
-  { "os": "ubuntu-24.04", "target": "ubuntu", "suffix": "Ubuntu-amd64.deb" },
-  { "os": "ubuntu-24.04-arm", "target": "ubuntu", "suffix": "Ubuntu-arm64.deb" }
+  { "os": "macos-15", "target": "mac", "suffix": "macOS-arm64.dmg", "browsers": ["webkit"] },
+  { "os": "windows-2025", "target": "windows", "suffix": "Windows-x64.exe", "browsers": [] },
+  { "os": "ubuntu-24.04", "target": "ubuntu", "suffix": "Ubuntu-amd64.deb", "browsers": ["chromium", "webkit"] },
+  { "os": "ubuntu-24.04-arm", "target": "ubuntu", "suffix": "Ubuntu-arm64.deb", "browsers": ["firefox"] }
 ]

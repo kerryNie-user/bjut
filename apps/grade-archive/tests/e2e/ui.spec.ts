@@ -682,9 +682,12 @@ test("首次使用可以先登录 WebVPN，不提交教务密码", async ({ page
 });
 
 test.describe("移动端", () => {
-  test.use({ hasTouch: true, isMobile: true });
+  test.use({
+    hasTouch: true,
+    viewport: { width: 375, height: 690 },
+    isMobile: async ({ browserName }, use) => use(browserName !== "firefox"),
+  });
   test("外框固定，长列表内部滚动后仍可查询其他校区", async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 690 });
     await page.goto("/example/classrooms");
     await expect(page.locator(".room-group li")).toHaveCount(30);
     const shell = page.locator(".sidebar");

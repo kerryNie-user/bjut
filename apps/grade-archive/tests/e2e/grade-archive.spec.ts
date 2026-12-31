@@ -331,7 +331,12 @@ test("总览准备期间圆环不会提前出现在旧页面上", async ({ page 
     weightedOnly: true, weightedAverage: 82, includedCredits: 5, weightedPoints: 410, pendingCount: 0,
     completedCourseCount: 2, totalCourseCount: 2, semesters: [],
   } }));
+  // Pin the 120 ms preparation window while checking the still-hidden destination.
+  const now = Date.now();
+  await page.clock.install({ time: now });
   await page.goto("/courses");
+  await page.getByRole("heading", { name: "成绩明细" }).waitFor();
+  await page.clock.pauseAt(now + 60_000);
   await page.getByRole("link", { name: "总览" }).click();
   const ring = page.locator(".score-dial circle");
   const score = page.locator(".score-face strong");
@@ -341,7 +346,10 @@ test("总览准备期间圆环不会提前出现在旧页面上", async ({ page 
     await expect(page.getByRole("heading", { name: "成绩明细" })).toBeVisible();
     await expect(ring).toHaveCSS("visibility", "hidden");
     await expect(score).toBeHidden();
-  } finally { release(); }
+  } finally {
+    release();
+    await page.clock.resume();
+  }
   await expect(ring).toBeVisible();
   await expect(score).toBeVisible();
   await expect(score).toHaveText("82.00");

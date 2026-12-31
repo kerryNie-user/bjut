@@ -29,11 +29,10 @@ export const timetableMotion: PageMotion = {
     if (source && target) {
       const a = source.getBoundingClientRect();
       const b = target.getBoundingClientRect();
-      const travel = { duration, easing: "cubic-bezier(.29, 0, .2, 1)" };
+      const travel = { duration, easing: "cubic-bezier(.29, 0, .2, 1)", fill: "both" as const };
       const origin = { transformOrigin: "0 0" };
       animations.push(
-        source.animate([{ ...origin, transform: "none" }, { ...origin, transform: mapRect(a, b) }],
-          { ...travel, fill: "forwards" }),
+        source.animate([{ ...origin, transform: "none" }, { ...origin, transform: mapRect(a, b) }], travel),
         target.animate([{ ...origin, transform: mapRect(b, a) }, { ...origin, transform: "none" }], travel),
       );
       if (reveal) {
@@ -74,6 +73,9 @@ export const timetableMotion: PageMotion = {
     const fade = { duration, fill: "both" as const };
     const exit = old.animate([{ opacity: 1 }, { opacity: 1, offset: reveal ? .8 : .38 }, { opacity: 0 }], fade);
     animations.push(exit, next.animate([{ opacity: 0 }, { opacity: 1, offset: reveal ? .25 : .38 }, { opacity: 1 }], fade));
+    // Use one document timestamp for both grids and their masks, including a delayed first paint.
+    const start = document.timeline.currentTime;
+    if (start !== null) for (const animation of animations) animation.startTime = start;
     exit.onfinish = finish;
     window.addEventListener("resize", finish, { once: true });
     return () => {

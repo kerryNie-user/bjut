@@ -1,0 +1,42 @@
+name: Verify published downloads
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  targets:
+    if: github.repository == 'kerryNie-user/bjut' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: plan
+        run: python3 -B tools/ci.py
+  native:
+    needs: targets
+    name: Download (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native
+        with:
+          os: ${{ matrix.os }}
+      - name: Verify anonymous download, hash, signature and client acceptance
+        shell: bash
+        env:
+          SUFFIX: ${{ matrix.suffix }}
+        run: bash tools/check-download.sh current

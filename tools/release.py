@@ -1,13 +1,14 @@
 """BJUT releases. Only committed, checked source goes to CI. Signing stays local."""
 import argparse
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "apps/grade-archive/"
@@ -156,14 +157,18 @@ def unpack(path, name, dest):
     (dest / name).write_bytes(data)
 
 
-def collect(version, head, run_id, cache, dest):
+def collect(version, head, run_id, cache, dest, *, branch=None, sign=True):
     artifacts = api(f"actions/runs/{run_id}/artifacts")["artifacts"]
     require(len(artifacts) == len(PLATFORMS) and {a["name"] for a in artifacts} ==
             {"BJUT-" + os for os in PLATFORMS}, "安装包数量或平台与发布清单不一致")
+    branch = branch or "build/bjut-" + version
     for artifact in artifacts:
         source = artifact["workflow_run"]
         require(not artifact["expired"] and source["head_sha"] == head and source["id"] == run_id
-                and source["head_branch"] == "build/bjut-" + version, "构建包来源不符或已过期")
+                and source["head_branch"] == branch, "构建包来源不符或已过期")
+        require(0 < artifact["size_in_bytes"] <= 140_000_000, "构建压缩包大小异常")
+
+    def download(artifact):
         path = cache / (artifact["name"] + ".zip")
         for delay in (0, 2, 5):
             if matches(path, artifact):
@@ -178,7 +183,12 @@ def collect(version, head, run_id, cache, dest):
                     continue
         require(matches(path, artifact), "构建包摘要不匹配，请重试 " + path.name)
         unpack(path, "BJUT-" + version + "-" + PLATFORMS[artifact["name"][5:]], dest)
+    # Downloads are independent. Writes to the GitHub draft stay serial and resumable.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(download, artifacts))
     packages = [dest / name for name in package_names(version)]
+    if not sign:
+        return packages
     run("node", APP + "scripts/sign-release.mjs", *packages)
     return packages + [dest / (p.name + ".sha256") for p in packages] + [dest / MANIFEST]
 
@@ -301,7 +311,29 @@ def latest_release(release_id, files):
     return None
 
 
-def ship(args):
+def assert_origin():
+    for mode in ([], ["--push"]):
+        url = output("git", "remote", "get-url", *mode, "--all", "origin").removesuffix(".git")
+        require(url in ("https://github.com/" + REPO, "git@github.com:" + REPO), "请核对发布仓库")
+
+
+def verify_artifacts(run_id):
+    """Inspect an existing build without creating a tag, reading the signing key or uploading."""
+    assert_origin()
+    head = output("git", "rev-parse", "HEAD")
+    version = audit(head)
+    build = api(f"actions/runs/{run_id}")
+    branch = build["head_branch"]
+    require(branch == "main" or branch.startswith("build/bjut-"), "请选择主分支或构建分支的任务")
+    require(verified_build(build, head, branch) == run_id, "任务编号不匹配")
+    cache = ROOT / "outputs" / "builds" / str(run_id)
+    dest = cache / "verified"
+    dest.mkdir(exist_ok=True, parents=True)
+    files = collect(version, head, run_id, cache, dest, branch=branch, sign=False)
+    print(f"已验证 {len(files)} 个安装包，未签名、未发布", dest)
+
+
+def ship(args, *, publish_now=False):
     staged = output("git", "write-tree")
     version = audit(staged)
     if not args.build and not args.draft and not args.publish:
@@ -311,13 +343,12 @@ def ship(args):
     if notes:
         body = notes.read_text(encoding="utf-8").strip()
         require(body, "请提供发布说明")
-    require(output("git", "remote", "get-url", "--push", "origin").removesuffix(".git")
-            in ("https://github.com/" + REPO, "git@github.com:" + REPO), "请核对发布仓库")
+    assert_origin()
     tag, branch = "v" + version, "build/bjut-" + version
     start = output("git", "rev-parse", "HEAD")
     main = remote("heads/main")
     if args.commit:
-        require(not args.publish and main == start and staged != output("git", "rev-parse", "HEAD^{tree}"),
+        require((not args.publish or publish_now) and main == start and staged != output("git", "rev-parse", "HEAD^{tree}"),
                 "请在最新 main 基础上暂存本次要发布的文件")
         require(not remote("tags/" + tag) and not remote("heads/" + branch), "该版本已有标签或构建分支")
         run("git", "commit", "-m", args.commit)
@@ -332,7 +363,7 @@ def ship(args):
         return
     if release:
         require(release["target_commitish"] == head and not release["prerelease"], "同名草稿与本提交不一致")
-    if args.publish:
+    if args.publish and not publish_now:
         require(release, "请先生成并核对草稿")
     run_id = ensure_build(head, branch, not args.build)
     if args.build:
@@ -352,11 +383,16 @@ def ship(args):
             print("创建响应异常，正在查找对应草稿", flush=True)
         release = wait_visible(lambda: release_for(tag))
     require(release, "还未找到新草稿，请稍后重试 --draft")
-    missing = (upload_draft if args.draft else draft_files)(release, tag, head, body, files)
+    missing = (upload_draft if args.draft or publish_now else draft_files)(release, tag, head, body, files)
     require(not missing, "草稿缺少文件，请重新执行 --draft")
     print(f"已核对 {len(files)} 个附件", release["html_url"], flush=True)
     if args.publish:
+        # Re-read after the last upload, even if it returned success.
+        current = api(f"releases/{release['id']}")
+        require(current["id"] == release["id"] and not draft_files(current, tag, head, body, files),
+                "草稿已变更，请核对")
         require(remote("heads/main") == main, "main 已更新，请重新检查")
+        require(remote("heads/" + branch) == head, "构建分支已变更，请重新检查")
         run("git", "push", "--atomic", "origin", head + ":refs/heads/main", head + ":refs/tags/" + tag)
         try:
             run("gh", "release", "edit", tag, "-R", REPO, "--draft=false", "--latest")
@@ -366,7 +402,7 @@ def ship(args):
         require(latest, "请核对最新版本")
         print("已发布", latest["html_url"])
         if remote("heads/" + branch) == head:
-            run("git", "push", "origin", "--delete", branch)
+            run("git", "push", "--force-with-lease=refs/heads/" + branch + ":" + head, "origin", "--delete", branch)
 
 
 def main():
@@ -376,12 +412,15 @@ def main():
     parser.add_argument("--summary", default="", help="随 --prepare 写入应用内的更新简介")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--prepare", metavar="VERSION", help="仅更新版本号和下载链接")
+    actions.add_argument("--verify-build", type=int, metavar="RUN_ID", help="只核对指定任务的测试结果和安装包")
     actions.add_argument("--build", action="store_true", help="推送构建分支并显示进度链接")
     actions.add_argument("--draft", type=Path, metavar="NOTES", help="等候构建，校验、签名并上传草稿")
     actions.add_argument("--publish", type=Path, metavar="NOTES", help="核对草稿后发布正式版")
     args = parser.parse_args()
     if args.prepare:
         prepare(args.prepare, args.summary)
+    elif args.verify_build is not None:
+        verify_artifacts(args.verify_build)
     else:
         ship(args)
 
@@ -389,5 +428,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+    except (ValueError, OSError, BadZipFile, subprocess.SubprocessError) as exc:
         sys.exit(str(exc))

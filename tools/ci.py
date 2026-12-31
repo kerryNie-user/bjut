@@ -9,10 +9,10 @@ import release
 
 def previous_run(sha, version):
     branch = "build/bjut-" + version
-    query = f"actions/workflows/{release.WORKFLOW}/runs?branch={branch}&head_sha={sha}"
+    query = f"actions/workflows/{release.WORKFLOW}/runs?head_sha={sha}&event=push"
     try:
         for run in release.api(query)["workflow_runs"]:
-            if run.get("conclusion") == "success":
+            if run.get("head_branch") == branch and run.get("conclusion") == "success":
                 return release.verified_build(run, sha, branch)
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
         print("未能确认同一提交的全部检查，重新运行。")
