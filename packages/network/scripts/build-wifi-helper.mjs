@@ -5,8 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const sourcePath = fileURLToPath(new URL('../native/wifi-helper.swift', import.meta.url));
-const architecture = process.arch === 'arm64' ? 'arm64' : 'x86_64';
-const swiftTarget = architecture + '-apple-macos13.0';
+const swiftTarget = 'arm64-apple-macos13.0';
 const bundleIdentifier = 'cn.edu.bjut.network.wifi-helper';
 const usage = 'BJUT 仅读取当前 Wi-Fi 名称，不采集、上传或保存地理位置。';
 const plist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -27,7 +26,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 `;
 
 export function buildWifiHelper(destination) {
-  if (process.platform !== 'darwin') throw new Error('Wi-Fi 名称授权工具仅支持 macOS');
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Wi-Fi 名称授权工具仅支持 Apple 芯片 Mac');
   const target = resolve(destination);
   if (!target.endsWith('.app')) throw new Error('目标路径必须是 .app');
   const fingerprint = createHash('sha256').update(readFileSync(sourcePath)).update(plist).update(swiftTarget).digest('hex');

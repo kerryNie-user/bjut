@@ -10,8 +10,8 @@ const privateImage = process.argv.includes("--private");
 const output = resolve(project, privateImage ? "../../outputs/private" : "../../outputs/release");
 const manifest = JSON.parse(readFileSync(join(project, "package.json")));
 const version = manifest.version;
-const name = "BJUT-" + version + "-macOS-" + process.arch;
-const target = (process.arch === "arm64" ? "arm64" : "x86_64") + "-apple-macos13.5";
+const name = "BJUT-" + version + "-macOS-arm64";
+const target = "arm64-apple-macos13.5";
 const run = (cmd, args, cwd = project, env = {}) =>
   execFileSync(cmd, args, {
     cwd,
@@ -97,8 +97,8 @@ function installer(work) {
   console.log("已生成", dest);
 }
 
-if (process.platform !== "darwin" || Number(process.versions.node.split(".")[0]) < 24)
-  throw new Error("请在 macOS 使用 Node.js 24 或更高版本构建");
+if (process.platform !== "darwin" || process.arch !== "arm64" || Number(process.versions.node.split(".")[0]) < 24)
+  throw new Error("请在 Apple 芯片 Mac 上使用 ARM64 版 Node.js 24 或更高版本构建");
 const work = mkdtempSync(join(tmpdir(), "bjut-build-"));
 try {
   installer(work);

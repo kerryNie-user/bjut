@@ -15,6 +15,8 @@ export function cleanServerOutput(root) {
 }
 
 export function buildServer(root = project) {
+  if (process.platform === "darwin" && process.arch !== "arm64")
+    throw new Error("请在 Apple 芯片 Mac 上使用 ARM64 版 Node.js 构建");
   const env = { ...process.env };
   // Rust retains source paths in panic locations even when debug symbols are stripped.
   const flags = env.CARGO_ENCODED_RUSTFLAGS?.split("\x1f") ?? env.RUSTFLAGS?.trim().split(/\s+/) ?? [];

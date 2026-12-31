@@ -15,13 +15,10 @@ ENROLLMENT = APP + "backend/src/academic/enrollment/"
 REPO = "kerryNie-user/bjut"
 WORKFLOW = "native-release.yml"
 MANIFEST = "BJUT-release.json"
-PLATFORMS = {
-    "macos-15": "macOS-arm64.dmg",
-    "macos-15-intel": "macOS-x64.dmg",
-    "windows-2025": "Windows-x64.exe",
-    "ubuntu-24.04": "Ubuntu-amd64.deb",
-    "ubuntu-24.04-arm": "Ubuntu-arm64.deb",
-}
+TARGETS = json.loads((ROOT / "tools/platforms.json").read_text(encoding="utf-8"))
+PLATFORMS = {entry["os"]: entry["suffix"] for entry in TARGETS}
+SIGNING_INPUTS = ["tools/release.py", "tools/platforms.json", APP + "scripts/sign-release.mjs",
+                  APP + "package.json", APP + "backend/src/updates/public.pem", APP + "src/domain/release-notes.json"]
 NOTES = APP + "src/domain/release-notes.json"
 VERSION_FILES = [APP + p for p in ("package.json", "backend/Cargo.toml", "backend/Cargo.lock")] + ["README.md", NOTES]
 
@@ -79,8 +76,8 @@ def validate_versions(files):
     return version
 
 
-def prepare(target, summary=""):
-    files = {name: (ROOT / name).read_text(encoding="utf-8") for name in VERSION_FILES}
+def version_files(files, target, summary):
+    files = dict(files)
     old = validate_versions(files)
     require(version_tuple(target) > version_tuple(old), "版本号必须递增")
     package, cargo, lock, readme, notes = VERSION_FILES
@@ -92,7 +89,13 @@ def prepare(target, summary=""):
         files[name] = files[name].replace(marker + f'"{old}"', marker + f'"{target}"')
     files[readme] = files[readme].replace(f"v{old}", f"v{target}").replace(f"BJUT-{old}-", f"BJUT-{target}-")
     require(validate_versions(files) == target, "未更新所有版本号")
-    for name, text in files.items():
+    return files
+
+
+def prepare(target, summary=""):
+    current = {name: (ROOT / name).read_text(encoding="utf-8") for name in VERSION_FILES}
+    old = validate_versions(current)
+    for name, text in version_files(current, target, summary).items():
         (ROOT / name).write_text(text, encoding="utf-8")
     print("版本和下载地址已更新，文件未暂存", old, "→", target)
 
@@ -122,6 +125,11 @@ def audit(tree):
                   tree, "--", "apps", "packages").splitlines()
     require(all(path in {"/api/enrollment/" + item for item in ("search", "events", "more", "timetable")}
                 or (path.startswith("/xsxk/") and "_cx" in path) for path in used), "请检查课程查询以外的接口")
+    # The public UI and data model must also stay query-only.
+    private = subprocess.run(["git", "grep", "-IlE", "-e",
+                              "[抢]课|enrollment_(drafts|jobs|targets)|Enrollment(Draft|Worker)",
+                              tree, "--", "apps", "packages"], cwd=ROOT)
+    require(private.returncode == 1, "请移除查询以外的选课逻辑")
     scan = subprocess.run(["git", "grep", "-IlE", "-e", "-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----", tree, "--"], cwd=ROOT)
     require(scan.returncode == 1, "请检查暂存内容中的私钥")
     print(f"v{version} 版本及公开文件检查通过", flush=True)
@@ -151,7 +159,7 @@ def unpack(path, name, dest):
 def collect(version, head, run_id, cache, dest):
     artifacts = api(f"actions/runs/{run_id}/artifacts")["artifacts"]
     require(len(artifacts) == len(PLATFORMS) and {a["name"] for a in artifacts} ==
-            {"BJUT-" + os for os in PLATFORMS}, "未收齐五个平台的构建包")
+            {"BJUT-" + os for os in PLATFORMS}, "安装包数量或平台与发布清单不一致")
     for artifact in artifacts:
         source = artifact["workflow_run"]
         require(not artifact["expired"] and source["head_sha"] == head and source["id"] == run_id
@@ -180,6 +188,27 @@ def remote(ref):
     return line.split()[0] if line else ""
 
 
+def check_run(build, head, branch):
+    require(build.get("head_sha") == head and build.get("head_branch") == branch
+            and build.get("path") == ".github/workflows/" + WORKFLOW
+            and (build.get("head_repository") or {}).get("full_name") == REPO
+            and build.get("event") in ("push", "workflow_dispatch"), "构建来源与当前提交不符")
+
+
+def check_jobs(jobs):
+    names = {"Public source", "Web and tools"} | {f"Native ({os})" for os in PLATFORMS}
+    require(len(jobs) == len(names) and {job["name"] for job in jobs} == names
+            and all(job["conclusion"] == "success" for job in jobs), "构建任务缺失、跳过或未通过")
+
+
+def verified_build(build, head, branch):
+    check_run(build, head, branch)
+    require(build["status"] == "completed" and build["conclusion"] == "success",
+            "构建未通过，请先检查 Actions")
+    check_jobs(api(f"actions/runs/{build['id']}/jobs")["jobs"])
+    return build["id"]
+
+
 def ensure_build(head, branch, wait):
     existing = remote("heads/" + branch)
     require(existing in ("", head), "该版本的构建分支已指向其他提交")
@@ -193,8 +222,7 @@ def ensure_build(head, branch, wait):
         time.sleep(3)
     require(runs, "尚未找到构建任务，请稍后重新执行")
     build = runs[0]
-    require(build["head_sha"] == head and build["head_branch"] == branch and
-            build["event"] in ("push", "workflow_dispatch"), "构建来源与当前提交不符")
+    check_run(build, head, branch)
     print(build["html_url"], flush=True)
     if not wait:
         return
@@ -202,11 +230,7 @@ def ensure_build(head, branch, wait):
     if build["status"] != "completed":
         run("gh", "run", "watch", str(run_id), "-R", REPO, "--compact", "--exit-status", "--interval", "20")
     result = api(f"actions/runs/{run_id}")
-    require(result["conclusion"] == "success" and result["head_sha"] == head, "构建未通过，请先检查 Actions")
-    jobs = api(f"actions/runs/{run_id}/jobs")["jobs"]
-    require(len(jobs) == len(PLATFORMS) and all(job["conclusion"] == "success" for job in jobs),
-            "有平台未通过测试")
-    return run_id
+    return verified_build(result, head, branch)
 
 
 def release_for(tag):
@@ -313,8 +337,7 @@ def ship(args):
     run_id = ensure_build(head, branch, not args.build)
     if args.build:
         return
-    require(not output("git", "diff", "--name-only", head, "--", APP + "scripts/sign-release.mjs",
-                       APP + "package.json", APP + "backend/src/updates/public.pem", "tools/release.py"),
+    require(not output("git", "diff", "--name-only", head, "--", *SIGNING_INPUTS),
             "签名脚本、版本、公钥或发布工具存在未提交的更改")
     cache = ROOT / "outputs" / "builds" / str(run_id)
     dest = ROOT / "outputs" / "release"
@@ -331,7 +354,7 @@ def ship(args):
     require(release, "还未找到新草稿，请稍后重试 --draft")
     missing = (upload_draft if args.draft else draft_files)(release, tag, head, body, files)
     require(not missing, "草稿缺少文件，请重新执行 --draft")
-    print("已核对 11 个附件", release["html_url"], flush=True)
+    print(f"已核对 {len(files)} 个附件", release["html_url"], flush=True)
     if args.publish:
         require(remote("heads/main") == main, "main 已更新，请重新检查")
         run("git", "push", "--atomic", "origin", head + ":refs/heads/main", head + ":refs/tags/" + tag)

@@ -112,7 +112,7 @@ MY 和校园网账号在 macOS 和 Ubuntu 分别使用 `cn.local.grade-archive.m
 
 服务启动时验证资源包、首页和许可文本，只从内存提供校验过的页面。开发时使用 `pnpm dev`。发布版使用全程序链接优化并剥离符号。离线服务包含解密所需的材料，浏览器也能读取运行中的脚本。请勿把账号、口令或发布签名私钥写入前端。
 
-公开安装包可直接安装，升级时由客户端验证签名清单。需要用口令单独保管安装包时，将五个原包和签名清单放在仓库的 `outputs/release` 目录，在装有 7-Zip 的 Mac 上运行 `pnpm release:private`。脚本逐个核对签名清单中的摘要，再加密生成五个 7z 文件，验证解压结果后写入 `outputs/private` 下的独立目录。各包口令存放在 `~/Library/Application Support/BJUT Build Keys/` 下与该目录同名的文本文件里。请分开保管。
+公开安装包可直接安装，升级时由客户端验证签名清单。需要用口令单独保管安装包时，将四个原包和签名清单放在仓库的 `outputs/release` 目录，在装有 7-Zip 的 Mac 上运行 `pnpm release:private`。脚本逐个核对签名清单中的摘要，再加密生成四个 7z 文件，验证解压结果后写入 `outputs/private` 下的独立目录。各包口令存放在 `~/Library/Application Support/BJUT Build Keys/` 下与该目录同名的文本文件里。请分开保管。
 
 ## 校园与宿舍网络
 

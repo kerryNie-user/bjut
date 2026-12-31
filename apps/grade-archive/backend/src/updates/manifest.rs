@@ -59,7 +59,6 @@ pub fn version(value: &str) -> Result<[u32; 3]> {
 pub fn target() -> Result<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => Ok("macOS-arm64.dmg"),
-        ("macos", "x86_64") => Ok("macOS-x64.dmg"),
         ("windows", "x86_64") => Ok("Windows-x64.exe"),
         ("linux", "x86_64") => Ok("Ubuntu-amd64.deb"),
         ("linux", "aarch64") => Ok("Ubuntu-arm64.deb"),

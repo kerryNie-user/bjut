@@ -8,7 +8,7 @@ export function buildNotificationHelper({ root, work, resources, app }) {
   const bundle = join(app, "BJUT.app");
   const contents = join(bundle, "Contents");
   const output = join(contents, "MacOS", "BJUTNotify");
-  const target = (process.arch === "arm64" ? "arm64" : "x86_64") + "-apple-macos13.5";
+  const target = "arm64-apple-macos13.5";
   const run = (path, args) => execFileSync(path, args, { cwd: root, stdio: "pipe" });
   for (const name of ["MacOS", "Resources"]) mkdirSync(join(contents, name), { recursive: true });
   writeFileSync(

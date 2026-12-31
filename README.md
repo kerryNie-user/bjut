@@ -57,7 +57,7 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 
 | 系统 | 安装包 |
 | --- | --- |
-| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-macOS-arm64.dmg) · [Intel 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-macOS-x64.dmg) |
+| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-macOS-arm64.dmg) |
 | Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-Windows-x64.exe) |
 | Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-Ubuntu-arm64.deb) |
 
@@ -113,8 +113,8 @@ pnpm grades:dev
 | `pnpm --dir apps/grade-archive test:e2e` | 使用 Playwright 在隔离环境测试各页面 |
 | `pnpm release:prepare 0.7.1 --summary "本版的主要变化"` | 更新应用版本和下载链接，保存更新简介 |
 | `pnpm release:check` | 检查暂存的公开文件和版本，详见[发布步骤](apps/grade-archive/README.md#发布步骤) |
-| `pnpm release:mac` | 用 Xcode Command Line Tools 为当前 Mac 构建 DMG |
-| `pnpm release:private` | 在装有 7-Zip 的 Mac 上核验已签名的发布清单，将五个平台的安装包分别加密到 `outputs/private`，每个包使用独立口令 |
+| `pnpm release:mac` | 用 Xcode Command Line Tools 为 Apple 芯片 Mac 构建 DMG |
+| `pnpm release:private` | 在装有 7-Zip 的 Mac 上核验已签名的发布清单，将四个平台的安装包分别加密到 `outputs/private`，每个包使用独立口令 |
 | `pnpm release:mac:private` | 在 `outputs/private` 生成加密 DMG，独立口令保存在 `~/Library/Application Support/BJUT Build Keys/`，请分开保管和传递 |
 | `pnpm release:windows` | 用 Inno Setup 6 构建 Windows x64 安装包 |
 | `pnpm release:ubuntu` | 在 Ubuntu 24.04 上为当前架构构建 DEB |

@@ -30,7 +30,7 @@ verify_local() {
 verify_local
 dbus-run-session -- bash -eu -c '
     openssl rand -hex 16 | gnome-keyring-daemon --unlock --components=secrets
-    cargo test --locked --manifest-path backend/Cargo.toml disposable_vault_roundtrip -- --ignored
+    cargo test --locked --manifest-path backend/Cargo.toml -- --ignored disposable_vault_roundtrip separate_service_roundtrip --test-threads=1
 '
 sudo /usr/lib/bjut/bjut-server --apply-domain bjut.test
 curl -fsS --noproxy '*' http://bjut.test/api/health | jq -e '.status == "ok"'

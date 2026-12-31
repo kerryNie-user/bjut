@@ -1,4 +1,5 @@
 // Run on the release Mac after signing. The public updater continues to use the original installers.
+import targets from "../../../tools/platforms.json" with { type: "json" };
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes, verify } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,9 +18,9 @@ function installers(dir) {
   if (!verify("sha256", bytes, publicKey, Buffer.from(signed.signature, "base64")))
     throw new Error("安装包清单签名无效");
   const release = JSON.parse(bytes);
-  const expected = ["macOS-arm64.dmg", "macOS-x64.dmg", "Windows-x64.exe", "Ubuntu-amd64.deb", "Ubuntu-arm64.deb"];
+  const expected = targets.map(entry => entry.suffix);
   if (release.version !== version || release.assets.length !== expected.length)
-    throw new Error("需要当前版本的五个安装包");
+    throw new Error("需要当前版本的四个安装包");
   return expected.map(suffix => {
     const name = "BJUT-" + version + "-" + suffix;
     const asset = release.assets.find(item => item.name === name);

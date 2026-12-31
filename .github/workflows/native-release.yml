@@ -1,51 +1,87 @@
 name: Native packages
 
 on:
+  pull_request:
+    branches: [main]
   push:
-    branches: ['build/bjut-*']
+    branches: [main, 'build/bjut-*']
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: bjut-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  source:
+    name: Public source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: plan
+        name: Audit the Git tree and select platforms
+        env:
+          GH_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
+        run: python3 -B tools/ci.py
+
+  checks:
+    name: Web and tools
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dependencies
+      - name: Release tooling
+        run: pnpm test:release
+      - name: Types, UI components and unit tests
+        working-directory: apps/grade-archive
+        run: |
+          pnpm typecheck
+          pnpm exec vitest run --exclude tests/reference/credentials/windows.test.ts
+      - name: Packaging and network tests
+        run: |
+          if ! command -v 7zz && ! command -v 7z; then
+            sudo apt-get -o Acquire::Retries=3 update -q
+            sudo apt-get install -y 7zip
+          fi
+          pnpm --dir apps/grade-archive test:scripts
+          pnpm network:test
+
   native:
+    name: Native (${{ matrix.os }})
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: ubuntu
-          - os: ubuntu-24.04-arm
-            target: ubuntu
-          - os: windows-2025
-            target: windows
-          - os: macos-15
-            target: mac
-          - os: macos-15-intel
-            target: mac
+      matrix: ${{ fromJSON(needs.source.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: ./.github/actions/dependencies
+      - name: Restore Rust dependencies and compiled crates
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          node-version: 24
-      - name: Install frontend dependencies
-        run: |
-          npm install -g pnpm@11.9.0
-          pnpm install --frozen-lockfile
-      - name: Check UI types and learning directory behavior
-        if: matrix.os == 'ubuntu-24.04'
-        run: |
-          pnpm release:check
-          pnpm test:release
-          pnpm network:test
-          cd apps/grade-archive
-          pnpm typecheck
-          pnpm exec vitest run src/client/components/MaterialBrowser.test.tsx src/client/pages/{LearningPage,MailPage,NetworkPage,SettingsPage}.test.tsx src/client/page-cache.test.ts
+          workspaces: apps/grade-archive/backend
+          key: ${{ matrix.os }}
+          cache-bin: false
+          cache-workspace-crates: false
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Install Ubuntu tools
         if: runner.os == 'Linux'
         timeout-minutes: 10
@@ -60,27 +96,58 @@ jobs:
           if (!(Test-Path (Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) 'Inno Setup 6\ISCC.exe'))) {
             choco install innosetup -y --no-progress
           }
-      - name: Rust version and native tests
-        run: |
-          rustc -V
-          cargo test --locked --manifest-path apps/grade-archive/backend/Cargo.toml
-      - name: Check Windows DPAPI
+      - name: Rust tests
+        run: cargo test --locked --manifest-path apps/grade-archive/backend/Cargo.toml
+      - name: Check Windows DPAPI and independent accounts
         if: runner.os == 'Windows'
-        run: cargo test --locked --manifest-path apps/grade-archive/backend/Cargo.toml disposable_vault_roundtrip -- --ignored
+        shell: bash
+        run: |
+          cargo test --locked --manifest-path apps/grade-archive/backend/Cargo.toml -- --ignored disposable_vault_roundtrip separate_service_roundtrip --test-threads=1
+          pnpm --dir apps/grade-archive exec vitest run tests/reference/credentials/windows.test.ts
       - name: Build native installer
         run: pnpm release:${{ matrix.target }}
       - name: Verify protected resources and license files
         run: pnpm --dir apps/grade-archive test:protected
-      - name: Verify Ubuntu installation, domain, keyring and removal
+      - name: Test the mounted macOS package and disposable keychain
+        if: runner.os == 'macOS'
+        run: bash apps/grade-archive/scripts/macos/smoke.sh
+      - name: Test Ubuntu installation, keyring, domain and removal
         if: runner.os == 'Linux'
         run: bash apps/grade-archive/scripts/ubuntu/smoke.sh
-      - name: Verify Windows installation, domain, upgrade and removal
+      - name: Test Windows installation, domain, upgrade and removal
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./apps/grade-archive/scripts/windows/smoke.ps1
-      - uses: actions/upload-artifact@v6
+      - name: Verify rollback with a previously signed installer
+        if: github.repository == 'kerryNie-user/bjut'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          export BJUT_PACKAGE_DIR="$RUNNER_TEMP/rollback"
+          mkdir -p "$BJUT_PACKAGE_DIR/manifests"
+          gh release download v0.6.1 --repo "$GITHUB_REPOSITORY" --dir "$BJUT_PACKAGE_DIR" \
+            --pattern 'BJUT-release.json' --pattern "BJUT-0.6.1-$SUFFIX"
+          mv "$BJUT_PACKAGE_DIR/BJUT-release.json" "$BJUT_PACKAGE_DIR/manifests/BJUT-0.6.1.json"
+          cargo test --locked --manifest-path apps/grade-archive/backend/Cargo.toml signed_previous_release_is_offline_only_in_its_own_slot -- --ignored
+      - name: Compare APIs against the reference server
+        if: matrix.os == 'ubuntu-24.04'
+        run: pnpm --dir apps/grade-archive test:compat
+      - name: Test the built server in Chromium, WebKit and Firefox
+        if: matrix.os == 'ubuntu-24.04'
+        working-directory: apps/grade-archive
+        env:
+          BJUT_PREBUILT: '1'
+        run: |
+          pnpm exec playwright install --with-deps chromium webkit firefox
+          pnpm exec playwright test --browser=all --workers=3 --forbid-only --reporter=line
+      - name: Upload verified installer
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: BJUT-${{ matrix.os }}
           path: outputs/release/BJUT-*
           if-no-files-found: error
           retention-days: 7
+          compression-level: 0
+          overwrite: true

@@ -6,10 +6,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const sourcePath = fileURLToPath(new URL('../native/network-watch.swift', import.meta.url));
 const identifier = 'cn.edu.bjut.network.watch';
-const target = `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macos13.0`;
+const target = 'arm64-apple-macos13.0';
 
 export function buildNetworkWatch(destination) {
-  if (process.platform !== 'darwin') throw new Error('网络事件监听器仅支持 macOS');
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('网络事件监听器仅支持 Apple 芯片 Mac');
   const executable = resolve(destination);
   const marker = `${executable}.sha256`;
   const fingerprint = createHash('sha256').update(readFileSync(sourcePath)).update(identifier).update(target).digest('hex');
