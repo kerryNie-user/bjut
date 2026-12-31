@@ -608,6 +608,8 @@ test("许愿先存本机，授权公开提交后断网可重试，只有点赞�
 });
 
 test("套餐与设备二次确认后重新核对，示例操作不接触真实设备", async ({ page }) => {
+  // 北京已进入一月，UTC 仍在十二月。示例预约和下月套餐须指向同一个月。
+  await page.clock.setFixedTime(new Date("2026-12-31T16:00:00Z"));
   await page.goto("/example/network");
   await button(page, "修改套餐").click();
   const dialog = page.getByRole("dialog");

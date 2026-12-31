@@ -231,8 +231,9 @@ const github = { login: null, starred: false, cli: false, latest: null, pending:
 function reservedPlan() {
   const plan = examplePlans.find(x => x.id === examplePlan);
   if (!plan) return null;
-  const d = new Date(checkedAt);
-  return { name: plan.name, status: "已预约", period: new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)).toISOString().slice(0,10) };
+  const start = new Date(today);
+  start.setUTCMonth(start.getUTCMonth() + 1, 1);
+  return { name: plan.name, status: "已预约", period: start.toISOString().slice(0, 10) };
 }
 const response = (data: unknown) => Response.json(data);
 const disabled = () =>
