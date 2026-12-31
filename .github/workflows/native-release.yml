@@ -136,9 +136,11 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then
             args=(--workers=2 --grep-invert @mail-popup)
           fi
+          result=0
           for browser in "${browsers[@]}"; do
-            pnpm exec playwright test --browser="$browser" "${args[@]}" --forbid-only --reporter=line
+            pnpm exec playwright test --browser="$browser" "${args[@]}" --forbid-only --reporter=line || result=1
           done
+          exit "$result"
       - name: Test a separate mail window in desktop WebKit
         if: runner.os == 'macOS'
         working-directory: apps/grade-archive

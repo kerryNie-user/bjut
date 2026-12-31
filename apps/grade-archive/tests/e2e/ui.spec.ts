@@ -238,7 +238,14 @@ test("课表视图和长标题都给通知留出空间，更多列表支持键�
   await expect(page.locator(".toast-region .toast")).toHaveCount(0, {timeout: 8500});
   // Keep the four-second dismissal timer independent of the runner’s rendering speed.
   await page.clock.pauseAt(now + 60_000);
-  const nav = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
+  async function navigate(name: string) {
+    await page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
+    // Lazy-loaded pages may schedule their first animation frame after the click has returned.
+    await expect.poll(async () => {
+      await page.clock.runFor(64);
+      return page.locator(".topbar h2").textContent();
+    }, { intervals: [100, 200, 300] }).toBe(name);
+  }
   const more = page.getByRole("button", { name: /更多通知/ });
   const visible = page.locator(".toast:not([data-queued])");
   const list = page.getByRole("region", { name: "更多通知" });
@@ -252,13 +259,10 @@ test("课表视图和长标题都给通知留出空间，更多列表支持键�
   const fixed = await visible.first().boundingBox();
   const views = (await page.locator(".schedule-views").boundingBox())!;
   expect((await more.boundingBox())!.x).toBeGreaterThan(views.x + views.width);
-  await nav("总览").click();
-  await page.clock.runFor(160);
+  await navigate("总览");
   await expect(visible).toHaveCount(3);
   expect(await visible.first().boundingBox()).toEqual(fixed);
-  await nav("学习通资料").click();
-  await page.clock.runFor(160);
-  await expect(page.locator(".topbar h2")).toHaveText("学习通资料");
+  await navigate("学习通资料");
   await expect(visible).toHaveCount(2);
   expect(await visible.first().boundingBox()).toEqual(fixed);
   const badge = (await page.locator(".example-badge").boundingBox())!;
@@ -273,8 +277,7 @@ test("课表视图和长标题都给通知留出空间，更多列表支持键�
   await more.click();
   await expect(list).toHaveCount(0);
   await more.click();
-  await nav("课表").click();
-  await page.clock.runFor(160);
+  await navigate("课表");
   await expect(list).toHaveCount(0);
   await expect(visible).toHaveCount(2);
   await page.setViewportSize({ width: 1280, height: 750 });
