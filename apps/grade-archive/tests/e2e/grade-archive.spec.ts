@@ -473,13 +473,27 @@ test("首次取数慢时仍能切换并输入，侧栏静止，连点和后退�
   const layers = page.locator("main > .view-stack > .view-layer");
   const phase = (name: string) => page.locator('main > .view-stack > [data-phase="' + name + '"]');
   const navigate = (name: string) => page.getByRole("link", { name, exact: true }).click();
+  // Record the DOM change in the page itself. By the time a slow browser replies
+  // to the test runner the outgoing layer may already have finished its animation.
+  await page.evaluate(`(() => {
+    const stack = document.querySelector("main > .view-stack");
+    const observer = new MutationObserver(() => {
+      const entering = stack.querySelector(':scope > [data-phase="entering"]');
+      if (!entering) return;
+      window.settingsTransition = {
+        view: entering.dataset.view,
+        inert: stack.querySelector(':scope > [data-phase="leaving"]')?.getAttribute("inert"),
+      };
+      observer.disconnect();
+    });
+    observer.observe(stack, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-phase"] });
+  })()`);
   const request = page.waitForRequest("**/api/settings");
   await navigate("设置");
   await request;
   try {
-    // Inspect both layers in a single browser snapshot before the outgoing layer is removed.
-    const entering = page.locator('main > .view-stack:has(> [data-phase="leaving"][inert=""]) > [data-phase="entering"]');
-    await expect(entering).toHaveAttribute("data-view", "/settings", { timeout: 800 });
+    await expect.poll(() => page.evaluate("window.settingsTransition"), { timeout: 800 })
+      .toEqual({ view: "/settings", inert: "" });
     await expect(phase("current")).toHaveAttribute("data-view", "/settings");
     await expect(previous).not.toBeVisible();
     await page.getByText("账号与密码", { exact: true }).click();
