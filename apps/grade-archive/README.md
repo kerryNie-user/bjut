@@ -8,17 +8,56 @@
 
 在「设置 → 软件更新 → 更新简介与回退」可查看随应用保存的版本说明。回退时只下载列表中的正式版本。安装前会复核该版签名清单和安装包，备份数据库到 `updates/backups`，并关闭自动安装更新。旧版和新版的安装包分开保存。回退到 0.6.0 或更早版本时，MY 和校园网会使用教务账号。
 
-发布时使用 `node scripts/sign-release.mjs <安装包路径...>` 生成 `BJUT-release.json` 和各包的校验文件。签名密钥保存在发布机上，由 `BJUT_RELEASE_KEY` 指定文件路径。密钥须与 `backend/src/updates/public.pem` 匹配。将同一版本的清单和安装包一起上传到对应的正式版本。
-
 ## 发布步骤
 
-发布机需要 Git、Python 3.9 或更高版本、Node.js、pnpm 和已登录的 GitHub CLI。签名私钥只放在发布机上。以下命令从仓库根目录执行，文件路径和版本号按实际情况填写。
+### 先练习一次
 
-1. 执行 `pnpm release:prepare 0.7.1 --summary "本版的主要变化"`，用简短的实际更新内容替换示例文字。版本简介会写入 `src/domain/release-notes.json` 和签名清单。用 `git add` 单独暂存要公开的文件，用 `git diff --cached` 检查内容。发布工具不会自动暂存文件。
-2. 执行 `pnpm release:check`。确认无误后执行 `pnpm release:ship --commit "Release BJUT 0.7.1" --draft /path/to/notes.md`。工具会提交暂存文件并把提交推到公开构建分支。GitHub Actions 为五个平台运行测试、生成安装包。发布机核对来源和摘要，签署更新清单，上传共 11 个附件到草稿。
-3. 核对 GitHub 草稿，执行 `pnpm release:ship --publish /path/to/notes.md`。工具会再次核对附件，推送 main 和版本标签，发布正式版并清理本次构建分支。
+想了解页面布局时，可以在 [Native packages](https://github.com/kerryNie-user/bjut/actions/workflows/native-release.yml) 打开最近一次成功的运行。要重新构建远端已有的代码，选「Run workflow」，分支选 `main`。手动按钮不会读取本机尚未推送的内容。点开这次运行，先看 `Public source`，再看 `Web and tools` 和四个 `Native`。六项都通过后，页面底部的 Artifacts 会保留四个压缩包 7 天。这个操作不会发版或推送更新。
 
-只想先启动构建时，可将 `--draft /path/to/notes.md` 换成 `--build`。已有提交时省略 `--commit`。上传中断后用原来的 `--draft` 命令续传，省略提交参数。遇到不同内容的同名附件时会停止。
+浏览器地址最后的数字是运行编号。要在本机核对安装包，先确认 `git rev-parse HEAD` 与运行页面的提交一致，然后在仓库根目录执行 `pnpm release:verify 运行编号`。工具会核对任务来源、压缩包摘要、文件名和安装包内容。文件保存到 `outputs/builds/运行编号/verified`，不会安装。
+
+### 发布新版
+
+发布机需要 Git、Python 3.9 以上、Node.js 24 以上和有仓库写权限的 GitHub CLI（`gh auth status`）。Mac 上双击 [发布.command](../../tools/发布.command) 直接调用 Python。下方的命令行写法还需要 pnpm。签名私钥默认放在发布机的 `~/.config/bjut-release/signing.pem`，也可以用 `BJUT_RELEASE_KEY` 指定文件路径。请勿将私钥放进仓库或云端缓存。
+
+1. 从最新的 `main` 开始。在独立的公开工作区执行 `git status --short`，只用 `git add -- 文件路径` 选入要发布的改动，用 `git diff --cached` 逐项确认。若改动已合入 `main`，暂存区留空即可。公开版保留已选课表和查课，选课操作在教务系统办理。
+2. 在 Mac 上双击 `tools/发布.command`，填写新版本号和一句更新简介。核对预览。直接回车即可退出，版本和文件都保持原样。
+3. 第一次建议输入 `build`。这会提交代码，推送公开构建分支，打印检查地址后退出。此时源码公开，用户尚未收到更新。等六项通过后，再双击同一个文件，输入同一版号，工具会读回原简介。输入带 v 的版本号确认发布。
+4. 熟悉后，可在第一次预览时直接输入带 v 的版本号。工具会等构建通过再签名、上传和发布。签名和上传期间请保持电脑联网，等终端显示发布地址。
+5. 打开 [Releases](https://github.com/kerryNie-user/bjut/releases) 核对版本和简介，再看 [Verify published downloads](https://github.com/kerryNie-user/bjut/actions/workflows/verify-downloads.yml) 的四个平台是否都通过。这个流程用普通用户的下载地址，验证文件、清单签名和客户端能否接受更新。它在正式发布后运行，失败时需查看相应平台的日志。
+
+也可以在仓库根目录用一条命令发布。下例的版本号和简介需要换成本次内容。第一行只预览，可省略。第二行会直接公开发布。想先单独构建时，先把第二行的 `release:publish` 换成 `release:build`，通过后再执行原来的第二行。给正式发布命令追加 `--notes 文件路径` 可以单独写 GitHub 发行说明。
+
+```bash
+pnpm release:plan 0.8.1 --summary "修复课表切换时的显示问题"
+pnpm release:publish 0.8.1 --summary "修复课表切换时的显示问题"
+```
+
+### 构建和签名怎样配合
+
+- **本机选择内容。** 暂存区决定哪些改动进入提交。工具检查公开范围和版本，自动更新应用版本、Rust 清单和锁文件、下载链接、更新简介。每个提交有唯一编号，临时分支 `build/bjut-版本号` 指向本次提交。
+- **GitHub 并行验证。** 合并请求、推送到 `main` 或构建分支、手动运行都会触发检查。网页和工具测试运行一次，各系统分别运行 Rust 测试、临时账号存取、原生打包、安装包检查与旧版回退验证。浏览器测试直接启动本次构建的服务。需要校园内网、本人账号或实体无线网卡的检查仍在现场完成。
+- **缓存节省编译时间。** pnpm 复用下载的依赖，Cargo 复用与平台、工具链和依赖匹配的编译结果。缓存丢失时会重新编译。缓存不代表测试通过。发布成功后，`main` 只有在同一提交已通过该版本构建分支的全部任务时才省略重复构建。
+- **本机确认来源并签名。** 工具核对仓库、提交、工作流、任务和四个安装包。SHA-256 用来判断文件是否变化。发布机用私钥签署包含版本、简介、文件名、大小和摘要的清单，客户端用内置公钥核验签名。私钥留在本机。
+- **公开更新。** 工具先核对草稿里的四个安装包、四份校验文件和一份签名清单，再一起推送 `main` 和版本标签。标签固定本版提交，Release 提供下载和说明。草稿转为正式版后，用户才能通过自动更新获取它。
+
+| 运行环境 | 额外检查 |
+| --- | --- |
+| macOS，Apple 芯片 | 挂载 DMG、检查应用签名和钥匙串、Clippy、WebKit |
+| Windows x64 | 系统凭据、安装、升级和卸载 |
+| Ubuntu 24.04 amd64 | 安装和卸载、接口对照、Chromium 和 WebKit |
+| Ubuntu 24.04 arm64 | 安装和卸载、Firefox |
+
+### 中途出错怎么办
+
+| 现象 | 下一步 |
+| --- | --- |
+| 还没启动构建就报错 | 用 `git status --short` 查看改动，检查版本号、登录权限和签名密钥。不要把整个开发目录加入暂存区。 |
+| GitHub 有红色任务 | 打开失败步骤或执行 `gh run view 运行编号 --log-failed`。若是临时断网，选「Re-run failed jobs」或执行 `gh run rerun 运行编号 --failed`，再用原命令继续。 |
+| 断网、关闭终端或上传中断 | 在原工作区用同一版本号、简介和发行说明继续。工具会复用相同提交的构建，检查草稿并补传缺失文件。已发布的版本不会重发。 |
+| 测试发现代码错误、同名文件内容不同或分支指向其他提交 | 先停止发布，核对提交和差异。改过代码的候选版本需要重新构建，不要覆盖标签或跳过检查。 |
+
+需要先人工验收草稿时，仍可按顺序使用 `pnpm release:prepare`、`pnpm release:check`、`pnpm release:ship --commit "提交信息" --draft 说明文件` 和 `pnpm release:ship --publish 说明文件`。使用这条流程时须自行暂存版本文件。运行 `pnpm release:ship --help` 查看参数。
 
 ## 开发与测试
 

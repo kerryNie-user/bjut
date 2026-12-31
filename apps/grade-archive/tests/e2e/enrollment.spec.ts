@@ -164,8 +164,18 @@ test("周课表与选课双向连续缩放，返回时保留周次", async ({ pa
   const weekly = (await page.locator(".tt-desktop").boundingBox())!;
   await page.evaluate(() => {
     type Rect = { x: number; y: number; width: number; height: number };
-    type Node = { dataset: {phase: string}; querySelector(s: string): Node | null; getBoundingClientRect(): Rect };
+    type Motion = {
+      startTime: number | null; currentTime: number | null; playState: string; playbackRate: number;
+      effect: { getTiming(): {duration: number}; getKeyframes(): {transform?: string}[] };
+    };
+    type Node = {
+      dataset: {phase: string}; querySelector(s: string): Node | null; getBoundingClientRect(): Rect;
+      getAnimations(): Motion[];
+    };
     const w = globalThis as unknown as {
+      MutationObserver: new (cb: () => void) => {
+        observe(node: Node, options: {attributes: true; attributeFilter: string[]}): void;
+      };
       document: { querySelector(s: string): Node | null };
       requestAnimationFrame(cb:()=>void):void;
       layers: string[];
@@ -185,9 +195,33 @@ test("周课表与选课双向连续缩放，返回时保留周次", async ({ pa
           error: Math.max(Math.abs(a.x-b.x), Math.abs(a.y-b.y), Math.abs(a.width-b.width), Math.abs(a.height-b.height)),
         });
       }
-      w.requestAnimationFrame(sample);
     }
-    sample();
+    function frame() { sample(); w.requestAnimationFrame(frame); }
+    frame();
+
+    // A busy runner can miss a whole paint. Also seek both real transforms on the same
+    // timeline, keeping any start-time difference, then restore live playback before paint.
+    new w.MutationObserver(() => {
+      const stack = w.document.querySelector("main > .view-stack[data-shared]");
+      if (!stack) return;
+      const grids = [".tt-desktop", ".class-week"].map(selector =>
+        stack.querySelector(selector)?.getAnimations().find(a => a.effect.getKeyframes().some(k => k.transform)));
+      const [a, b] = grids;
+      if (!a || !b || a.startTime === null || b.startTime === null ||
+          a.playState !== "running" || b.playState !== "running") return;
+      const times = [a.currentTime, b.currentTime] as const;
+      const starts = [a.startTime, b.startTime] as const;
+      try {
+        for (const fraction of [.1, .25, .5, .75, .9]) {
+          const instant = starts[0] + a.effect.getTiming().duration * fraction;
+          a.currentTime = (instant - starts[0]) * a.playbackRate;
+          b.currentTime = (instant - starts[1]) * b.playbackRate;
+          sample();
+        }
+      } finally {
+        [a.currentTime, b.currentTime] = times;
+      }
+    }).observe(w.document.querySelector("main > .view-stack")!, { attributes: true, attributeFilter: ["data-shared"] });
   });
   await button(page, "选课").click();
   const compact = (await page.locator('.view-layer[data-phase="current"] .class-week').boundingBox())!;

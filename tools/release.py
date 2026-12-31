@@ -18,7 +18,7 @@ WORKFLOW = "native-release.yml"
 MANIFEST = "BJUT-release.json"
 TARGETS = json.loads((ROOT / "tools/platforms.json").read_text(encoding="utf-8"))
 PLATFORMS = {entry["os"]: entry["suffix"] for entry in TARGETS}
-SIGNING_INPUTS = ["tools/release.py", "tools/platforms.json", APP + "scripts/sign-release.mjs",
+SIGNING_INPUTS = ["tools/release.py", "tools/publish.py", "tools/platforms.json", APP + "scripts/sign-release.mjs",
                   APP + "package.json", APP + "backend/src/updates/public.pem", APP + "src/domain/release-notes.json"]
 NOTES = APP + "src/domain/release-notes.json"
 VERSION_FILES = [APP + p for p in ("package.json", "backend/Cargo.toml", "backend/Cargo.lock")] + ["README.md", NOTES]
@@ -214,7 +214,7 @@ def check_jobs(jobs):
 def verified_build(build, head, branch):
     check_run(build, head, branch)
     require(build["status"] == "completed" and build["conclusion"] == "success",
-            "构建未通过，请先检查 Actions")
+            f"构建未通过，请检查 https://github.com/{REPO}/actions/runs/{build['id']}")
     check_jobs(api(f"actions/runs/{build['id']}/jobs")["jobs"])
     return build["id"]
 
@@ -300,7 +300,7 @@ def upload_draft(release, tag, head, body, files):
             missing = refresh()
             if path not in missing:
                 break
-        require(path not in missing, f"{path.name} 尚未上传，请用原说明文件重试 --draft")
+        require(path not in missing, f"{path.name} 尚未上传，请用相同版本和说明重试（分步发布使用 --draft）")
     return missing
 
 
@@ -382,9 +382,9 @@ def ship(args, *, publish_now=False):
         except subprocess.CalledProcessError:
             print("创建响应异常，正在查找对应草稿", flush=True)
         release = wait_visible(lambda: release_for(tag))
-    require(release, "还未找到新草稿，请稍后重试 --draft")
+    require(release, "还未找到新草稿，请稍后用原命令重试")
     missing = (upload_draft if args.draft or publish_now else draft_files)(release, tag, head, body, files)
-    require(not missing, "草稿缺少文件，请重新执行 --draft")
+    require(not missing, "草稿缺少文件，请用原说明补传")
     print(f"已核对 {len(files)} 个附件", release["html_url"], flush=True)
     if args.publish:
         # Re-read after the last upload, even if it returned success.

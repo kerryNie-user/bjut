@@ -132,9 +132,19 @@ jobs:
         run: |
           read -ra browsers <<< "$BROWSERS"
           pnpm exec playwright install --with-deps "${browsers[@]}"
+          args=(--workers=3)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            args=(--workers=2 --grep-invert @mail-popup)
+          fi
           for browser in "${browsers[@]}"; do
-            pnpm exec playwright test --browser="$browser" --workers=3 --forbid-only --reporter=line
+            pnpm exec playwright test --browser="$browser" "${args[@]}" --forbid-only --reporter=line
           done
+      - name: Test a separate mail window in desktop WebKit
+        if: runner.os == 'macOS'
+        working-directory: apps/grade-archive
+        env:
+          BJUT_PREBUILT: '1'
+        run: pnpm exec playwright test --browser=webkit --headed --workers=1 --grep @mail-popup --forbid-only --reporter=line
       - name: Upload verified installer
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

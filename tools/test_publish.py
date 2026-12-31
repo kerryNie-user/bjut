@@ -47,6 +47,30 @@ class GateTests(unittest.TestCase):
         with patch.object(r, "api", side_effect=[{"workflow_runs": [build]}, {"jobs": matrix[:-1]}]):
             self.assertIsNone(ci.previous_run(head, "1.0.0"))
 
+    def test_reuse_only_on_main_after_a_matching_release_push(self):
+        sha = "c" * 40
+        with TemporaryDirectory() as tmp:
+            out, summary = Path(tmp) / "out", Path(tmp) / "summary"
+            for event, ref, repo, reuse in [
+                ("push", "refs/heads/main", r.REPO, True),
+                ("workflow_dispatch", "refs/heads/main", r.REPO, False),
+                ("pull_request", "refs/pull/1/merge", r.REPO, False),
+                ("push", "refs/heads/build/bjut-1.0.0", r.REPO, False),
+                ("push", "refs/heads/main", "fork/bjut", False),
+            ]:
+                out.write_text("")
+                summary.write_text("")
+                env = dict(GITHUB_EVENT_NAME=event, GITHUB_REF=ref, GITHUB_REPOSITORY=repo,
+                           GITHUB_OUTPUT=str(out), GITHUB_STEP_SUMMARY=str(summary))
+                with self.subTest(event=event, ref=ref, repo=repo), patch.dict(os.environ, env), \
+                        patch.object(r, "output", return_value=sha), patch.object(r, "audit", return_value="1.0.0"), \
+                        patch.object(ci, "previous_run", return_value=42) as prior:
+                    ci.plan()
+                    self.assertEqual(prior.called, reuse)
+                    self.assertEqual("reuse=true" in out.read_text(), reuse)
+                    self.assertEqual("/runs/42" in summary.read_text(), reuse)
+                    self.assertEqual(json.loads(out.read_text().splitlines()[0][7:])["include"], r.TARGETS)
+
     def test_source_mismatch_stops_before_download_or_signing(self):
         artifacts = [dict(name="BJUT-" + name, expired=False, size_in_bytes=100,
                           workflow_run=dict(id=1, head_sha="wrong", head_branch="build/bjut-1.0.0"))
@@ -203,6 +227,42 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(len(self.uploads), 9)
         self.assertIn(r.MANIFEST, self.uploads)
         self.assertFalse(self.draft["draft"])
+
+    def test_interactive_cancel_cannot_contact_github_or_change_the_version(self):
+        for answer in ("", "yes", "v0.0.1"):
+            with patch("builtins.input", return_value=answer), patch.object(r, "run") as run, \
+                    patch.object(r, "remote") as remote:
+                publish.publish(self.version, "演练", None, interactive=True)
+                run.assert_not_called()
+                remote.assert_not_called()
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.initial)
+        self.assertFalse(self.git("status", "--porcelain"))
+
+    def test_manual_build_is_unsigned_and_release_reuses_its_commit(self):
+        with patch("builtins.input", return_value="build"), patch.object(r, "collect") as collect:
+            publish.publish(self.version, "两步演练", None, interactive=True)
+            collect.assert_not_called()
+        head = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(head, self.initial)
+        self.assertEqual(r.remote("heads/main"), self.initial)
+        self.assertEqual(r.remote("heads/" + self.branch), head)
+        self.assertFalse(r.remote("tags/" + self.tag))
+        self.assertIsNone(self.draft)
+        self.assertFalse(self.uploads)
+        with patch("builtins.input", return_value=self.tag):
+            publish.publish(self.version, "两步演练", None, interactive=True)
+        self.assertEqual(r.remote("heads/main"), head)
+        self.assertEqual(r.remote("tags/" + self.tag), head)
+        self.assertEqual(len(self.uploads), 9)
+
+    def test_edits_during_confirmation_do_not_enter_the_commit(self):
+        def edit(_):
+            (r.ROOT / "README.md").write_text("only on this machine")
+            return self.tag
+        with patch("builtins.input", side_effect=edit), self.assertRaisesRegex(ValueError, "未暂存"):
+            publish.publish(self.version, "演练", None, interactive=True)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.initial)
+        self.assertFalse(r.remote("heads/" + self.branch))
 
     def test_unreviewed_changes_and_extra_routes_do_not_leave_the_machine(self):
         (r.ROOT / r.VERSION_FILES[1]).write_text("unreviewed")

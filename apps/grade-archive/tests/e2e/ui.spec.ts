@@ -230,10 +230,14 @@ test("第二学期开学日期未知也能收起周末，学习通查询和教�
 });
 
 test("课表视图和长标题都给通知留出空间，更多列表支持键盘和外部点击", async ({ page }) => {
+  const now = Date.now();
+  await page.clock.install({ time: now });
   await page.setViewportSize({ width: 1110, height: 750 });
   await page.goto("/example/timetable");
   await expect(page.locator(".tt-desktop, .tt-mobile").filter({ visible:true }).first()).toBeVisible();
   await expect(page.locator(".toast-region .toast")).toHaveCount(0, {timeout: 8500});
+  // Keep the four-second dismissal timer independent of the runner’s rendering speed.
+  await page.clock.pauseAt(now + 60_000);
   const nav = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
   const more = page.getByRole("button", { name: /更多通知/ });
   const visible = page.locator(".toast:not([data-queued])");
@@ -249,9 +253,11 @@ test("课表视图和长标题都给通知留出空间，更多列表支持键�
   const views = (await page.locator(".schedule-views").boundingBox())!;
   expect((await more.boundingBox())!.x).toBeGreaterThan(views.x + views.width);
   await nav("总览").click();
+  await page.clock.runFor(160);
   await expect(visible).toHaveCount(3);
   expect(await visible.first().boundingBox()).toEqual(fixed);
   await nav("学习通资料").click();
+  await page.clock.runFor(160);
   await expect(page.locator(".topbar h2")).toHaveText("学习通资料");
   await expect(visible).toHaveCount(2);
   expect(await visible.first().boundingBox()).toEqual(fixed);
@@ -268,6 +274,7 @@ test("课表视图和长标题都给通知留出空间，更多列表支持键�
   await expect(list).toHaveCount(0);
   await more.click();
   await nav("课表").click();
+  await page.clock.runFor(160);
   await expect(list).toHaveCount(0);
   await expect(visible).toHaveCount(2);
   await page.setViewportSize({ width: 1280, height: 750 });

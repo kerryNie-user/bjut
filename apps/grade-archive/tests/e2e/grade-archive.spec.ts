@@ -111,7 +111,7 @@ test("展开课程和子文件夹后可从全课待下载定位到原文件", as
   await expect(button("指定已有文件 第1章.pdf")).toBeVisible();
 });
 
-test("MY 邮箱按需展开完整正文、未读筛选和新窗口入口", async ({ page }) => {
+test("MY 邮箱按需展开完整正文、未读筛选和新窗口入口", { tag: "@mail-popup" }, async ({ page }) => {
   const key = "x".repeat(32);
   const receivedAt = "2026-12-01T08:30:00+08:00";
   await page.route("**/api/mail", route => route.fulfill({ json: {
@@ -475,8 +475,9 @@ test("首次取数慢时仍能切换并输入，侧栏静止，连点和后退�
   await navigate("设置");
   await request;
   try {
-    await expect(phase("entering")).toHaveAttribute("data-view", "/settings", { timeout: 800 });
-    await expect(phase("leaving")).toHaveAttribute("inert", "");
+    // Inspect both layers in a single browser snapshot before the outgoing layer is removed.
+    const entering = page.locator('main > .view-stack:has(> [data-phase="leaving"][inert=""]) > [data-phase="entering"]');
+    await expect(entering).toHaveAttribute("data-view", "/settings", { timeout: 800 });
     await expect(phase("current")).toHaveAttribute("data-view", "/settings");
     await expect(previous).not.toBeVisible();
     await page.getByText("账号与密码", { exact: true }).click();

@@ -107,12 +107,16 @@ pnpm grades:dev
 <details>
 <summary>测试、打包与源码安装命令</summary>
 
+提交到 `main` 或向它发起合并请求后，[GitHub Actions](https://github.com/kerryNie-user/bjut/actions/workflows/native-release.yml) 会自动测试和打包。在这个页面选择「Run workflow」可以单独构建。维护者在 Mac 上可双击 `tools/发布.command` 发布新版，详见[发布步骤](apps/grade-archive/README.md#发布步骤)。
+
 | 命令 | 用途 |
 | --- | --- |
 | `pnpm check` | 检查类型，运行 Rust、前端、接口兼容性和网络测试，构建生产版本 |
 | `pnpm --dir apps/grade-archive test:e2e` | 使用 Playwright 在隔离环境测试各页面 |
-| `pnpm release:prepare 0.7.1 --summary "本版的主要变化"` | 更新应用版本和下载链接，保存更新简介 |
-| `pnpm release:check` | 检查暂存的公开文件和版本，详见[发布步骤](apps/grade-archive/README.md#发布步骤) |
+| `pnpm release:plan 0.8.1 --summary "本版的主要变化"` | 离线预览公开范围，版本号和简介按实际情况填写 |
+| `pnpm release:build 0.8.1 --summary "本版的主要变化"` | 只推送公开构建分支，打印自动测试地址后退出 |
+| `pnpm release:publish 0.8.1 --summary "本版的主要变化"` | 正式发布。等待云端测试和打包，在本机核验、签名、上传 |
+| `pnpm release:verify 运行编号` | 下载并核对当前提交对应的四个构建包 |
 | `pnpm release:mac` | 用 Xcode Command Line Tools 为 Apple 芯片 Mac 构建 DMG |
 | `pnpm release:private` | 在装有 7-Zip 的 Mac 上核验已签名的发布清单，将四个平台的安装包分别加密到 `outputs/private`，每个包使用独立口令 |
 | `pnpm release:mac:private` | 在 `outputs/private` 生成加密 DMG，独立口令保存在 `~/Library/Application Support/BJUT Build Keys/`，请分开保管和传递 |

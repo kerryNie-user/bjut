@@ -5,6 +5,7 @@
   "packageManager": "pnpm@11.9.0",
   "scripts": {
     "release:plan": "python3 -B tools/publish.py --dry-run",
+    "release:build": "python3 -B tools/publish.py --build-only",
     "release:publish": "python3 -B tools/publish.py",
     "release:verify": "python3 -B tools/release.py --verify-build",
     "release:check": "python3 -B tools/release.py",
