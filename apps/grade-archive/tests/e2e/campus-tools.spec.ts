@@ -13,6 +13,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("示例入口、退出及页面切换均隔离真实缓存和请求", async ({ page }) => {
+  // This single session covers first use, six pages, two dialogs and signing out of demo mode.
+  test.setTimeout(60_000);
   await page.goto("/");
   await button(page, "体验示例").waitFor();
   await page.evaluate(() => localStorage.setItem("bjut:home-layout", "[]"));

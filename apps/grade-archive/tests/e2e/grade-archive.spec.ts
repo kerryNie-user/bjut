@@ -372,7 +372,9 @@ test("学期加权与按学分累计值分开，断网刷新保留上次的数�
   await expect(page.locator(".dashboard-stats dd")).toHaveText(["5", "2 门"]);
   await expect(page.locator(".chart-area circle")).toHaveCount(2);
   await expect(page.locator(".chart-area .recharts-bar-rectangle")).toHaveCount(2);
-  await page.locator(".chart-area circle").last().hover({ force: true });
+  const lastPoint = page.locator(".chart-area circle").last();
+  await expect(lastPoint).toBeVisible();
+  await lastPoint.hover();
   const tooltip = page.locator(".recharts-tooltip-wrapper");
   await expect(tooltip).toContainText(/本学期\s*:\s*90\.00/);
   await expect(tooltip).toContainText(/累计至本学期\s*:\s*82\.00/);

@@ -43,9 +43,9 @@ pnpm release:publish 0.8.1 --summary "修复课表切换时的显示问题"
 
 | 运行环境 | 额外检查 |
 | --- | --- |
-| macOS，Apple 芯片 | 挂载 DMG、检查应用签名和钥匙串、Clippy、WebKit |
+| macOS，Apple 芯片 | 挂载 DMG、检查应用签名和钥匙串、Clippy、WebKit 页面测试和 Chromium 邮箱弹窗测试 |
 | Windows x64 | 系统凭据、安装、升级和卸载 |
-| Ubuntu 24.04 amd64 | 安装和卸载、接口对照、Chromium 和 WebKit |
+| Ubuntu 24.04 amd64 | 安装和卸载、接口对照、Chromium 和 WebKit 全套页面测试（含邮箱弹窗） |
 | Ubuntu 24.04 arm64 | 安装和卸载、Firefox |
 
 ### 中途出错怎么办
