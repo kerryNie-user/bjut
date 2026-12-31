@@ -13,11 +13,20 @@ function Layer({ name, content, phase, activate, finish }: LayerProps) {
     setWaiting(n => n + 1);
     return () => setWaiting(n => n - 1);
   }, []);
+  // Coalesce a fast local read with the first paint. A slow server can never
+  // keep the outgoing route visible. Child renders must not reset the deadline.
+  const latest = useRef(activate);
+  useLayoutEffect(() => { latest.current = activate; }, [activate]);
+  useLayoutEffect(() => {
+    if (phase !== "preparing") return;
+    const deadline = window.setTimeout(() => latest.current(), 120);
+    return () => window.clearTimeout(deadline);
+  }, [phase]);
   useLayoutEffect(() => {
     if (phase !== "preparing" || waiting > 0) return;
-    const frame = window.requestAnimationFrame(activate);
+    const frame = window.requestAnimationFrame(() => latest.current());
     return () => window.cancelAnimationFrame(frame);
-  }, [phase, waiting, activate]);
+  }, [phase, waiting]);
 
   const hidden = phase === "preparing" || phase === "leaving";
   const readiness = phase === "preparing" ? hold : phase === "leaving" ? null : parent;

@@ -1,9 +1,4 @@
-use super::recovery::Recovery;
-use crate::{
-    App, Error, Result, Value,
-    network::portal::{self, failure},
-    platform,
-};
+use crate::{App, Error, Result, Value, platform};
 use std::{
     path::PathBuf,
     process::Stdio,
@@ -12,11 +7,8 @@ use std::{
 };
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
-    time::{sleep, timeout},
+    time::sleep,
 };
-pub async fn restore_network() -> Result<()> {
-    Recovery::recover().await
-}
 async fn watch_once(app: &App) -> Result<()> {
     let path = std::env::var_os("BJUT_NETWORK_WATCH_PATH")
         .map(PathBuf::from)
@@ -79,71 +71,6 @@ pub async fn watch(app: App) {
         tokio::select! {_=app.shutdown.cancelled()=>break,_=sleep(Duration::from_secs(wait))=>()}
         wait = (wait * 2).min(60);
     }
-}
-
-pub async fn retry_login(
-    app: &App,
-    env: &str,
-    name: &str,
-    pw: &str,
-    automatic: bool,
-) -> Result<Value> {
-    if automatic && app.network.paused(env) {
-        return Ok(failure(env, "auto_paused"));
-    }
-    if app.shutdown.is_cancelled() {
-        return Ok(failure(env, "request_failed"));
-    }
-    let recovery = match Recovery::prepare().await {
-        Ok(r) => r,
-        Err(e) => {
-            return Ok(failure(
-                env,
-                if e.code.starts_with("clash_") {
-                    e.code
-                } else {
-                    "clash_prepare_failed"
-                },
-            ));
-        }
-    };
-    // Once a controller change is possible, every exit must wait for restoration.
-    let retry = async {
-        let mut last = failure(env, "request_failed");
-        for wait in [0, 1, 3] {
-            sleep(Duration::from_secs(wait)).await;
-            if automatic && app.network.paused(env) {
-                return failure(env, "auto_paused");
-            }
-            if crate::accounts::Service::Network
-                .username(app)
-                .ok()
-                .as_deref()
-                != Some(name)
-            {
-                break;
-            }
-            if let Ok(reply) = portal::authenticate(env, name, pw).await {
-                let end = !matches!(
-                    reply["code"].as_str(),
-                    Some("portal_busy" | "portal_timeout")
-                );
-                last = reply;
-                if end {
-                    break;
-                }
-            }
-        }
-        last
-    };
-    let outcome = tokio::select! {
-        _=app.shutdown.cancelled()=>failure(env,"request_failed"),
-        r=timeout(Duration::from_secs(50),retry)=>r.unwrap_or_else(|_|failure(env,"request_failed"))
-    };
-    if recovery.restore().await.is_err() {
-        return Ok(failure(env, "clash_restore_failed"));
-    }
-    Ok(outcome)
 }
 
 #[cfg(test)]

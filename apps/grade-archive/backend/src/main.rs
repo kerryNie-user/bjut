@@ -58,6 +58,7 @@ struct Server {
     reschedule: tokio::sync::Notify,
     schedule: scheduler::Service,
     webvpn: webvpn::Connection,
+    campus_routes: transport::campus::Routes,
     github: github::Service,
     restarting: AtomicBool,
     shutdown: CancellationToken,
@@ -81,6 +82,7 @@ impl Server {
             reschedule: Default::default(),
             schedule: Default::default(),
             webvpn: Default::default(),
+            campus_routes: Default::default(),
             github: Default::default(),
             restarting: Default::default(),
             shutdown: CancellationToken::new(),
@@ -102,7 +104,7 @@ fn now() -> String {
 }
 
 async fn guard(State(app): State<App>, req: Request, next: Next) -> Result<Response> {
-    let domain = match std::fs::read_to_string(&app.domain) {
+    let domain = match tokio::fs::read_to_string(&app.domain).await {
         Ok(text) => settings::domain(&text)?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => "bjut.com".into(),
         Err(e) => return Err(e.into()),
@@ -305,7 +307,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         tokio::time::timeout(std::time::Duration::from_secs(15), accounts::migrate(&app)).await,
         Ok(Ok(()))
     ) {
-        eprintln!("账号迁移未完成，请解锁系统凭据库后重启或在设置中单独保存。");
+        eprintln!("账号尚未导入，请解锁后重试，或在设置中重新保存。");
     }
     let router = router(app.clone(), dist);
     let background = env::var("GRADE_ARCHIVE_DISABLE_BACKGROUND").as_deref() != Ok("1");

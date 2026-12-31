@@ -8,7 +8,7 @@ use crate::{
 use axum::{Json, extract::State};
 use scraper::Html;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, time::Instant};
+use std::{collections::HashSet, sync::Arc, time::Instant};
 
 const HOME: &str = "/xsxy/xsxyqk_cxXsxyqkIndex.html?echarts=1&gnmkdm=N105515";
 
@@ -26,6 +26,7 @@ struct Group {
 }
 
 pub(super) struct Snapshot {
+    scope: String,
     owner: String,
     fetched: Instant,
     session: Session,
@@ -220,10 +221,11 @@ pub(super) async fn view(State(app): State<App>, Input(body): Input) -> Result<J
         serde_json::from_value(body).map_err(|_| Error::invalid("培养方案参数无效"))?;
     let mut entry = app.academics.plan.lock().await;
     let user = app.db.username()?;
+    let scope = super::connection_scope(&app)?;
     if req.refresh
         || entry
             .as_ref()
-            .is_none_or(|s| s.owner != user || s.fetched.elapsed().as_secs() > 300)
+            .is_none_or(|s| s.scope != scope || s.fetched.elapsed().as_secs() > 300)
     {
         let (session, owner) = session(&app).await?;
         let (groups, mut profile) = parse(&session.page(HOME).await?, &owner)?;
@@ -240,14 +242,18 @@ pub(super) async fn view(State(app): State<App>, Input(body): Input) -> Result<J
         }
         require_same_account(&app.db.lock(), &owner)?;
         let fetched = Instant::now();
-        *entry = Some(Snapshot {
+        if super::connection_scope(&app)? != scope {
+            return Err(crate::transport::campus::changed());
+        }
+        *entry = Some(Arc::new(Snapshot {
+            scope: scope.clone(),
             owner,
             session,
             groups,
             profile,
             fetched,
             checked_at: now(),
-        });
+        }));
         let weak = std::sync::Arc::downgrade(&app);
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(300)).await;
@@ -259,22 +265,31 @@ pub(super) async fn view(State(app): State<App>, Input(body): Input) -> Result<J
             }
         });
     }
-    let snapshot = entry.as_ref().ok_or_else(Error::missing)?;
+    let snapshot = entry.clone().ok_or_else(Error::missing)?;
+    // Only refreshing the common catalog needs the lock. Each course group
+    // can be read independently, even if another group is slow.
+    drop(entry);
     let result = if let Some(id) = req.group {
         let group = snapshot
             .groups
             .iter()
             .find(|g| g.leaf && g.id == id)
             .ok_or_else(|| Error::invalid("请刷新本人培养方案后选择课程分类"))?;
-        let response = courses(snapshot, group).await;
+        let response = courses(&snapshot, group).await;
         if response.is_err() {
-            entry.take();
+            let mut current = app.academics.plan.lock().await;
+            if current.as_ref().is_some_and(|s| Arc::ptr_eq(s, &snapshot)) {
+                current.take();
+            }
         }
         json!({"group":id,"courses":response?,"checkedAt":now()})
     } else {
         json!({"groups":snapshot.groups,"profile":snapshot.profile,"checkedAt":snapshot.checked_at})
     };
     require_same_account(&app.db.lock(), &user)?;
+    if scope != super::connection_scope(&app)? {
+        return Err(crate::transport::campus::changed());
+    }
     Ok(Json(result))
 }
 

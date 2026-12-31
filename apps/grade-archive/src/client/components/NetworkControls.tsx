@@ -82,7 +82,7 @@ const suggestions: Record<string, [string, string]> = {
   credential_rejected: ["账号或密码被拒绝", "请在设置里核对校园网账号和密码后再登录。"],
   account_suffix_mismatch: ["宿舍账号后缀不匹配", "请检查账号后缀与宿舍运营商是否一致。"],
   portal_not_found: ["未发现校园认证入口", "连接校园或宿舍 Wi-Fi 后再检查。"],
-  setup_required: ["尚未配置凭据", "请先在设置里保存校园网账号和密码。"],
+  setup_required: ["尚未保存账号", "请先在设置里保存校园网账号和密码。"],
   portal_busy: ["认证服务繁忙", "稍后再刷新认证状态。"],
   request_failed: ["无法连接认证服务", "请确认当前网络可访问认证入口，再重试。"],
   portal_http: ["认证服务返回错误", "请在浏览器打开认证入口查看服务状态。"],

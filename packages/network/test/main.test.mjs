@@ -38,7 +38,6 @@ function harness({ probe, probes, credentials = null, loginResult = { success: t
       save: async (value) => { savedState = value; },
       load: async () => savedState,
     },
-    retryLoginImpl: async (operation) => operation(),
     agentManager: {
       installAgent: async () => { calls.push({ adapter: "agent-install" }); },
       uninstallAgent: async () => { calls.push({ adapter: "agent-uninstall" }); },
@@ -116,7 +115,7 @@ test("logs probe context and the authentication request failure reason", async (
     },
     credentials: { username: "student", password: "secret" },
   });
-  h.options.retryLoginImpl = async () => {
+  h.options.campusAdapter.login = async () => {
     throw new Error("Network request failed: timeout");
   };
 

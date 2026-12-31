@@ -61,7 +61,7 @@ impl Vault {
             return Err(Error::new(
                 500,
                 "CREDENTIAL_STORE_ERROR",
-                "请解锁桌面密钥环后重试",
+                "请解锁系统保存的密码后重试",
             ));
         }
         Ok(())

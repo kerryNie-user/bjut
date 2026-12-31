@@ -7,7 +7,6 @@ import * as dorm from "./dorm.mjs";
 import { LoginService } from "./login-service.mjs";
 import { createLogger, errorSummary, redactSecrets, sanitizeLogUrl } from "./log.mjs";
 import { networkErrorCode } from "./protocol.mjs";
-import { retryLogin } from "./retry.mjs";
 import { StateStore } from "./state.mjs";
 import { startWebServer } from "./web-server.mjs";
 import { connectWifi, findPreferredWifi, readWifiSsid } from "./wifi.mjs";
@@ -38,7 +37,6 @@ export async function main(
     campusAdapter = campus,
     dormAdapter = dorm,
     stateStore = new StateStore(),
-    retryLoginImpl = retryLogin,
     agentManager = agent,
     webServerStarter = startWebServer,
     readWifiSsidImpl = readWifiSsid,
@@ -82,7 +80,7 @@ export async function main(
   // A public Internet response cannot prove that a dorm session is authenticated.
   const loginService = new LoginService({
     probeNetworkImpl, credentialStore, campusAdapter, dormAdapter, stateStore,
-    retryLoginImpl, readWifiSsidImpl, findPreferredWifiImpl, connectWifiImpl,
+    readWifiSsidImpl, findPreferredWifiImpl, connectWifiImpl,
   });
   const inspectNetwork = async (ssid, phase) => {
     const network = await loginService.loginNetwork(ssid);
@@ -167,9 +165,7 @@ export async function main(
     let result;
     const options = loginService.portalOptions(network);
     try {
-      result = await retryLoginImpl(() =>
-        adapter.login({ ...options, credentials }),
-      );
+      result = await adapter.login({ ...options, credentials });
     } catch (error) {
       io.error(`${environmentName(network.environment)}认证请求失败`, {
         reason: redactSecrets(errorSummary(error), [credentials.username, credentials.password]),

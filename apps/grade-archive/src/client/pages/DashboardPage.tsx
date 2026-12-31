@@ -109,7 +109,7 @@ function GradeOverview() {
             </div>)}
           </div> : <div className="dashboard-no-data">{loading ? "正在读取学期…" : <>
             <p>{dashboard.weightedOnly ? "暂无计入加权的课程" : "暂无课程"}</p>
-            <PageLink className="dashboard-link" href="/settings">{dashboard.weightedOnly ? "调整计算范围" : "配置账号"}</PageLink>
+            <PageLink className="dashboard-link" href={dashboard.weightedOnly ? "/settings" : "/settings#account-academic"}>{dashboard.weightedOnly ? "调整计算范围" : "配置账号"}</PageLink>
           </>}</div>}
         </Panel>
       </div>

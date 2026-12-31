@@ -192,7 +192,7 @@ impl Session {
             .map_err(|e| s.http.opening_error(e))?;
         let form_url = crate::webvpn::service_link(response.url().as_str())?;
         let page = s.http.normalize(response.text().await?);
-        if s.http.via_vpn
+        if s.http.via_vpn()
             && form_url.origin() == s.base.origin()
             && form_url.path() == "/xtgl/index_initMenu.html"
         {

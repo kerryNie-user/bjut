@@ -51,7 +51,7 @@ interface CommandResult {
   readonly stderr: string;
 }
 
-export type NetworkCommand = "status" | "login" | "login-auto" | "wifi-authorization" | "restore-recovery";
+export type NetworkCommand = "status" | "login" | "login-auto" | "wifi-authorization";
 export type NetworkCommandRunner = (command: NetworkCommand, onUpdate?: (status: NetworkStatus) => void) => Promise<CommandResult>;
 
 export function resolveNodePath(
@@ -68,8 +68,7 @@ function defaultApiPath(): string {
 interface CommandTimeouts {
   readonly statusMs?: number;
   readonly loginMs?: number;
-  readonly restoreMs?: number;
-  readonly restoreGraceMs?: number;
+  readonly graceMs?: number;
   readonly getUsername?: () => string | null;
 }
 
@@ -94,12 +93,12 @@ export function createRunner(nodePath: string, apiPath: string, timeouts: Comman
       if (error) reject(error);
       else if (result) resolve(result);
     };
-    const timeout = authenticating ? timeouts.loginMs ?? 90_000 : command === "restore-recovery" ? timeouts.restoreMs ?? 25_000 : timeouts.statusMs ?? 20_000;
+    const timeout = authenticating ? timeouts.loginMs ?? 90_000 : timeouts.statusMs ?? 20_000;
     const timer = setTimeout(() => {
       timedOut = true;
-      // Give the CLI time to restore Clash in its signal handler before exiting.
+      // Allow the child to finish closing its portal connection.
       child.kill("SIGTERM");
-      killTimer = setTimeout(() => child.kill("SIGKILL"), authenticating ? timeouts.restoreGraceMs ?? 25_000 : 2_000);
+      killTimer = setTimeout(() => child.kill("SIGKILL"), authenticating ? timeouts.graceMs ?? 2_000 : 2_000);
     }, timeout);
     child.stdout.on("data", (chunk) => {
       if (timedOut || finished) return;
@@ -117,18 +116,8 @@ export function createRunner(nodePath: string, apiPath: string, timeouts: Comman
       clearTimeout(timer);
       if (killTimer !== null) clearTimeout(killTimer);
       if (finished) return;
-      void (async () => {
-        if (authenticating) {
-          // The owner has exited. Check recovery even for exit 0: a sanitized
-          // login result can report restoration failure without a failing exit code.
-          const recovery = await run("restore-recovery");
-          if (recovery.exitCode !== 0) throw new Error(`Clash 恢复检查失败：${recovery.stderr.trim() || "恢复进程异常退出"}`);
-          const value = JSON.parse(recovery.stdout) as { restored?: boolean; reason?: string };
-          if (value.reason === "owner_running") throw new Error("Clash 待恢复记录仍由其他认证进程持有，请检查网络状态");
-        }
-        if (timedOut) throw new Error(authenticating ? "网络操作超时，已完成原网络状态恢复检查" : command === "restore-recovery" ? "Clash 恢复检查超时，请检查代理状态" : "网络操作超时");
-        return { exitCode, stdout, stderr };
-      })().then(result => finish(undefined, result), error => finish(error instanceof Error ? error : new Error(String(error))));
+      if (timedOut) finish(new Error("网络操作超时"));
+      else finish(undefined, { exitCode, stdout, stderr });
     });
   });
   return run;

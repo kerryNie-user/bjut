@@ -1,5 +1,6 @@
 pub(super) mod plans;
 use super::unavailable;
+use crate::transport::campus::{BILLING as SITE, Service};
 use crate::webvpn::Client;
 use crate::{
     Error, Result, Value, json, now,
@@ -8,7 +9,6 @@ use crate::{
 use scraper::{ElementRef, Html};
 use std::collections::BTreeMap;
 use url::Url;
-const SITE: &str = "https://jfself.bjut.edu.cn";
 const LOGIN: &str = "https://jfself.bjut.edu.cn/Self/login/?302=LI";
 type Fields = BTreeMap<String, String>;
 fn clean(s: &str) -> String {
@@ -237,14 +237,14 @@ async fn request(c: &Client, mut url: Url, mut fields: Option<Fields>) -> Result
     Err(unavailable())
 }
 pub async fn login(app: &crate::App, name: &str, password: &str) -> Result<(Client, Value)> {
-    let c = Client::campus(app, 15).await?;
+    let c = Client::campus(app, Service::Billing, 15).await?;
     let login = Url::parse(LOGIN)?;
     let page = request(&c, login.clone(), None)
         .await
         .map_err(|e| c.opening_error(e))?;
     // The gateway can already have an authenticated dashboard. It must
     // match the account before we reuse it, including for device queries.
-    if c.via_vpn
+    if c.via_vpn()
         && Html::parse_document(&page)
             .select(&selector("form.v-form"))
             .next()

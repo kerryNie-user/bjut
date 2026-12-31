@@ -93,7 +93,11 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 fn credential_err() -> Error {
-    Error::new(500, "CREDENTIAL_STORE_ERROR", "无法访问系统中保存的凭据")
+    Error::new(
+        500,
+        "CREDENTIAL_STORE_ERROR",
+        "无法读取已保存的密码，请解锁后重试",
+    )
 }
 
 pub fn desktop() -> PathBuf {

@@ -137,20 +137,8 @@ async fn campus(credentials: Option<(&str, &str)>) -> Result<Value> {
         ]);
     }
     url.query_pairs_mut().append_pair("v", &salt);
-    let client = transport::direct(transport::client(5)?, &url, true)
-        .await?
-        .build()?;
-    let raw = body(
-        client
-            .get(url)
-            .header("user-agent", "BJUTNetwork/0.1")
-            .send()
-            .await
-            .map_err(http_error)?
-            .error_for_status()
-            .map_err(http_error)?,
-    )
-    .await?;
+    let response = transport::portal(url, None).await?;
+    let raw = body(response.error_for_status().map_err(http_error)?).await?;
     jsonp(&raw)
 }
 async fn online(env: &str) -> Result<bool> {
@@ -302,15 +290,12 @@ pub fn failure(env: &str, code: &str) -> Value {
         "portal_busy" => "宿舍认证服务繁忙，请稍后重试。",
         "portal_timeout" => "认证服务响应超时。",
         "dns_failed" => "无法解析校园网认证域名。",
-        "clash_restore_failed" => "Clash 原状态恢复失败，请检查 Clash 当前的模式和 TUN 状态。",
-        "clash_prepare_failed" => "暂时无法通过 Clash 控制接口准备校园认证。",
-        "clash_permission_denied" => "无法访问 Clash 控制接口，请检查本地服务权限。",
         "permission_denied" => "系统拒绝了网络操作，请检查运行程序的网络权限。",
         _ => "认证请求失败，请稍后重试。",
     };
     result(
         env,
-        if env == "unknown" || code == "clash_restore_failed" {
+        if env == "unknown" {
             "unknown"
         } else {
             "captive"

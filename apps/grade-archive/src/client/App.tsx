@@ -1,5 +1,6 @@
 import { onCampusLoginChange } from "./page-cache";
 import { WebVpnProvider } from "./components/WebVpn";
+import { LoadingPage } from "./components/LoadingPage";
 import { ToastProvider } from "./components/ui";
 import { clientStorage, example } from "./runtime";
 import { LearningProvider } from "./hooks/useLearningStatus";
@@ -14,23 +15,18 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { CoursesPage } from "./pages/CoursesPage";
 import { TimetablePage, type WeekSelection } from "./pages/TimetablePage";
 import { isSchedule } from "./components/ScheduleViews";
+// Both grids need to exist on the first animation frame. Only the data can be pending.
+import { EnrollmentPage } from "./pages/EnrollmentPage";
 import { EnrollmentProvider } from "./hooks/useEnrollment";
-import { usePageLoading } from "./hooks/usePageLoading";
 import { ExamsPage } from "./pages/ExamsPage";
-import { LearningPage } from "./pages/LearningPage";
 import { MailPage } from "./pages/MailPage";
 
 const rememberedPages = new Set(['/', '/courses', '/timetable', '/classrooms', '/enrollment', '/exams', '/learning', '/mail', '/network', '/settings']);
 
+const LearningPage = lazy(async () => ({ default: (await import("./pages/LearningPage")).LearningPage }));
 const SettingsPage = lazy(async () => ({ default: (await import("./pages/SettingsPage")).SettingsPage }));
 const NetworkPage = lazy(async () => ({ default: (await import("./pages/NetworkPage")).NetworkPage }));
 const ClassroomsPage = lazy(() => import("./pages/ClassroomsPage"));
-const EnrollmentPage = lazy(async () => ({ default: (await import("./pages/EnrollmentPage")).EnrollmentPage }));
-
-function LoadingPage() {
-  usePageLoading(true);
-  return null;
-}
 
 function deferred(page: ReactNode) {
   return <Suspense fallback={<LoadingPage />}>{page}</Suspense>;
@@ -73,12 +69,12 @@ function AppRoutes() {
         <Route path="courses" element={<CoursesPage key={location.search} />} />
         <Route path="timetable" element={<TimetablePage selection={weekSelection} />} />
         <Route path="classrooms" element={deferred(<ClassroomsPage />)} />
-        <Route path="enrollment" element={deferred(<EnrollmentPage />)} />
+        <Route path="enrollment" element={<EnrollmentPage />} />
         <Route path="exams" element={<ExamsPage key={location.search} />} />
-        <Route path="learning" element={<LearningPage key={location.search} />} />
+        <Route path="learning" element={deferred(<LearningPage key={location.search} />)} />
         <Route path="mail" element={<MailPage key={revision.my} />} />
         <Route path="network" element={deferred(<NetworkPage key={revision.network} />)} />
-        <Route path="settings" element={deferred(<SettingsPage />)} />
+        <Route path="settings" element={deferred(<SettingsPage hash={location.hash} />)} />
         <Route path="*" element={<Navigate to="/courses" replace />} />
       </Route>
     </Routes>

@@ -37,7 +37,7 @@ impl Catalog {
     }
     async fn open(&self, app: &App, force: bool) -> Result<Arc<Context>> {
         let _lock = self.opening.lock().await;
-        let scope = super::session_scope(app)?;
+        let scope = super::connection_scope(app)?;
         if !force
             && let Some(ctx) = self.current.lock().clone()
             && ctx.loaded.elapsed().as_secs() < 300
@@ -83,7 +83,7 @@ impl Catalog {
                 }
             }
         }
-        if super::session_scope(app)? != scope {
+        if super::connection_scope(app)? != scope {
             return Err(Error::missing());
         }
         let ctx = Arc::new(Context {
@@ -423,8 +423,10 @@ fn room_id(row: &Value) -> String {
 fn placeholder(name: &str) -> bool {
     // 教务把部分授课方式也列作场地。仅排除整条说明，保留带括号的真实教室名。
     let text = name.trim().trim_matches(['（', '）', '(', ')']).trim();
-    matches!(text, "" | "空" | "-" | "无" | "同步远程教学" | "由任课教师安排")
-        || text.starts_with("具体上课安排须登录日新学堂")
+    matches!(
+        text,
+        "" | "空" | "-" | "无" | "同步远程教学" | "由任课教师安排"
+    ) || text.starts_with("具体上课安排须登录日新学堂")
         || re!(r"^测试[0-9]*$").is_match(text)
 }
 pub(super) async fn refresh(app: &App) -> Result<()> {
@@ -465,11 +467,7 @@ pub(super) async fn search(State(app): State<App>, Input(body): Input) -> Result
     execute(app, body, Query::Free(q)).await
 }
 async fn execute(app: App, body: Value, q: Query) -> Result<Json<Value>> {
-    let key = format!(
-        "classrooms:{}:{}",
-        super::session_scope(&app)?,
-        crate::digest(body.to_string())
-    );
+    let key = format!("classrooms:{}", crate::digest(body.to_string()));
     single(app, key, move |s| async move {
         let catalog = &s.academics.rooms;
         let ctx = catalog.open(&s, false).await?;
@@ -481,8 +479,8 @@ async fn execute(app: App, body: Value, q: Query) -> Result<Json<Value>> {
             other => other?,
         };
         require_same_account(&s.db.lock(), &ctx.owner)?;
-        if ctx.scope != super::session_scope(&s)? {
-            return Err(Error::missing());
+        if ctx.scope != super::connection_scope(&s)? {
+            return Err(crate::transport::campus::changed());
         }
         Ok(result)
     })
@@ -503,7 +501,8 @@ mod tests {
         ] {
             assert!(placeholder(note));
         }
-        for name in ["1教201（远程教学）", "（南区）实验楼", "测试技术实验室"] {
+        for name in ["1教201（远程教学）", "（南区）实验楼", "测试技术实验室"]
+        {
             assert!(!placeholder(name));
         }
     }

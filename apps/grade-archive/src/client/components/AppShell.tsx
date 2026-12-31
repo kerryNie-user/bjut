@@ -98,7 +98,7 @@ export function AppShell() {
   const [visiblePage, setVisiblePage] = useState(location.pathname);
   const schedule = isSchedule(visiblePage);
   useEffect(()=>{
-    if(visiblePage!==location.pathname||!["#home-layout","#account-my","#account-network","#learning-account","#reminders"].includes(location.hash))return;
+    if(visiblePage!==location.pathname||!["#home-layout","#reminders"].includes(location.hash))return;
     const frame=window.requestAnimationFrame(()=>document.getElementById(location.hash.slice(1))?.scrollIntoView({block:"center"}));
     return ()=>window.cancelAnimationFrame(frame);
   },[visiblePage,location.pathname,location.hash]);

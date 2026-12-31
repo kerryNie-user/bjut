@@ -193,3 +193,53 @@ async fn malformed_query_uses_the_json_error_contract() {
         assert!(!payload.to_string().contains("private"));
     }
 }
+
+#[tokio::test]
+async fn a_slow_school_handshake_does_not_block_navigation_or_saving_settings() {
+    use tokio::time::{Duration, timeout};
+    let (_dir, app) = fixture();
+    // Hold a local connection before the TLS handshake. No credentials leave
+    // the process, and the server cannot reply until the assertions finish.
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let base = format!("https://{}/", listener.local_addr().unwrap());
+    app.db.set("base_url", &base).unwrap();
+    let setup = tokio::spawn({
+        let app = app.clone();
+        async move {
+            call(
+                &app,
+                "/api/setup",
+                "POST",
+                json!({"username":"test","password":"test"}),
+            )
+            .await
+        }
+    });
+    let (socket, _) = timeout(Duration::from_secs(4), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(app.academics.busy());
+    let (view, save) = timeout(Duration::from_secs(1), async {
+        tokio::join!(
+            call(&app, "/api/settings", "GET", Value::Null),
+            call(
+                &app,
+                "/api/settings/sync",
+                "PATCH",
+                json!({"baseUrl":base,"syncTime":"07:35"})
+            )
+        )
+    })
+    .await
+    .expect("settings blocked by the upstream handshake");
+    assert_eq!(view.0, 200);
+    assert_eq!(save.0, 204);
+    assert_eq!(app.db.setting("sync_time", "").unwrap(), "07:35");
+    assert!(!setup.is_finished());
+    drop(socket);
+    assert_ne!(setup.await.unwrap().0, 204);
+    assert!(app.db.username().unwrap().is_empty());
+}

@@ -7,7 +7,7 @@ import {
   Action, Button, ControlLabel, Form, IconButton, Input, Panel, PanelHeading, SegmentedControl, Select,
 } from "../components/ui";
 import { freeData, optionsData, useClassrooms } from "../hooks/useClassrooms";
-import { usePageLoading } from "../hooks/usePageLoading";
+import { LoadingPage } from "../components/LoadingPage";
 import { academicGeneration } from "../page-cache";
 import { RoomSchedule } from "../components/RoomSchedule";
 import "../classrooms.css";
@@ -181,10 +181,9 @@ function RoomSearch({ options }: { options: Catalog }) {
 
 function CatalogView() {
   const { data, failed, reload } = useClassrooms(optionsData, {});
-  usePageLoading(!data && !failed);
   if (data) return <RoomSearch key={JSON.stringify(data)} options={data} />;
   return <Panel className="rooms-placeholder">
-    {failed && <Button onClick={reload}>重新加载教室</Button>}
+    {failed ? <Button onClick={reload}>重新加载教室</Button> : <LoadingPage />}
   </Panel>;
 }
 

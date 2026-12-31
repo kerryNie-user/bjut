@@ -1,3 +1,4 @@
+.view-loader { display: grid; place-items: center; min-height: 140px; color: var(--muted); }
 .view-stack {
   position: relative;
   min-width: 0;

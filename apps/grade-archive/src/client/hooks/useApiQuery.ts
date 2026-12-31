@@ -10,7 +10,7 @@ export type QueryState<T> =
   | { readonly status: "error"; readonly error: Error }
   | { readonly status: "success"; readonly data: T };
 
-export function useApiQuery<T>(loader: () => Promise<T>, cache?: PageCache<T>, label?: string, source: RefreshSource = "Grades") {
+export function useApiQuery<T>(loader: (signal: AbortSignal) => Promise<T>, cache?: PageCache<T>, label?: string, source: RefreshSource = "Grades") {
   const toast = useOptionalToast();
   const [version, setVersion] = useState(0);
   const [state, setState] = useState<QueryState<T>>(() => {
@@ -23,10 +23,11 @@ export function useApiQuery<T>(loader: () => Promise<T>, cache?: PageCache<T>, l
   useEffect(() => onRefresh(source, reload), [source, reload]);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     setState((current) => current.status === "success" ? current : { status: "loading" });
     const finish = label && toast ? toast.begin("query:" + label, "正在读取" + label, false) : undefined;
-    loader().then(
+    loader(controller.signal).then(
       (data) => {
         if (!active) return;
         finish?.();
@@ -41,7 +42,7 @@ export function useApiQuery<T>(loader: () => Promise<T>, cache?: PageCache<T>, l
         });
       },
     );
-    return () => { active = false; finish?.(); };
+    return () => { active = false; controller.abort(); finish?.(); };
   }, [loader, version, cache, toast, label]);
 
   return { state, reload };

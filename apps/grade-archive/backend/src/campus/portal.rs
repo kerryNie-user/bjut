@@ -3,15 +3,14 @@ use super::{message, unavailable};
 use crate::webvpn::Client;
 use crate::{
     Error, Result, Value, json, now,
-    transport::{client, number, string},
+    transport::{number, string},
 };
 use reqwest::Response;
 use url::Url;
 
-const MY: &str = "https://my.bjut.edu.cn";
-const CAS: &str = "https://cas.bjut.edu.cn";
+use crate::transport::campus::{CAS, MY, Service};
 const CALLBACK: &str = "/common/actionCasLogin";
-pub const MAIL: &str = "https://mail.bjut.edu.cn";
+pub use crate::transport::campus::MAIL;
 #[derive(Clone)]
 pub struct Portal {
     my: Client,
@@ -76,9 +75,9 @@ pub fn trusted_link(link: &str) -> Result<Url> {
 impl Portal {
     pub async fn login(app: &crate::App, name: &str, pass: &str) -> Result<Self> {
         // Keep MY and CAS cookies in separate jars; no automatic form redirects.
-        let my = Client::campus(app, 10).await?;
+        let my = Client::campus(app, Service::My, 10).await?;
         let check_sso = || -> Result<()> {
-            if my.via_vpn && app.db.username()? != name {
+            if my.via_vpn() && app.db.username()? != name {
                 return Err(Error::new(
                     409,
                     "WEBVPN_ACCOUNT",
@@ -96,16 +95,12 @@ impl Portal {
             .await
             .map_err(|e| my.opening_error(e))?;
         let target = next(&first)?;
-        if my.via_vpn && at(&target, MY) && target.path().starts_with("/page/") {
+        if my.via_vpn() && at(&target, MY) && target.path().starts_with("/page/") {
             check_sso()?;
             return Ok(Self { my });
         }
         validate_cas(&target)?;
-        let cas: Client = if my.via_vpn {
-            my.clone()
-        } else {
-            client(10)?.cookie_store(true).build()?.into()
-        };
+        let cas = my.for_cas()?;
         let response = cas
             .send(
                 cas.get(target.clone())
@@ -191,17 +186,15 @@ impl Portal {
             .ok_or_else(unavailable)?;
         trusted_link(&self.my.normalize(string(&row["loginurl"])))
     }
-    pub(super) async fn browser_link(&self, id: &str) -> Result<Url> {
-        self.my.public_link(self.link(id).await?)
+    pub(super) async fn browser_link(&self, app: &crate::App, id: &str) -> Result<Url> {
+        let link = self.link(id).await?;
+        self.mail_client(app).await?.public_link(link)
     }
-    pub(super) fn mail_client(&self) -> Result<Client> {
-        if self.my.via_vpn {
-            Ok(self.my.clone())
-        } else {
-            Ok(client(16)?.build()?.into())
-        }
+    pub(super) async fn mail_client(&self, app: &crate::App) -> Result<Client> {
+        // MY and the actual mail host can have different reachability.
+        Client::campus(app, Service::Mail, 16).await
     }
-    pub async fn mail(&self) -> Result<Value> {
+    pub async fn mail(&self, app: &crate::App) -> Result<Value> {
         let mut boxes = self.mailboxes().await?;
         let mut total = 0;
         for row in &mut boxes {
@@ -212,7 +205,10 @@ impl Portal {
                 .remove("loginurl")
                 .unwrap_or_default();
             let inbox = match trusted_link(&self.my.normalize(string(&link))) {
-                Ok(login) => message::inbox(&login, self.mail_client()?).await,
+                Ok(login) => match self.mail_client(app).await {
+                    Ok(client) => message::inbox(&login, client).await,
+                    Err(error) => Err(error),
+                },
                 Err(e) => Err(e),
             };
             match inbox {

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState } from "react";
 
-// Only a cold page blocks the handoff. Refreshing an existing snapshot never does.
+// Cold views may use the short pre-paint window. Cached views do not wait.
 export const PageReadiness = createContext<(() => () => void) | null>(null);
 
 export function usePageLoading(loading: boolean) {

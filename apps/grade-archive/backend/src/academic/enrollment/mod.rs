@@ -169,7 +169,7 @@ async fn view(State(app): State<App>) -> Result<Json<Value>> {
     // A browser may have disconnected while an earlier catalog request is
     // still running. Expose only this account's in-flight read, never persist it.
     let owner = user(&app)?;
-    let prefix = format!("enroll:{}:", digest(&owner));
+    let prefix = super::pending_key(&app, &format!("enroll:{}:", digest(&owner)))?;
     let reading = app
         .academics
         .pending

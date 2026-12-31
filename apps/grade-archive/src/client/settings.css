@@ -18,6 +18,44 @@
   color: var(--accent);
   border-radius: 14px;
 }
+/* The disclosure is the only raised surface for all four accounts. */
+.settings-accounts > summary {
+  list-style: none;
+  cursor: pointer;
+  align-items: center;
+  padding: 18px var(--panel-padding);
+  border-radius: var(--panel-radius);
+  font-size: 15px;
+  font-weight: 650;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.settings-accounts > summary::-webkit-details-marker { display: none; }
+.settings-accounts > summary > svg { margin-left: auto; color: var(--accent); }
+.settings-accounts[open] > summary { color: var(--accent-dark); }
+.settings-accounts[open] > summary > svg { transform: rotate(180deg); }
+.settings-accounts .settings-section {
+  align-items: center;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding-block: 18px;
+}
+.account-rows .settings-heading { align-items: center; }
+.account-rows .settings-section + .settings-section { position: relative; }
+.account-rows .settings-section + .settings-section::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--panel-padding) auto;
+  border-top: 1px solid var(--border);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settings-accounts > summary > svg { transition: transform 220ms var(--relief-ease); }
+  .settings-accounts[open] .account-rows { animation: accounts-in 190ms var(--relief-ease); }
+}
+@keyframes accounts-in { from { opacity: 0; translate: 0 -5px; } }
+.settings-heading button.icon-tile:is(:hover, :focus-visible) { color: var(--accent-dark); }
+.settings-heading button.icon-tile:active { box-shadow: var(--inset-sm); }
 .settings-heading h3 { margin: 0; line-height: 1.5; font-size: 15px; font-weight: 650; }
 .settings-heading h3 + span { margin-top: 4px; }
 .settings-heading > div span { display: block; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -57,13 +95,15 @@
   color: var(--muted);
 }
 .password-toggle:hover, .password-toggle[aria-pressed=true] { color: var(--accent); }
+.account-form .password-input input::placeholder { letter-spacing: 2px; }
+.account-form button[type=submit] { padding-inline: 16px; }
 @container (max-width: 845px) {
   .settings-section { grid-template-columns: minmax(0, 1fr); }
   .settings-heading { align-items: center; }
   .settings-heading > div span { display: inline-block; margin-right: 10px; }
 }
 @container (max-width: 590px) {
-  .settings-section { padding: 18px; }
+  .settings-section, .settings-accounts > summary { padding: 18px; }
   .settings-form { grid-template-columns: minmax(0,1fr); gap: 13px; }
   .settings-form .wide-field { grid-column: auto; }
   .settings-heading { gap: 10px; }
@@ -119,17 +159,5 @@
 .site-directory a { display: flex; align-items: center; gap: 4px; padding: 7px; color: var(--accent-dark); font-size: 13px; text-decoration: none; }
 .site-directory a:hover { text-decoration: underline; }
 
-.account-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 7px;
-  padding: 5px 8px;
-  border-radius: 9px;
-  color: var(--accent-dark);
-  font-size: 12px;
-}
-.account-option:hover { box-shadow: var(--raised-sm); }
-.account-option:active { box-shadow: var(--inset-sm); }
 .account-actions { display: flex; justify-content: flex-end; gap: 12px; }
 .account-confirm { margin: 0 0 18px; line-height: 1.75; overflow-wrap: anywhere; }

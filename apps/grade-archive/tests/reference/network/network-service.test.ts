@@ -399,7 +399,7 @@ describe("event-driven network monitoring", () => {
     expect(run.mock.calls.filter(([command]) => command === "login-auto")).toHaveLength(1);
   });
 
-  it("keeps a same-connection credential rejection despite route events from pausing Clash", async () => {
+  it("keeps a same-connection credential rejection despite route events", async () => {
     const events = nativeEvents();
     const authentication = deferred<ReturnType<typeof output>>();
     const run = vi.fn(async command => command === "status" ? output(captive) : authentication.promise);
@@ -521,19 +521,15 @@ describe("CLI authentication cleanup", () => {
     const trace = join(directory, "trace");
     await writeFile(script, `import { appendFileSync } from 'node:fs';
 const trace = ${JSON.stringify(trace)};
-const command = process.argv[2];
-if (command === 'restore-recovery') {
-  appendFileSync(trace, 'recovery\\n');
-  process.stdout.write(JSON.stringify({ restored: true }));
-} else if (${JSON.stringify(mode)} === 'business-failure') {
-  process.stdout.write(JSON.stringify({ success: false, code: 'clash_restore_failed' }));
+if (${JSON.stringify(mode)} === 'business-failure') {
+  process.stdout.write(JSON.stringify({ success: false, code: 'request_failed' }));
 } else if (${JSON.stringify(mode)} === 'failed') {
   process.exitCode = 2;
 } else {
   process.on('SIGTERM', () => {
     appendFileSync(trace, 'term\\n');
     if (${JSON.stringify(mode)} === 'graceful') setTimeout(() => {
-      appendFileSync(trace, 'restored\\n');
+      appendFileSync(trace, 'closed\\n');
       process.exit(0);
     }, 40);
   });
@@ -544,41 +540,41 @@ if (command === 'restore-recovery') {
     return { directory, script, trace };
   }
 
-  it("waits for graceful SIGTERM cleanup and recovery confirmation before rejecting a timeout", async () => {
+  it("waits for graceful SIGTERM cleanup before rejecting a timeout", async () => {
     const data = await fixture("graceful");
     try {
       // Allow a cold Node process to install its signal handler under parallel CI load.
-      const run = createRunner(process.execPath, data.script, { loginMs: 2000, restoreGraceMs: 1000, restoreMs: 2000 });
+      const run = createRunner(process.execPath, data.script, { loginMs: 2000, graceMs: 1000 });
       await expect(run("login-auto")).rejects.toThrow("网络操作超时");
-      expect(await readFile(data.trace, "utf8")).toBe("ready\nterm\nrestored\nrecovery\n");
+      expect(await readFile(data.trace, "utf8")).toBe("ready\nterm\nclosed\n");
     } finally { await rm(data.directory, { recursive: true, force: true }); }
   });
 
-  it("uses a separate recovery process after a hung child is killed", async () => {
+  it("terminates a hung child without another command", async () => {
     const data = await fixture("stubborn");
     try {
-      const run = createRunner(process.execPath, data.script, { loginMs: 2000, restoreGraceMs: 100, restoreMs: 2000 });
+      const run = createRunner(process.execPath, data.script, { loginMs: 2000, graceMs: 100 });
       await expect(run("login")).rejects.toThrow("网络操作超时");
-      expect(await readFile(data.trace, "utf8")).toBe("ready\nterm\nrecovery\n");
+      expect(await readFile(data.trace, "utf8")).toBe("ready\nterm\n");
     } finally { await rm(data.directory, { recursive: true, force: true }); }
   });
 
-  it("runs recovery after a nonzero authentication exit", async () => {
+  it("preserves the nonzero exit code", async () => {
     const data = await fixture("failed");
     try {
       const run = createRunner(process.execPath, data.script);
       expect((await run("login-auto")).exitCode).toBe(2);
-      expect(await readFile(data.trace, "utf8")).toBe("recovery\n");
+      await expect(readFile(data.trace, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
     } finally { await rm(data.directory, { recursive: true, force: true }); }
   });
-  it("checks recovery even when a restoration failure is reported as JSON with exit code zero", async () => {
+  it("preserves a portal error returned with a successful exit code", async () => {
     const data = await fixture("business-failure");
     try {
       const run = createRunner(process.execPath, data.script);
       const result = await run("login-auto");
       expect(result.exitCode).toBe(0);
-      expect(JSON.parse(result.stdout).code).toBe("clash_restore_failed");
-      expect(await readFile(data.trace, "utf8")).toBe("recovery\n");
+      expect(JSON.parse(result.stdout).code).toBe("request_failed");
+      await expect(readFile(data.trace, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
     } finally { await rm(data.directory, { recursive: true, force: true }); }
   });
 

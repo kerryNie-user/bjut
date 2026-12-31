@@ -252,7 +252,7 @@ function CourseLibrary({ status, disabled, submit }: {
 
     {!status.loggedIn && <div className="learning-empty" role="status">
       <p>{status.busy ? '正在读取课程…' : status.loginError || '请在设置中配置学习通账号'}</p>
-      {!status.busy && <PageLink href="/settings">前往账号设置</PageLink>}
+      {!status.busy && <PageLink href="/settings#learning-account">前往账号设置</PageLink>}
     </div>}
     {status.loggedIn && !visible.length && <div className="learning-empty" role="status">
       {!status.courses.length ? '当前账号暂无可查询的课程' : all ? '没有匹配的课程' : '尚未选择在学课程'}

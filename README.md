@@ -33,7 +33,7 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 - **查作业和下载学习通资料。** 可切换本学期和全部课程，按提交状态筛选作业。每门课的文件分存到「资料」「作业」「章节」。课程名和子目录名可在本机修改，旧文件默认留在原处。
 - **看成绩和专业排名。** 在培养方案中查看各类课程的学分完成情况。同图比较学期加权、累计加权和专业排名。排名包含通识课，开学时公布的名次显示在上一学期。
 - **读 MY 邮件。** 正文加载成功后，已读状态会同步回 MY 邮箱。同步失败可在邮件里重试。
-- **连校园网。** 在教学区和宿舍之间切换时按需认证，可查看流量与余额、更改套餐或断开在线设备。在「网络」页登录学校 WebVPN 后，可切换支持的校园服务的访问方式。
+- **连校园网。** 在教学区和宿舍之间切换时按需认证，可查看流量与余额、更改套餐或断开在线设备。在校外可以通过「网络」页登录学校 WebVPN。
 
 在「设置 → 首页显示」分别打开或关闭成绩总览、今日安排和近期考试。关掉浏览器再打开，先看到上次成功同步的结果。后台刷新成功后再替换，教务系统暂时连不上时也能看课表和成绩。
 
@@ -53,18 +53,18 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 
 ## 下载安装
 
-下表可直接下载 [v0.7.0](https://github.com/kerryNie-user/bjut/releases/tag/v0.7.0) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
+下表可直接下载 [v0.8.0](https://github.com/kerryNie-user/bjut/releases/tag/v0.8.0) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
 
 | 系统 | 安装包 |
 | --- | --- |
-| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.7.0/BJUT-0.7.0-macOS-arm64.dmg) · [Intel 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.7.0/BJUT-0.7.0-macOS-x64.dmg) |
-| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.7.0/BJUT-0.7.0-Windows-x64.exe) |
-| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.7.0/BJUT-0.7.0-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.7.0/BJUT-0.7.0-Ubuntu-arm64.deb) |
+| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-macOS-arm64.dmg) · [Intel 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-macOS-x64.dmg) |
+| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-Windows-x64.exe) |
+| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-Ubuntu-arm64.deb) |
 
 Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubuntu 用户用软件安装程序打开 DEB，或在下载目录运行 `sudo apt install ./文件名.deb`。
 
-1. 安装器会配置登录自启动，并尝试将这台电脑上的 `bjut.com` 指向本机。首次打开 BJUT 时，按引导填写学校统一身份认证账号和密码，也可以点「体验示例」，先用模拟数据试用。
-2. 要下载学习通资料，在「设置 → 学习通账号」单独登录。第一次查询时，先选课程，再勾选需要的内容。
+1. 安装器会配置登录自启动，并尝试将这台电脑上的 `bjut.com` 指向本机。首次打开 BJUT 时，按引导填写教务管理系统的用户名和密码，也可以点「体验示例」，先用模拟数据试用。
+2. 要下载学习通资料，在「设置」中展开「账号与密码」，单独登录学习通。第一次查询时，先选课程，再勾选需要的内容。
 3. 在这台电脑上可用 `http://bjut.com/` 进入。如果域名配置失败、80 端口已占用或浏览器强制跳转到 HTTPS，请用本机地址 `http://127.0.0.1:4319/`。
 
 ## 账号与更新
@@ -73,15 +73,23 @@ Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubu
 
 **从 v0.6.0 或更早版本升级时**，BJUT 会把原来保存的教务账号和密码各复制一份给 MY 和校园网。已单独配置的账号会保留。三处以后可以分别修改，移除后也不会自动补回。如果你的密码本来就不同，请在「设置」中更新对应的一项。
 
-全新安装时请分别填写。某一项与教务相同，可以点「复制教务凭据」并确认。
+在「设置」中展开「账号与密码」，可以分别修改教务管理系统、MY 门户、校园网和学习通的登录信息。MY 门户或校园网尚未配置时，点左侧图标可复制已保存的教务账号和密码。已经配置过的账号，也可以点对应图标并确认移除。
 
-从旧版升级后，BJUT 首次读取学习通凭据时会尝试迁移，写入系统存储并读回核对后才会替换原文件。**如果迁移失败，`learning/credentials.json` 仍包含明文账号和密码。** 请在「设置 → 学习通账号」里重试。反馈问题时请勿上传数据目录、账号或含个人信息的截图。
+从旧版升级后，BJUT 首次读取学习通账号和密码时会尝试迁移，写入系统存储并读回核对后才会替换原文件。**如果迁移失败，`learning/credentials.json` 仍包含明文账号和密码。** 请在「设置 → 账号与密码 → 学习通」里重试。反馈问题时请勿上传数据目录、账号或含个人信息的截图。
 
 同步时应用会连接学校和学习通的服务。后台在设定的同步时间通过 [GitHub Releases](https://github.com/kerryNie-user/bjut/releases) 检查更新，自动下载并校验适合本机的安装包。你可以在「设置 → 软件更新」里单独检查或下载，默认需要点击「安装更新」才会安装并重启服务。也可以打开「自动安装更新」。
 
 在「设置 → 软件更新 → 更新简介与回退」查看各版变化。要使用旧版，先下载对应版本，再点「回退」并确认。回退前会备份本机数据库，关闭自动安装更新。回退到 0.6.0 或更早的版本后，教务、MY 和校园网共用一套账号。
 
 在「设置」里可选择连接 GitHub。「我要许愿」会向本仓库提交公开 Issue，发送失败的内容会留在本机重试。请勿填写个人信息。「为作者点赞」会用你连接的 GitHub 账号给仓库加星。
+
+## 校园网与校外访问
+
+当前源码版的 macOS、Windows 和 Ubuntu 客户端会优先通过物理网卡访问校内服务，使用该网卡的 IPv4 地址和 DNS 服务器。教学区和宿舍认证只通过当前 Wi-Fi 进行。教务查询、MY 门户、校园邮箱和网络自助服务可以使用有线网络或 Wi-Fi。
+
+在「网络」页登录学校 WebVPN，开启「校外自动使用 WebVPN」。客户端分别检查各项校内服务，只有直连不可用的服务才会尝试已登录的 WebVPN。客户端不会因请求超时而换一条线路重复提交。学习通、GitHub 和软件更新仍使用原来的网络设置。
+
+客户端不会修改系统代理、路由表或切换 TUN。若 VPN 强制接管流量或禁止局域网访问，直连仍可能受限。
 
 ## 从源码运行
 

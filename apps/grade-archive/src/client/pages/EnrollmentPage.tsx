@@ -161,7 +161,7 @@ export function EnrollmentPage() {
     {error && <ErrorState>
       <div><strong>无法读取选课信息</strong><p>{error}</p>
         <Button onClick={() => void refresh()}>重新加载</Button>
-        <PageLink href="/settings">教务账号设置</PageLink>
+        <PageLink href="/settings#account-academic">教务账号设置</PageLink>
       </div>
     </ErrorState>}
     {data ? <><EnrollmentTimetable data={data} /><Catalog data={data} /></>

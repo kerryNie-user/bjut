@@ -60,7 +60,7 @@ describe("DashboardPage", () => {
     expect(screen.getByText("学期摘要")).toBeVisible();
     expect(screen.getByRole("link", {
       name: weightedOnly ? "调整计算范围" : "配置账号",
-    })).toHaveAttribute("href", "/settings");
+    })).toHaveAttribute("href", weightedOnly ? "/settings" : "/settings#account-academic");
     expect(screen.queryByText("0.00")).not.toBeInTheDocument();
   });
 });

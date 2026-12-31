@@ -190,7 +190,10 @@ pub(in crate::campus) async fn change(
     if !cmd.confirm {
         return Err(super::super::invalid());
     }
-    let _account = s.account.lock().await;
+    let _network = s
+        .network_login
+        .try_lock()
+        .map_err(|_| Error::conflict("校园网正在处理其他操作，请稍后重试"))?;
     let a = s.campus.account(&s, crate::accounts::Service::Network)?;
     let _guard = a
         .servicing

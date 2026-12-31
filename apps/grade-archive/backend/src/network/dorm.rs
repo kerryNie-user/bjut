@@ -77,32 +77,8 @@ async fn get(url: Url, ip: Option<&str>) -> Result<String> {
     {
         return Err(Error::parse());
     }
-    let (local, _) = transport::interface(true)
-        .await
-        .map_err(|_| Error::remote())?;
-    if let Some(ip) = ip
-        && addr(ip)? != local
-    {
-        return Err(Error::new(
-            409,
-            "NETWORK_CHANGED",
-            "Wi-Fi 地址已变化，请重新检查当前连接",
-        ));
-    }
-    let c = transport::client(5)?
-        .no_proxy()
-        .local_address(std::net::IpAddr::V4(local))
-        .build()?;
-    body(
-        c.get(url)
-            .header("user-agent", "BJUTNetwork/0.1")
-            .send()
-            .await
-            .map_err(http_error)?
-            .error_for_status()
-            .map_err(http_error)?,
-    )
-    .await
+    let response = transport::portal(url, ip.map(addr).transpose()?).await?;
+    body(response.error_for_status().map_err(http_error)?).await
 }
 async fn request(base: &Value, path: &str, fields: Value, ip: &Value) -> Result<Value> {
     let mut url = Url::parse(&string(base))?.join(path)?;

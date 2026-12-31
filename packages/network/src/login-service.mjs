@@ -1,9 +1,7 @@
-import { prepareCampus } from "./prepare-campus.mjs";
 import * as campus from "./campus.mjs";
 import { CredentialStore } from "./credentials.mjs";
 import { probeNetwork } from "./discovery.mjs";
 import * as dorm from "./dorm.mjs";
-import { retryLogin } from "./retry.mjs";
 import { StateStore } from "./state.mjs";
 import { isTransportError, networkErrorCode } from "./protocol.mjs";
 import { connectWifi, findPreferredWifi, readWifiSsid, readWifiInfo, resolveNetwork } from "./wifi.mjs";
@@ -25,24 +23,15 @@ function publicPortalUrl(value) {
   return url.toString();
 }
 
-function loginFailure(error, environment, stage = 'request') {
+function loginFailure(error, environment) {
   const systemCode = networkErrorCode(error);
   const permissionDenied = systemCode === 'EACCES' || systemCode === 'EPERM';
-  if (systemCode === 'CLASH_RESTORE_FAILED') return {
-    success: false, state: 'unknown', environment, code: 'clash_restore_failed',
-    message: 'Clash 原状态恢复失败，请检查 Clash 当前的模式和 TUN 状态。',
-  };
-  if (permissionDenied) return {
-    success: false, state: 'captive', environment,
-    code: stage === 'prepare' ? 'clash_permission_denied' : 'permission_denied',
-    message: stage === 'prepare'
-      ? `无法访问 Clash 控制接口（${systemCode}），请检查本地服务权限。`
-      : `系统拒绝了网络操作（${systemCode}），请检查运行程序的网络权限。`,
-  };
   return {
     success: false, state: 'captive', environment,
-    code: stage === 'prepare' ? 'clash_prepare_failed' : 'request_failed',
-    message: stage === 'prepare' ? '暂时无法通过 Clash 控制接口准备校园认证。' : '认证请求失败，请稍后重试。',
+    code: permissionDenied ? 'permission_denied' : 'request_failed',
+    message: permissionDenied
+      ? '系统拒绝了网络操作，请检查网络权限。'
+      : '认证请求失败，请稍后重试。',
   };
 }
 
@@ -52,25 +41,21 @@ export class LoginService {
     credentialStore = new CredentialStore(),
     campusAdapter = campus,
     dormAdapter = dorm,
-    retryLoginImpl = retryLogin,
     stateStore = new StateStore(),
     readWifiSsidImpl,
     readWifiInfoImpl = readWifiInfo,
     findPreferredWifiImpl = findPreferredWifi,
     connectWifiImpl = connectWifi,
-    prepareCampusImpl = prepareCampus,
   } = {}) {
     this.probeNetwork = probeNetworkImpl;
     this.credentialStore = credentialStore;
     this.campusAdapter = campusAdapter;
     this.dormAdapter = dormAdapter;
-    this.retryLogin = retryLoginImpl;
     this.stateStore = stateStore;
     this.readWifiSsid = readWifiSsidImpl ?? readWifiSsid;
     this.readWifiInfo = readWifiSsidImpl ? async () => ({ ssid: await readWifiSsidImpl() }) : readWifiInfoImpl;
     this.findPreferredWifi = findPreferredWifiImpl;
     this.connectWifi = connectWifiImpl;
-    this.prepareCampus = prepareCampusImpl;
   }
 
   async status(onUpdate = () => {}) {
@@ -159,16 +144,8 @@ export class LoginService {
     return network;
   }
 
-  campusOptions(network) {
-    return {
-      portalUrl: network.portalUrl,
-      // Never leak authentication into a proxy / fake-IP fallback.
-      directOnly: !network.portalUrl || new URL(network.portalUrl).hostname === 'wlgn.bjut.edu.cn',
-    };
-  }
-
   portalOptions(network) {
-    return network.environment === 'campus' ? this.campusOptions(network) : { portalUrl: network.portalUrl };
+    return { portalUrl: network.portalUrl };
   }
 
   async loginPrepared({ prepare, automatic, network, ssid }) {
@@ -221,29 +198,10 @@ export class LoginService {
 
     const adapter = environment === "dorm" ? this.dormAdapter : this.campusAdapter;
     const options = this.portalOptions(network);
-    let result;
-    let prepared;
-    let stage = 'request';
-    let outcome;
-    try {
-      try {
-        // Fast path: one direct request with the already saved credentials.
-        result = await adapter.login({ ...options, credentials });
-      } catch (error) {
-        if ((!prepare && !automatic) || !isTransportError(error)) throw error;
-        stage = 'prepare';
-        prepared = await this.prepareCampus();
-        stage = 'request';
-        result = await this.retryLogin(() => adapter.login({ ...options, credentials }));
-      }
-      outcome = await this.completeLogin({ result, network, environment, options });
-    } catch (error) {
-      outcome = loginFailure(error, environment, stage);
-    } finally {
-      try { await prepared?.restore?.(); }
-      catch { outcome = loginFailure({ code: 'CLASH_RESTORE_FAILED' }, environment); }
-    }
-    return outcome;
+    // A dropped reply can still mean the portal processed the login.
+    // Never replay passwords or change machine-wide network settings.
+    const result = await adapter.login({ ...options, credentials });
+    return this.completeLogin({ result, network, environment, options });
   }
 
   async completeLogin({ result, network, environment, options }) {

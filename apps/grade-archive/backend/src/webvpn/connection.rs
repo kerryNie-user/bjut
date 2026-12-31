@@ -31,13 +31,15 @@ impl Status {
 }
 
 struct Sample {
+    generation: u64,
     owner: String,
     state: Status,
     at: Instant,
 }
 impl Sample {
-    fn current(&self, owner: &str) -> bool {
-        self.owner == owner
+    fn current(&self, owner: &str, generation: u64) -> bool {
+        self.generation == generation
+            && self.owner == owner
             && self
                 .state
                 .interval()
@@ -48,6 +50,7 @@ impl Sample {
 #[derive(Default)]
 pub struct Connection {
     sample: Mutex<Option<Sample>>,
+    probing: Mutex<()>,
     wake: Notify,
     generation: AtomicU64,
 }
@@ -85,11 +88,27 @@ async fn probe(owner: &str) -> Status {
 }
 
 pub(super) async fn check(app: &App) -> Result<Status> {
-    let mut sample = app.webvpn.sample.lock().await;
-    let owner = app.db.username()?;
-    if let Some(s) = sample.as_ref().filter(|s| s.current(&owner)) {
-        return Ok(s.state);
+    let cached = || async {
+        let owner = app.db.username()?;
+        Ok::<_, Error>(
+            app.webvpn
+                .sample
+                .lock()
+                .await
+                .as_ref()
+                .filter(|s| s.current(&owner, app.webvpn.generation()))
+                .map(|s| s.state),
+        )
+    };
+    if let Some(state) = cached().await? {
+        return Ok(state);
     }
+    let _probe = app.webvpn.probing.lock().await;
+    if let Some(state) = cached().await? {
+        return Ok(state);
+    }
+    let generation = app.webvpn.generation();
+    let owner = app.db.username()?;
     let state = if owner.is_empty() || !Vault::WebVpn.has(&owner).await? {
         Status::Idle
     } else if direct(app, &owner)? {
@@ -97,10 +116,12 @@ pub(super) async fn check(app: &App) -> Result<Status> {
     } else {
         probe(&owner).await
     };
-    if app.db.username()? != owner {
+    let mut sample = app.webvpn.sample.lock().await;
+    if app.webvpn.generation() != generation || app.db.username()? != owner {
         return Err(Error::missing());
     }
     *sample = Some(Sample {
+        generation,
         owner,
         state,
         at: Instant::now(),
@@ -112,12 +133,13 @@ pub(super) async fn set_mode(app: &App, owner: &str, state: Status) -> Result<()
     let mut sample = app.webvpn.sample.lock().await;
     app.db
         .set(&key(owner), if state == Status::Direct { "1" } else { "0" })?;
+    app.webvpn.account_changed();
     *sample = Some(Sample {
+        generation: app.webvpn.generation(),
         owner: owner.into(),
         state,
         at: Instant::now(),
     });
-    app.webvpn.account_changed();
     app.campus.clear();
     app.academics.credentials_changed();
     Ok(())
@@ -135,7 +157,7 @@ pub(super) async fn switch(State(s): State<App>, Input(v): Input) -> Result<Json
     let _guard = LOGIN
         .try_lock()
         .map_err(|_| Error::conflict("WebVPN 登录窗口已打开"))?;
-    let _lock = s.account.lock().await;
+    let generation = s.webvpn.generation();
     let id = login_name(s.db.username()?, &json!({}))?;
     if !Vault::WebVpn.has(&id).await? {
         return Err(super::expired());
@@ -145,6 +167,10 @@ pub(super) async fn switch(State(s): State<App>, Input(v): Input) -> Result<Json
     } else {
         Status::Direct
     };
+    let _lock = s.account.lock().await;
+    if s.webvpn.generation() != generation || s.db.username()? != id {
+        return Err(crate::transport::campus::changed());
+    }
     set_mode(&s, &id, state).await?;
     if state == Status::Connected {
         crate::scheduler::retry_campus(&s)?;
@@ -191,14 +217,16 @@ mod tests {
     #[test]
     fn heartbeat_is_shared_and_stops_at_sign_out_or_expiry() {
         let sample = |state, elapsed| Sample {
+            generation: 1,
             owner: "alice".into(),
             state,
             at: Instant::now() - elapsed,
         };
-        assert!(sample(Status::Connected, RETRY).current("alice"));
-        assert!(!sample(Status::Connected, HEARTBEAT).current("alice"));
-        assert!(!sample(Status::Connected, Duration::ZERO).current("bob"));
-        assert!(!sample(Status::Offline, RETRY).current("alice"));
+        assert!(sample(Status::Connected, RETRY).current("alice", 1));
+        assert!(!sample(Status::Connected, HEARTBEAT).current("alice", 1));
+        assert!(!sample(Status::Connected, Duration::ZERO).current("bob", 1));
+        assert!(!sample(Status::Offline, RETRY).current("alice", 1));
+        assert!(!sample(Status::Connected, Duration::ZERO).current("alice", 2));
         for state in [Status::Idle, Status::Expired, Status::Direct] {
             assert_eq!(state.interval(), None);
         }

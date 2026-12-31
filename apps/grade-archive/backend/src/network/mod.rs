@@ -59,7 +59,6 @@ impl Attempt {
                     | "account_suffix_mismatch"
                     | "unsupported_login_method"
                     | "login_failed"
-                    | "clash_restore_failed"
             )
         );
     }
@@ -188,8 +187,7 @@ impl Network {
             self.notify.notify_one();
         }
     }
-    // Only wrap read-only probes. A login which temporarily changed system
-    // network settings must finish its cleanup even when sleep interrupts it.
+    // Cancel only read-only probes. A submitted login may have taken effect.
     async fn while_awake<F: Future>(&self, probe: F) -> Option<F::Output> {
         let mut power = self.sleeping.subscribe();
         if *power.borrow_and_update() {
@@ -201,6 +199,10 @@ impl Network {
             result = probe => Some(result),
         }
     }
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+
     pub(crate) fn change(&self) {
         if self.sleeping() {
             return;
@@ -355,13 +357,7 @@ pub fn start(app: App, monitor: bool) {
     }
     app.network.monitoring.store(true, Ordering::Release);
     tokio::spawn(platform::watch(app.clone()));
-    tokio::spawn(async move {
-        if platform::restore_network().await.is_err() {
-            app.network.monitor_error.store(true, Ordering::Release);
-            app.network.notify_state();
-        }
-        app.network.mark_check();
-    });
+    app.network.mark_check();
 }
 async fn status(
     State(s): State<App>,
@@ -502,12 +498,9 @@ async fn do_login(app: &App, automatic: bool, expected: Option<&str>) -> Result<
     if automatic && app.network.paused(&env) {
         return Ok(failure(&env, "auto_paused"));
     }
-    match portal::authenticate(&env, &name, &pw).await {
-        Ok(v) => return Ok(v),
-        Err(e) if e.code != "REMOTE_REQUEST_FAILED" => return Ok(portal::diagnostic(&env, &e)),
-        Err(_) => (),
-    }
-    platform::retry_login(app, &env, &name, &pw, automatic).await
+    Ok(portal::authenticate(&env, &name, &pw)
+        .await
+        .unwrap_or_else(|e| portal::diagnostic(&env, &e)))
 }
 pub async fn shutdown(app: &App) {
     let receiver = app.network.pending.lock().as_ref().map(|tx| tx.subscribe());

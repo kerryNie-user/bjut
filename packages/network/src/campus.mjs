@@ -10,34 +10,22 @@ function base(portalUrl) {
   return new URL(portalUrl || "http://wlgn.bjut.edu.cn").origin;
 }
 
-async function request(path, params, { portalUrl, fetchImpl, directFetchImpl, random, directOnly }) {
+async function request(path, params, { portalUrl, directFetchImpl, random }) {
   const name = callback(random);
   const url = buildUrl(base(portalUrl), path, { callback: name, ...params, v: name.slice(4) });
-  try {
-    const { body } = await fetchText(url, { fetchImpl: directFetchImpl });
-    return { payload: parseJsonp(body), transport: "physical_wifi" };
-  } catch (physicalError) {
-    if (directOnly) throw physicalError;
-    try {
-      const { body } = await fetchText(url, { fetchImpl });
-      return { payload: parseJsonp(body), transport: "system" };
-    } catch (systemError) {
-      throw new Error(`physical Wi-Fi: ${physicalError.message}; system: ${systemError.message}`);
-    }
-  }
+  const { body } = await fetchText(url, { fetchImpl: directFetchImpl });
+  return { payload: parseJsonp(body), transport: "physical_wifi" };
 }
 
 export async function status({
   portalUrl = "http://wlgn.bjut.edu.cn",
-  fetchImpl = fetch,
   directFetchImpl = physicalCampusFetch,
-  directOnly = false,
   random = Math.random,
 } = {}) {
   const { payload: response, transport } = await request(
     "/drcom/chkstatus",
     {},
-    { portalUrl, fetchImpl, directFetchImpl, random, directOnly },
+    { portalUrl, directFetchImpl, random },
   );
   return { online: response.result === 1, environment: "campus", response, transport };
 }
@@ -45,9 +33,7 @@ export async function status({
 export async function login({
   portalUrl = "http://wlgn.bjut.edu.cn",
   credentials,
-  fetchImpl = fetch,
   directFetchImpl = physicalCampusFetch,
-  directOnly = false,
   random = Math.random,
 } = {}) {
   const { payload: response, transport } = await request(
@@ -66,7 +52,7 @@ export async function login({
       lang: "zh-cn",
       jsVersion: "4.2.1",
     },
-    { portalUrl, fetchImpl, directFetchImpl, random, directOnly },
+    { portalUrl, directFetchImpl, random },
   );
   const success = response.result === 1 || response.result === "ok";
   return {
@@ -80,15 +66,13 @@ export async function login({
 
 export async function logout({
   portalUrl = "http://wlgn.bjut.edu.cn",
-  fetchImpl = fetch,
   directFetchImpl = physicalCampusFetch,
-  directOnly = false,
   random = Math.random,
 } = {}) {
   const { payload: response, transport } = await request(
     "/drcom/logout",
     {},
-    { portalUrl, fetchImpl, directFetchImpl, random, directOnly },
+    { portalUrl, directFetchImpl, random },
   );
   const success = response.result === 1 || response.result === "ok";
   return { success, environment: "campus", message: response.msg ?? "", transport };

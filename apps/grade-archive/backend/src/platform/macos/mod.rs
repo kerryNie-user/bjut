@@ -1,6 +1,6 @@
 pub mod notifications;
 pub mod wifi;
-pub use wifi::interface;
+pub use wifi::interfaces;
 mod vault;
 use crate::{Error, Result, platform};
 use std::path::{Path, PathBuf};
@@ -26,10 +26,9 @@ pub async fn reveal(path: &Path) -> Result<String> {
 }
 mod installer;
 mod monitor;
-mod recovery;
 use super::{command, home, run};
 pub use installer::{install, install_update};
-pub use monitor::{restore_network, retry_login, watch};
+pub use monitor::watch;
 use std::process::Stdio;
 pub fn data_dir(name: &str) -> PathBuf {
     home().join("Library/Application Support").join(name)

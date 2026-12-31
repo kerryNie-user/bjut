@@ -1,20 +1,35 @@
 use super::{atomic_write, data_dir, domain_file, hosts_file};
-use crate::{App, Error, Result, Value, network::portal::failure, settings};
+use crate::{App, Error, Result, Value, settings};
 use std::{fs, path::Path, time::Duration};
 use tokio::time::sleep;
 
-pub async fn restore_network() -> Result<()> {
-    Ok(())
-}
-pub async fn retry_login(_: &App, env: &str, _: &str, _: &str, _: bool) -> Result<Value> {
-    Ok(failure(env, "request_failed"))
-}
-
 pub async fn watch(app: App) {
+    // A periodic check is not a network change. Keep active school sessions
+    // until the adapter, source address or its DNS list actually changes.
+    let mut previous = tokio::select! {
+        _ = app.shutdown.cancelled() => return,
+        value = super::interfaces(false) => value.ok(),
+    };
     loop {
         tokio::select! {
-            _=app.shutdown.cancelled()=>break,
-            _=sleep(Duration::from_secs(30))=>app.network.change()
+            _ = app.shutdown.cancelled() => return,
+            _ = sleep(Duration::from_secs(30)) => {}
+        }
+        let current = tokio::select! {
+            _ = app.shutdown.cancelled() => return,
+            value = super::interfaces(false) => value,
+        };
+        let changed = if let Ok(current) = current {
+            let changed = previous.as_ref().is_some_and(|old| old != &current);
+            previous = Some(current);
+            changed
+        } else {
+            false
+        };
+        if changed {
+            app.network.change();
+        } else {
+            app.network.mark_check();
         }
     }
 }

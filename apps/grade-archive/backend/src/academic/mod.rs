@@ -1,6 +1,8 @@
 mod classrooms;
 mod enrollment;
 mod exams;
+mod login;
+use login::session;
 mod plan;
 mod records;
 mod session;
@@ -22,15 +24,15 @@ use zeroize::Zeroizing;
 #[derive(Default)]
 pub struct Academic {
     rooms: classrooms::Catalog,
-    shared: Mutex<Option<(String, Session)>>,
-    opening: tokio::sync::Mutex<()>,
+    logins: login::Logins,
+    transcript: tokio::sync::Mutex<()>,
     enrollment: enrollment::Service,
-    plan: tokio::sync::Mutex<Option<plan::Snapshot>>,
+    plan: tokio::sync::Mutex<Option<std::sync::Arc<plan::Snapshot>>>,
     pending: Mutex<HashMap<String, broadcast::Sender<Result<Value>>>>,
 }
 impl Academic {
     pub fn release_session(&self) {
-        self.shared.lock().take();
+        self.logins.clear();
     }
     pub fn credentials_changed(&self) {
         self.release_session();
@@ -41,7 +43,7 @@ impl Academic {
         self.enrollment.busy() || self.syncing()
     }
     pub fn syncing(&self) -> bool {
-        !self.pending.lock().is_empty()
+        !self.pending.lock().is_empty() || self.transcript.try_lock().is_err()
     }
 }
 #[derive(Deserialize, Default)]
@@ -112,9 +114,11 @@ async fn timetable_sync(State(s): State<App>, Query(q): Query<Term>) -> Result<J
         term.as_deref().unwrap_or_default()
     );
     single(s, key, move |s| async move {
+        let scope = session_scope(&s)?;
         let (session, user) = session(&s).await?;
         let latest = timetable::latest(&s.db.lock())?;
         let data = timetable::fetch(&session, term.as_deref(), latest.as_deref()).await?;
+        let _guard = commit_scope(&s, &scope).await?;
         let mut db = s.db.lock();
         require_same_account(&db, &user)?;
         timetable::save(&mut db, data)
@@ -130,8 +134,10 @@ async fn exams_sync(State(s): State<App>, Query(q): Query<Term>) -> Result<Json<
         term.as_deref().unwrap_or_default()
     );
     single(s, key, move |s| async move {
+        let scope = session_scope(&s)?;
         let (session, user) = session(&s).await?;
         let data = exams::fetch(&session, &user, term.as_deref()).await?;
+        let _guard = commit_scope(&s, &scope).await?;
         let db = s.db.lock();
         require_same_account(&db, &user)?;
         exams::save(&db, &user, data)
@@ -147,37 +153,40 @@ fn require_same_account(db: &rusqlite::Connection, user: &str) -> Result<()> {
     Ok(())
 }
 fn session_scope(s: &App) -> Result<String> {
-    Ok(format!("{}:{}", crate::scheduler::school_scope(s)?, s.webvpn.generation()))
+    Ok(format!(
+        "{}:{}",
+        crate::scheduler::school_scope(s)?,
+        s.webvpn.generation()
+    ))
 }
-async fn session(s: &App) -> Result<(Session, String)> {
-    let _opening = s.academics.opening.lock().await;
-    let key = session_scope(s)?;
-    let user = s.db.username()?;
-    if user.is_empty() {
+// Network reads run outside the global write lock. Recheck even if a new
+// password, server or VPN session has the same username as the old one.
+async fn commit_scope<'a>(app: &'a App, expected: &str) -> Result<tokio::sync::MutexGuard<'a, ()>> {
+    let guard = app.account.lock().await;
+    if session_scope(app)? != expected {
         return Err(Error::missing());
     }
-    if s.schedule.running()
-        && let Some((id, login)) = &*s.academics.shared.lock()
-        && *id == key
-    {
-        return Ok((login.clone(), user));
-    }
-    let password = platform::read(&user).await?;
-    let login = Session::login(s, &s.db.base()?, &user, &password).await?;
-    if key != session_scope(s)? {
-        return Err(Error::missing());
-    }
-    if s.schedule.running() {
-        *s.academics.shared.lock() = Some((key, login.clone()));
-    }
-    Ok((login, user))
+    Ok(guard)
 }
+
+fn connection_scope(app: &App) -> Result<String> {
+    Ok(format!(
+        "{}:{}",
+        session_scope(app)?,
+        app.network.revision()
+    ))
+}
+fn pending_key(app: &App, operation: &str) -> Result<String> {
+    Ok(format!("{}:{operation}", connection_scope(app)?))
+}
+
 // Continue one in-flight refresh even when its browser tab closes.
 async fn single<F, Fut>(app: App, key: String, task: F) -> Result<Value>
 where
     F: FnOnce(App) -> Fut + Send + 'static,
     Fut: Future<Output = Result<Value>> + Send + 'static,
 {
+    let key = pending_key(&app, &key)?;
     let mut receiver = {
         let mut jobs = app.academics.pending.lock();
         if let Some(tx) = jobs.get(&key) {
@@ -207,9 +216,6 @@ async fn sync(State(s): State<App>) -> Result<Json<Value>> {
     .map(Json)
 }
 pub async fn initialize(s: &App, name: &str, password: &str) -> Result<()> {
-    if s.academics.pending.lock().contains_key("grades") {
-        return Err(Error::conflict("教务正在同步，请稍后再试"));
-    }
     let data = (name.to_owned(), Zeroizing::new(password.to_owned()));
     let app = s.clone();
     tokio::spawn(async move { perform(&app, Some(data), true).await })
@@ -222,13 +228,15 @@ async fn perform(
     initial: Option<(String, Zeroizing<String>)>,
     with_rankings: bool,
 ) -> Result<Value> {
-    let _guard = if initial.is_some() {
-        s.account
+    let _transcript = if initial.is_some() {
+        s.academics
+            .transcript
             .try_lock()
             .map_err(|_| Error::conflict("教务正在同步，请稍后再试"))?
     } else {
-        s.account.lock().await
+        s.academics.transcript.lock().await
     };
+    let scope = session_scope(s)?;
     let previous = s.db.username()?;
     if initial.is_some() && !previous.is_empty() && platform::has(&previous).await? {
         return Err(Error::conflict("账号已配置，请刷新页面"));
@@ -253,20 +261,22 @@ async fn perform(
         } else {
             None
         };
+        let _guard = commit_scope(s, &scope).await?;
         if s.db.username()? != previous {
             return Err(Error::missing());
         }
         if let Some((_, password)) = &initial {
             platform::save(&name, password).await?
         }
-        grades::replace(&mut s.db.lock(), id, &name, courses, updates)
+        let result = grades::replace(&mut s.db.lock(), id, &name, courses, updates)?;
+        if with_rankings {
+            crate::scheduler::record_grades(s, result["rankingsIncomplete"] != true)?;
+        }
+        Ok(result)
     }
     .await;
     if let Err(err) = &result {
         s.db.lock().execute("UPDATE sync_runs SET finished_at=CURRENT_TIMESTAMP,status='failed',error_code=?,error_message=? WHERE id=?",rusqlite::params![err.code,err.message,id])?;
-    }
-    if with_rankings && let Ok(data) = &result {
-        crate::scheduler::record_grades(s, data["rankingsIncomplete"] != true)?;
     }
     result
 }
@@ -281,9 +291,11 @@ pub async fn refresh(app: App, task: crate::scheduler::Task) -> Result<()> {
         }
         Rankings => {
             single(app, "rankings".into(), |s| async move {
-                let _guard = s.account.lock().await;
+                let _transcript = s.academics.transcript.lock().await;
+                let scope = session_scope(&s)?;
                 let (session, user) = session(&s).await?;
                 let ranks = records::fetch_rankings(&session, &user).await;
+                let _guard = commit_scope(&s, &scope).await?;
                 let db = s.db.lock();
                 require_same_account(&db, &user)?;
                 if grades::save_rankings(&db, &user, &ranks)? {
@@ -340,4 +352,21 @@ mod tests {
         assert_eq!(b.unwrap(), 123);
         assert!(app.academics.pending.lock().is_empty());
     }
+}
+
+#[tokio::test]
+async fn a_reply_from_an_old_login_cannot_commit_even_for_the_same_user() {
+    let (_dir, app) = crate::tests::fixture();
+    app.db.set("username", "alice").unwrap();
+    for (key, value) in [
+        ("login_revision", "new"),
+        ("base_url", "https://another.invalid/"),
+    ] {
+        let before = session_scope(&app).unwrap();
+        app.db.set(key, value).unwrap();
+        assert!(commit_scope(&app, &before).await.is_err());
+    }
+    let before = session_scope(&app).unwrap();
+    app.webvpn.account_changed();
+    assert!(commit_scope(&app, &before).await.is_err());
 }

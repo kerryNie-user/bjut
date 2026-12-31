@@ -1,6 +1,6 @@
 [package]
 name = "bjut-server"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 publish = false
 license-file = "../../../LICENSE"
@@ -15,7 +15,13 @@ ring = { version = "0.17.14", optional = true }
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["macros","rt-multi-thread","net","io-util","time","fs","process","signal","sync"] }
 tokio-util = "0.7"
-tower-http = { version = "0.6", features = ["fs"] }
+tower-http = { version = "0.6", features = ["fs", "decompression-br", "decompression-deflate", "decompression-gzip"] }
+tower = { version = "0.5", features = ["util"] }
+socket2 = { version = "0.6", features = ["all"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+hyper-tls = "0.6"
+native-tls = "0.2"
+http-body-util = "0.1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order","float_roundtrip"] }
@@ -45,8 +51,11 @@ encoding_rs = "0.8"
 flate2 = "1"
 
 
-[dev-dependencies]
-tower = { version = "0.5", features = ["util"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
 
 [profile.release]
 lto = "fat"

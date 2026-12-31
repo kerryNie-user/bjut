@@ -1,9 +1,9 @@
+use crate::transport::Interface;
 use crate::{
     Error, Result, Value,
     network::wifi::{Wifi, environment, info},
     platform::{command, output, run},
 };
-use std::net::Ipv4Addr;
 
 async fn nm(args: &[&str]) -> Result<String> {
     let result = output(
@@ -65,31 +65,47 @@ pub async fn connect_preferred() -> Result<bool> {
     nm(&["device", "wifi", "connect", name]).await?;
     Ok(true)
 }
-async fn device(wifi: bool) -> Result<String> {
-    if let Ok(devices) = nm(&["-f", "DEVICE,TYPE,STATE", "device", "status"]).await {
-        for line in devices.lines() {
+fn hardware(name: &str, wifi_only: bool) -> bool {
+    if name.is_empty() || name.contains('/') || name.starts_with('.') {
+        return false;
+    }
+    let path = std::path::Path::new("/sys/class/net").join(name);
+    path.join("device").exists()
+        && (!wifi_only || path.join("wireless").exists() || path.join("phy80211").exists())
+}
+
+async fn devices(wifi_only: bool) -> Result<Vec<String>> {
+    // The default route may itself be virtual. Rank physical routes first,
+    // then include connected NetworkManager devices without a default route.
+    let routes = run("ip", &["-j", "-4", "route", "show", "default"], 4)
+        .await
+        .unwrap_or_default();
+    let mut routes = serde_json::from_str::<Vec<Value>>(&routes).unwrap_or_default();
+    routes.sort_by_key(|route| route["metric"].as_u64().unwrap_or(0));
+    let mut devices: Vec<_> = routes
+        .iter()
+        .filter_map(|r| r["dev"].as_str())
+        .filter(|name| hardware(name, wifi_only))
+        .map(str::to_owned)
+        .collect();
+    if let Ok(raw) = nm(&["-f", "DEVICE,TYPE,STATE", "device", "status"]).await {
+        for line in raw.lines() {
             let mut fields = line.split(':');
             if let (Some(name), Some(kind), Some(status)) =
                 (fields.next(), fields.next(), fields.next())
                 && status.starts_with("connected")
-                && (kind == "wifi" || !wifi && kind == "ethernet")
+                && (kind == "wifi" || !wifi_only && kind == "ethernet")
+                && hardware(name, false)
+                && !devices.iter().any(|d| d == name)
             {
-                return Ok(name.into());
+                devices.push(name.into());
             }
         }
     }
-    if wifi {
-        return Err(Error::remote());
-    }
-    let data: Value =
-        serde_json::from_str(&run("ip", &["-j", "-4", "route", "show", "default"], 5).await?)?;
-    data[0]["dev"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(Error::remote)
+    Ok(devices)
 }
-pub async fn interface(wifi: bool) -> Result<(Ipv4Addr, Vec<Ipv4Addr>)> {
-    let dev = device(wifi).await?;
+
+async fn adapter(dev: String) -> Result<Interface> {
     let raw = run(
         "ip",
         &["-j", "-4", "addr", "show", "dev", &dev, "scope", "global"],
@@ -101,33 +117,31 @@ pub async fn interface(wifi: bool) -> Result<(Ipv4Addr, Vec<Ipv4Addr>)> {
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|a| a["deprecated"] != true && a["tentative"] != true)
         .find_map(|a| a["local"].as_str()?.parse().ok())
         .ok_or_else(Error::remote)?;
-    let mut dns = nm(&["-g", "IP4.DNS", "device", "show", &dev])
+    let mut dns: Vec<_> = nm(&["-g", "IP4.DNS", "device", "show", &dev])
         .await
         .unwrap_or_default()
         .lines()
-        .filter_map(|v| v.trim().parse::<Ipv4Addr>().ok())
-        .collect::<Vec<_>>();
+        .filter_map(|v| v.trim().parse().ok())
+        .collect();
     if dns.is_empty() {
-        for file in ["/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"] {
-            let text = std::fs::read_to_string(file).unwrap_or_default();
-            dns.extend(
-                text.lines()
-                    .filter_map(|line| {
-                        line.strip_prefix("nameserver ")?
-                            .trim()
-                            .parse::<Ipv4Addr>()
-                            .ok()
-                    })
-                    .filter(|addr| !addr.is_loopback()),
-            );
-            if !dns.is_empty() {
-                break;
-            }
-        }
+        let names = run("resolvectl", &["dns", &dev], 3)
+            .await
+            .unwrap_or_default();
+        dns.extend(
+            names
+                .split_whitespace()
+                .filter_map(|v| v.parse::<std::net::Ipv4Addr>().ok()),
+        );
     }
-    Ok((local, dns))
+    Interface::new(&dev, local, dns).map_err(|_| Error::remote())
+}
+pub async fn interfaces(wifi_only: bool) -> Result<Vec<Interface>> {
+    let devices = devices(wifi_only).await?;
+    let results = futures_util::future::join_all(devices.into_iter().map(adapter)).await;
+    Ok(results.into_iter().flatten().collect())
 }
 
 #[test]
@@ -139,7 +153,11 @@ fn campus_candidates_only() {
 }
 
 pub async fn traffic() -> Result<(String, u64, u64)> {
-    let dev = device(true).await?;
+    let dev = devices(true)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(Error::remote)?;
     if !re!(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$").is_match(&dev) {
         return Err(Error::remote());
     }

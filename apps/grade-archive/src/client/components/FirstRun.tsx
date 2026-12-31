@@ -1,7 +1,8 @@
 import { Action, Panel, useToast } from "./ui";
 import { BookOpen, LockKeyhole } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getSettings, saveCredentials, snapshots, type SettingsDto } from "../api";
+import { useLocation } from "react-router-dom";
 import { pauseAutomaticAcademicSync } from "../academic-sync-policy";
 import { AccountForm } from "./AccountForm";
 import { connectWebVpn } from "./WebVpn";
@@ -30,7 +31,7 @@ function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => vo
 
   async function connect() {
     setBusy(true);
-    const report = begin("login", "正在连接教务系统");
+    const report = begin("login", "正在连接教务管理系统");
     try {
       await saveCredentials(username.trim(), password, true);
       snapshots.settings.write({ ...settings, username: username.trim(), hasPassword: true });
@@ -47,12 +48,12 @@ function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => vo
   return <main className="welcome">
     <Panel aria-labelledby="welcome-title">
       <div className="welcome-brand"><span className="brand-mark"><BookOpen size={23} aria-hidden="true" /></span>BJUT</div>
-      <h1 id="welcome-title">连接教务系统</h1>
-      <p>输入教务系统账号和密码，首次连接将自动同步成绩。</p>
-      <AccountForm name="教务账号" username={username} onUsername={setUsername}
+      <h1 id="welcome-title">连接教务管理系统</h1>
+      <p>输入用户名和密码，首次连接将自动同步成绩。</p>
+      <AccountForm service="academic" username={username} onUsername={setUsername}
         password={password} onPassword={setPassword} busy={busy} saved={false}
         submitLabel="连接并同步" onSubmit={() => void connect()} />
-      <small><LockKeyhole size={14} aria-hidden="true" />密码仅用于教务系统。MY 和校园网账号可在设置中另行填写。</small>
+      <small><LockKeyhole size={14} aria-hidden="true" />MY 和校园网账号可在设置中另行填写。</small>
       <div className="welcome-options">
       <Action className="welcome-later" disabled={busy || !username.trim() || username.trim() === vpnUser} onClick={() => void vpnLogin()}>
         {vpnUser && vpnUser === username.trim() ? "WebVPN 已连接" : "校外登录"}
@@ -68,20 +69,29 @@ function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => vo
 
 // 从首页首次进入时先确认本机账号，已有快照可立即显示。直接访问设置等页面仍保留原入口。
 export function FirstRun({ children }: { children: ReactNode }) {
-  const [landing] = useState(() => window.location.pathname === "/");
-  const [waiting, setWaiting] = useState(() => landing && !snapshots.settings.read()?.hasPassword && !snapshots.dashboard.read());
+  const landing = useRef(window.location.pathname === "/");
+  const { pathname } = useLocation();
+  const [waiting, setWaiting] = useState(() => landing.current && !snapshots.settings.read()?.hasPassword && !snapshots.dashboard.read());
   const [setup, setSetup] = useState<SettingsDto | null>(null);
   useEffect(() => {
-    if (!landing) return;
+    if (!landing.current) return;
+    if (pathname !== "/") {
+      landing.current = false;
+      setWaiting(false);
+      return;
+    }
+    const controller = new AbortController();
     let active = true;
-    void getSettings().then(settings => {
-      if (!active) return;
+    // A slow password store must not hold the whole application on its logo.
+    const reveal = window.setTimeout(() => setWaiting(false), 350);
+    void getSettings(controller.signal).then(settings => {
+      if (!active || window.location.pathname !== "/") return;
       snapshots.settings.write(settings);
       if (!settings.username || !settings.hasPassword) setSetup(settings);
     }).catch(() => { /* 本地服务暂不可用时，仍可查看缓存。 */ })
-      .finally(() => { if (active) setWaiting(false); });
-    return () => { active = false; };
-  }, [landing]);
+      .finally(() => { window.clearTimeout(reveal); if (active) setWaiting(false); });
+    return () => { active = false; controller.abort(); window.clearTimeout(reveal); };
+  }, [pathname]);
 
   if (waiting) return <main className="welcome" aria-busy="true"><span className="brand-mark"><BookOpen /></span></main>;
   return setup ? <Welcome settings={setup} finish={() => setSetup(null)} /> : children;

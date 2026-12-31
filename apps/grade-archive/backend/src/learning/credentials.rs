@@ -5,7 +5,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const FILE: &str = "credentials.json";
-const FAILED: &str = "学习通凭据未迁移，原文件已保留。请解锁系统凭据存储后重试。";
+const FAILED: &str = "学习通账号暂时无法导入，原文件已保留。请解锁后重试。";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,7 +43,7 @@ fn parse(raw: &[u8]) -> Result<Credentials> {
     serde_json::from_slice(raw)
         .ok()
         .filter(Credentials::valid)
-        .ok_or_else(|| Error::invalid("学习通凭据无法读取，请在设置中重新登录"))
+        .ok_or_else(|| Error::invalid("无法读取学习通账号，请在设置中重新登录"))
 }
 
 impl Learning {
@@ -66,7 +66,7 @@ impl Learning {
         let result = async {
             store.put(&p.slot, &raw).await?;
             if *store.get(&p.slot).await? != *raw || self.credential_file()? != old {
-                return Err(Error::conflict("学习通凭据校验失败"));
+                return Err(Error::conflict("学习通账号保存后未能确认，请重试"));
             }
             self.write(FILE, &serde_json::to_vec(&p)?)
         }
@@ -76,7 +76,7 @@ impl Learning {
             return Err(Error::new(
                 500,
                 "LEARNING_VAULT",
-                "无法保存到系统凭据存储，原有配置未更改。请解锁后重试。",
+                "学习通账号未保存，请解锁后重试。",
             ));
         }
         if let Some(prior) = previous {
@@ -94,7 +94,7 @@ impl Learning {
                 Error::new(
                     500,
                     "LEARNING_VAULT",
-                    "无法读取学习通账号，请解锁系统凭据存储或重新登录。",
+                    "无法读取学习通账号，请解锁后重试或重新登录。",
                 )
             })?;
             return parse(saved.as_bytes()).map(Some);

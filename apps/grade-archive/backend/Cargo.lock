@@ -222,7 +222,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "bjut-server"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aes",
  "axum",
@@ -234,6 +234,11 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
+ "http-body-util",
+ "hyper-tls",
+ "hyper-util",
+ "libc",
+ "native-tls",
  "parking_lot",
  "rand",
  "regex",
@@ -246,6 +251,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sm2",
+ "socket2",
  "tao",
  "tempfile",
  "tokio",
@@ -257,6 +263,7 @@ dependencies = [
  "url",
  "urlencoding",
  "uuid",
+ "windows-sys 0.61.2",
  "wry",
  "zeroize",
 ]

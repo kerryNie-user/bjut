@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsPage } from "./SettingsPage";
 
 function renderPage() {
-  return render(<ToastProvider><SettingsPage /></ToastProvider>);
+  const result = render(<ToastProvider><SettingsPage /></ToastProvider>);
+  fireEvent.click(screen.getByText("账号与密码"));
+  return result;
 }
 
 describe("SettingsPage", () => {
@@ -66,12 +68,12 @@ describe("SettingsPage", () => {
     expect(passwordInput).toHaveValue("secret");
     fireEvent.click(screen.getByRole("button", { name: "显示密码" }));
     expect(passwordInput).toHaveAttribute("type", "text");
-    fireEvent.click(screen.getByRole("button", { name: "保存凭据" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存教务账号" }));
     await act(async () => {});
     expect(savedBody).toEqual({ username: "student", password: "secret" });
-    expect(screen.getByRole("button", { name: "保存凭据" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "保存教务账号" })).toBeDisabled();
     expect(screen.getByLabelText("教务密码")).toHaveValue("");
-    expect(screen.getByText("教务凭据已保存")).toBeInTheDocument();
+    expect(screen.getByText("教务管理系统账号已保存")).toBeInTheDocument();
     expect(document.querySelector(".settings-stack > .success-banner")).not.toBeInTheDocument();
   });
 
@@ -115,7 +117,7 @@ describe("SettingsPage", () => {
     expect(screen.getByLabelText("校园网密码")).toHaveValue("wifi-draft");
     await click("移除 MY 账号");
     await click("确认移除");
-    await click("复制教务凭据");
+    await click("复制教务账号到 MY 门户");
     expect(requests).toHaveLength(2);
     await click("确认复制");
     expect(screen.getByLabelText("MY 账号")).toHaveValue("academic");

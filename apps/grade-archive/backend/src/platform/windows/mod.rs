@@ -1,6 +1,6 @@
 pub mod notifications;
 pub mod wifi;
-pub use wifi::interface;
+pub use wifi::interfaces;
 mod vault;
 use crate::{Error, Result, platform};
 use std::path::{Path, PathBuf};

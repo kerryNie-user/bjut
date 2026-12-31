@@ -443,7 +443,7 @@ test("教务提前发布新课表时，今日安排仍指向正在授课的学�
   await expect(page.locator(".exam-focus")).toContainText("期末考试");
 });
 
-test("学习通凭据迁移失败可重试，旧手机号会从浏览器缓存中清除，断线仍能看上次作业", async ({ page }) => {
+test("学习通账号导入失败可重试，旧手机号会从浏览器缓存中清除，断线仍能看上次作业", async ({ page }) => {
   const key = "bjut:page:v1:learning:settings:";
   const phone = "13800000000";
   await page.addInitScript(
@@ -458,7 +458,7 @@ test("学习通凭据迁移失败可重试，旧手机号会从浏览器缓存�
   );
   let restored = false;
   let offline = false;
-  const message = "学习通凭据未迁移，原文件已保留。";
+  const message = "学习通账号暂时无法导入，原文件已保留。";
   await page.route("**/api/learning", (r) =>
     r.fulfill({
       json: {
@@ -503,6 +503,7 @@ test("学习通凭据迁移失败可重试，旧手机号会从浏览器缓存�
   await page.goto("/settings");
   const warning = page.locator(".settings-vault-warning");
   await expect(warning).toContainText(message);
+  await page.getByText("账号与密码", { exact: true }).click();
   await expect(page.getByLabel("学习通手机号")).toHaveValue(phone);
   expect(await page.evaluate((key) => localStorage.getItem(key), key)).not.toContain(phone);
   await warning.getByRole("button", { name: "重试" }).click();
@@ -585,13 +586,24 @@ test("三组账号可单独设置、复制与清除，密码仅随对应请求�
   for (const label of ["MY 账号", "校园网账号", "MY 密码", "校园网密码"]) {
     await expect(field(label)).toHaveValue("");
   }
+  await expect(page.locator(".settings-accounts")).toHaveJSProperty("open", true);
   await field("教务密码").fill("test-unsaved");
+  await button(page, "显示密码").click();
+  await expect(field("教务密码")).toHaveAttribute("type", "text");
+  const toggle = page.locator(".settings-accounts summary");
+  await toggle.click();
+  await expect(field("教务密码")).toBeHidden();
+  await expect(page.getByLabel("资料下载目录")).toBeVisible();
+  await toggle.press("Enter");
+  await expect(field("教务密码")).toHaveAttribute("type", "password");
+  await expect(field("教务密码")).toHaveValue("test-unsaved");
+  expect(changes).toEqual([]);
   await field("校园网账号").fill("test-network");
   await field("校园网密码").fill("test-net-secret");
-  await page.locator("#account-my").getByRole("button", { name: "复制教务凭据" }).click();
+  await page.locator("#account-my").getByRole("button", { name: "复制教务账号到 MY 门户" }).click();
   await button(page, "取消").click();
   expect(changes).toEqual([]);
-  await page.locator("#account-my").getByRole("button", { name: "复制教务凭据" }).click();
+  await page.locator("#account-my").getByRole("button", { name: "复制教务账号到 MY 门户" }).click();
   await button(page, "确认复制").click();
   await expect(field("MY 账号")).toHaveValue("test-academic");
   await expect(field("MY 密码")).toHaveValue("");

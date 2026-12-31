@@ -9,9 +9,9 @@ import "./webvpn.css";
 const vpn = z.object({ state: z.enum(["idle", "direct", "connected", "expired", "offline"]) });
 type State = z.infer<typeof vpn>["state"];
 type Action = "connect" | "disable" | "enable" | "disconnect";
-const labels = { idle: "未登录", direct: "直连", connected: "已连接", expired: "已过期", offline: "暂不可用" };
+const labels = { idle: "未登录", direct: "直连", connected: "已登录", expired: "已过期", offline: "暂不可用" };
 const pending = { connect: "请在学校窗口完成登录", disable: "正在切换直连", enable: "正在连接 WebVPN", disconnect: "正在清除登录" };
-const description = { direct: "已切换直连", connected: "WebVPN 已连接", idle: "已清除本机 WebVPN 登录", expired: "WebVPN 需重新登录", offline: "WebVPN 暂不可用" };
+const description = { direct: "已切换直连", connected: "WebVPN 已就绪", idle: "已清除本机 WebVPN 登录", expired: "WebVPN 需重新登录", offline: "WebVPN 暂不可用" };
 export const connectWebVpn = (username?: string) =>
   campusRequest("/api/webvpn/connect", username ? { username } : {}, vpn);
 
@@ -122,7 +122,7 @@ export function WebVpn() {
   const checked = busy ? action === "enable" || action === "connect" : routed(state);
   return (
     <div className="vpn-controls">
-      <Switch label="使用 WebVPN" checked={checked} disabled={busy || !state}
+      <Switch label="校外自动使用 WebVPN" checked={checked} disabled={busy || !state}
         onChange={enabled => run(enabled ? (state === "direct" ? "enable" : "connect") : "disable")} />
       <span className="vpn-state" data-state={busy ? undefined : state}>{busy ? (action === "connect" ? "等待登录" : "切换中") : state && labels[state]}</span>
       {state === "expired" && <Button disabled={busy} onClick={() => run("connect")}>重新登录</Button>}

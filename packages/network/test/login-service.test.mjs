@@ -8,13 +8,12 @@ import { dormPortalFixture } from "./fixtures/dorm-portal.mjs";
 
 function harness({ network, networks, credentials = null, loginResult = { success: true }, campusOnline = true, dormOnline = false, ssid = null, ssids, wifiCandidate = null } = {}) {
   const calls = [];
-  const counts = { probes: 0, scans: 0, preparations: 0, restorations: 0, passwordReads: 0 };
+  const counts = { probes: 0, scans: 0, passwordReads: 0 };
   let networkIndex = 0;
   let ssidIndex = 0;
   let storedCredentials = credentials;
   let storedState = null;
   const service = new LoginService({
-    prepareCampusImpl: async () => { counts.preparations++; return { restore: async () => { counts.restorations++; } }; },
     probeNetworkImpl: async () => { counts.probes++; return networks?.[networkIndex++] ?? network ?? { state: "online" }; },
     credentialStore: {
       username: async () => storedCredentials?.username ?? null,
@@ -35,7 +34,6 @@ function harness({ network, networks, credentials = null, loginResult = { succes
         return { ...loginResult, context: { clientIp: "10.0.0.2" } };
       },
     },
-    retryLoginImpl: async (operation) => operation(),
     stateStore: { save: async (value) => { storedState = value; } },
     readWifiSsidImpl: async () => ssids?.[ssidIndex++] ?? ssid,
     findPreferredWifiImpl: async () => { counts.scans++; return wifiCandidate; },
@@ -131,8 +129,6 @@ test("authenticates when TUN is online but the bjut_wifi session is offline", as
   assert.equal(result.success, true);
   assert.deepEqual(h.calls.map((call) => call.adapter), ["campus-status", "campus", "campus-status"]);
   assert.equal(h.counts.probes, 0);
-  assert.equal(h.counts.preparations, 0);
-  assert.equal(h.calls.find(call => call.adapter === 'campus').input.directOnly, true);
 });
 
 test('automatic login never scans or switches away from the currently connected network', async () => {
@@ -140,12 +136,11 @@ test('automatic login never scans or switches away from the currently connected 
     const h = harness({ network: { state }, ssid: 'Hotspot', wifiCandidate: { device: 'en0', ssid: 'bjut_wifi' } });
     await h.service.login({ automatic: true });
     assert.equal(h.counts.scans, 0);
-    assert.equal(h.counts.preparations, 0);
     assert.equal(h.calls.some(call => call.adapter === 'wifi'), false);
   }
 });
 
-test('permissions, invalid portal responses and rejected credentials never trigger Clash preparation', async () => {
+test('permissions, invalid portal responses and rejected credentials stay on the current connection', async () => {
   for (const code of ['EPERM', 'EACCES', 'protocol', 'credential']) {
     const h = harness({ ssid: 'bjut_wifi', campusOnline: false, credentials: { username: 'student', password: 'secret' } });
     h.service.campusAdapter.login = async () => {
@@ -156,7 +151,6 @@ test('permissions, invalid portal responses and rejected credentials never trigg
     const result = await h.service.login({ automatic: true });
     assert.equal(result.success, false);
     assert.equal(result.code, code === 'credential' ? 'credential_rejected' : code === 'protocol' ? 'request_failed' : 'permission_denied');
-    assert.equal(h.counts.preparations, 0);
     assert.doesNotMatch(JSON.stringify(result), /student|secret/);
   }
 });
@@ -167,17 +161,7 @@ test('does not hide permissions denied during the initial campus status check', 
   const result = await h.service.login({ automatic: true });
   assert.equal(result.code, 'permission_denied');
   assert.equal(result.environment, 'campus');
-  assert.equal(h.counts.preparations, 0);
   assert.equal(h.calls.some(call => call.adapter === 'campus'), false);
-});
-
-test('reports a failed preparation rollback as a Clash restoration failure', async () => {
-  const h = harness({ ssid: 'bjut_wifi', campusOnline: false, credentials: { username: 'student', password: 'secret' } });
-  h.service.campusAdapter.login = async () => { throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }); };
-  h.service.prepareCampus = async () => { throw Object.assign(new Error('rollback failed'), { code: 'CLASH_RESTORE_FAILED' }); };
-  const result = await h.service.login({ automatic: true });
-  assert.equal(result.success, false);
-  assert.equal(result.code, 'clash_restore_failed');
 });
 
 test('keeps a distinct campus portal on its existing route instead of forcing wlgn', async () => {
@@ -185,7 +169,6 @@ test('keeps a distinct campus portal on its existing route instead of forcing wl
   await h.service.login();
   const input = h.calls.find(call => call.adapter === 'campus').input;
   assert.equal(input.portalUrl, 'http://campus.example.edu/');
-  assert.equal(input.directOnly, false);
 });
 
 test("requires setup when credentials are missing", async () => {
@@ -286,49 +269,35 @@ test("does not save a successful session when post-login verification fails", as
 test("explicit connection switches from an online hotspot and authenticates campus without another external probe", async () => {
   const h = harness({ network: {state:'online'}, campusOnline: false, ssids: ['Hotspot','bjut_wifi'], wifiCandidate: {device:'en0',ssid:'bjut_wifi',environment:'campus'}, credentials: {username:'student',password:'secret'} });
   const result = await h.service.login({prepare:true});
-  assert.equal(h.counts.preparations, 0);
   assert.equal(h.counts.probes, 1);
   assert.equal(result.success, true);
   assert.equal(result.environment, 'campus');
   assert.equal(h.calls[0].adapter, 'wifi');
 });
 
-test('restores Clash after fallback login success, rejection, verification failure and exception', async () => {
-  for (const outcome of ['success', 'rejected', 'verification', 'throws']) {
-    const h = harness({ ssid: 'bjut_wifi', campusOnline: false, credentials: { username: 'student', password: 'secret' } });
-    let attempts = 0;
-    h.service.campusAdapter.login = async () => {
-      attempts++;
-      if (attempts === 1 || outcome === 'throws') throw Object.assign(new Error('connection reset'), { code: 'ECONNRESET' });
-      return { success: outcome !== 'rejected', credentialRejected: outcome === 'rejected' };
-    };
-    h.service.campusAdapter.status = async () => ({ online: attempts >= 2 && outcome === 'success' });
-    const result = await h.service.login({ automatic: true });
-    assert.equal(result.success, outcome === 'success');
-    assert.equal(h.counts.preparations, 1);
-    assert.equal(h.counts.restorations, 1);
+test('neither manual nor automatic login replays a lost response on another route', async () => {
+  for (const ssid of ['bjut_wifi', 'bjut-sushe-room']) {
+    for (const options of [{ automatic: true }, { prepare: true }]) {
+      const h = harness({ ssid, campusOnline: false, credentials: { username: 'student', password: 'secret' } });
+      const service = ssid === 'bjut_wifi' ? h.service.campusAdapter : h.service.dormAdapter;
+      let attempts = 0;
+      service.login = async () => {
+        attempts++;
+        throw Object.assign(new Error('secret'), { code: 'ECONNRESET' });
+      };
+      const result = await h.service.login(options);
+      assert.equal(result.code, 'request_failed');
+      assert.equal(attempts, 1);
+      assert.equal(h.counts.probes, 0);
+      assert.doesNotMatch(JSON.stringify(result), /secret/);
+    }
   }
 });
-test('does not report success if restoring Clash fails', async () => {
-  const h=harness({ ssid: 'bjut_wifi', campusOnline: false, credentials: { username: 'student', password: 'secret' } });
-  const login = h.service.campusAdapter.login;
-  let attempted = false;
-  h.service.campusAdapter.login = async input => {
-    if (!attempted) { attempted = true; throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }); }
-    return login(input);
-  };
-  h.service.prepareCampus=async()=>({restore:async()=>{throw new Error('restore failed');}});
-  const result = await h.service.login({prepare:true});
-  assert.equal(result.success, false);
-  assert.equal(result.code, 'clash_restore_failed');
-});
 
-
-test('verified physical online session avoids a login, external probes and Clash changes', async () => {
+test('verified physical online session avoids a login, external probes and duplicate requests', async () => {
   const h=harness({ ssid: 'bjut_wifi' });
   assert.equal((await h.service.login({prepare:true})).success,true);
   assert.equal(h.counts.probes, 0);
-  assert.equal(h.counts.preparations, 0);
   assert.equal(h.calls.some(call => call.adapter === 'campus'), false);
 });
 
@@ -417,12 +386,11 @@ test('permission, changed-network and malformed dorm status errors never become 
     const result = await h.service.login({ automatic: true });
     assert.equal(result.success, false);
     assert.equal(result.code, ['EACCES', 'EPERM'].includes(code) ? 'permission_denied' : 'request_failed');
-    assert.equal(h.counts.preparations, 0);
     assert.equal(h.counts.passwordReads, 0);
   }
 });
 
-test('already authenticated dorm skips passwords, login, scans, probes and Clash changes', async () => {
+test('already authenticated dorm skips passwords, login, scans and probes', async () => {
   const h = harness({ ssid: 'bjut-sushe-room', dormOnline: true });
   const result = await h.service.login({ automatic: true });
   assert.equal(result.success, true);
@@ -484,7 +452,7 @@ test('public status strips portal credentials, query and hash while internal ada
   assert.equal(h.calls[0].input.portalUrl, portalUrl);
 });
 
-test('dorm rejects credentials and unsupported portal settings without pausing Clash or exposing adapter messages', async () => {
+test('dorm rejects credentials and unsupported portal settings without exposing adapter messages', async () => {
   for (const code of ['credential_rejected', 'account_suffix_mismatch', 'unsupported_login_method']) {
     const h = harness({
       ssid: 'bjut-sushe-room', credentials: { username: 'student', password: 'secret' },
@@ -492,33 +460,10 @@ test('dorm rejects credentials and unsupported portal settings without pausing C
     });
     const result = await h.service.login({ automatic: true });
     assert.equal(result.code, code);
-    assert.equal(h.counts.preparations, 0);
     assert.equal(h.calls.filter(call => call.adapter === 'dorm').length, 1);
     assert.doesNotMatch(JSON.stringify(result), /student|secret/);
     if (code === 'account_suffix_mismatch') assert.match(result.message, /后缀/);
     if (code === 'unsupported_login_method') assert.match(result.message, /不支持/);
-  }
-});
-
-test('dorm transport fallback always restores Clash and cannot replace RADIUS verification with Internet access', async () => {
-  for (const outcome of ['success', 'rejected', 'verification', 'throws']) {
-    const h = harness({ ssid: 'bjut-sushe-room', network: { state: 'online' }, credentials: { username: 'student', password: 'secret' } });
-    let attempts = 0;
-    const context = { clientIp: '10.0.0.2' };
-    h.service.dormAdapter.login = async () => {
-      attempts++;
-      if (attempts === 1 || outcome === 'throws') throw Object.assign(new Error('reset'), { code: 'ECONNRESET' });
-      return { success: outcome !== 'rejected', credentialRejected: outcome === 'rejected', context };
-    };
-    h.service.dormAdapter.status = async input => {
-      if (attempts >= 2) assert.equal(input.context, context);
-      return { online: attempts >= 2 && outcome === 'success', context };
-    };
-    const result = await h.service.login({ automatic: true });
-    assert.equal(result.success, outcome === 'success');
-    assert.equal(h.counts.preparations, 1);
-    assert.equal(h.counts.restorations, 1);
-    assert.equal(h.counts.probes, 0);
   }
 });
 
@@ -541,7 +486,6 @@ test('service and real dorm adapter verify accepted and already-online responses
     assert.equal(result.success, postLoginOnline);
     assert.equal(h.counts.passwordReads, 1);
     assert.equal(h.counts.scans, 0);
-    assert.equal(h.counts.preparations, 0);
     const logins = fixture.requests.filter(request => request.path === '/eportal/portal/login');
     const checks = fixture.requests.filter(request => request.path === '/eportal/portal/online_list');
     assert.equal(logins.length, 1);
@@ -563,13 +507,12 @@ test('service and real dorm adapter verify accepted and already-online responses
   }
 });
 
-test('busy and timeout diagnoses remain safe and do not trigger Clash preparation', async () => {
+test('busy and timeout diagnoses remain safe and do not expose credentials', async () => {
   for (const code of ['portal_busy', 'portal_timeout']) {
     const h = harness({ ssid: 'bjut-sushe-fixture', credentials: { username: 'student', password: 'secret' }, loginResult: { success: false, code, message: 'student secret' } });
     const result = await h.service.login({ automatic: true });
     assert.equal(result.code, code);
     assert.equal(result.success, false);
-    assert.equal(h.counts.preparations, 0);
     assert.doesNotMatch(result.message, /student|secret|密码错误/);
   }
 });

@@ -32,8 +32,16 @@ pub fn domain(raw: &str) -> Result<String> {
 }
 async fn settings(State(s): State<App>) -> Result<Json<Value>> {
     let name = s.db.username()?;
-    let accounts = crate::accounts::statuses(&s).await?;
-    let has = !name.is_empty() && platform::has(&name).await?;
+    let (accounts, has) = tokio::try_join!(crate::accounts::statuses(&s), async {
+        if name.is_empty() {
+            Ok(false)
+        } else {
+            platform::has(&name).await
+        }
+    })?;
+    if name != s.db.username()? {
+        return Err(Error::conflict("账号已更新，请刷新设置"));
+    }
     Ok(Json(
         json!({"username":name,"hasPassword":has,"accounts":accounts,"syncTime":s.db.setting("sync_time","08:30")?,"baseUrl":s.db.base()?,
         "weightedOnly":s.db.setting("weighted_only","0")?=="1","localDomain":s.db.setting("local_domain","bjut.com")?}),

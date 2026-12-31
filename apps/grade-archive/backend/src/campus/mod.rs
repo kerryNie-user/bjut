@@ -56,6 +56,7 @@ pub fn routes() -> Router<App> {
 pub struct Campus(parking_lot::Mutex<HashMap<Service, Arc<Account>>>);
 type Cache<T> = Mutex<Option<(Instant, T)>>;
 struct Account {
+    network_revision: u64,
     service: Service,
     binding: String,
     servicing: Mutex<()>,
@@ -80,12 +81,15 @@ impl Campus {
             return Err(service.missing());
         }
         let mut slots = self.0.lock();
+        let network_revision = app.network.revision();
         if let Some(a) = slots.get(&service)
             && a.name == name
+            && a.network_revision == network_revision
         {
             return Ok(a.clone());
         }
         let next = Arc::new(Account {
+            network_revision,
             binding: uuid::Uuid::new_v4().to_string(),
             service,
             name,
@@ -111,6 +115,9 @@ enum Item {
 }
 impl Account {
     fn check(self: &Arc<Self>, app: &App) -> Result<()> {
+        if self.network_revision != app.network.revision() {
+            return Err(crate::transport::campus::changed());
+        }
         if self.service.username(app)? != self.name
             || !app
                 .campus
@@ -183,7 +190,7 @@ impl Account {
             return Ok(v.clone());
         }
         let p = self.portal(s).await?;
-        let value = match p.mail().await {
+        let value = match p.mail(s).await {
             Ok(v) => v,
             Err(e) => {
                 self.portal.lock().await.take();
@@ -362,7 +369,7 @@ async fn read(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
         let portal = a.portal(&s).await?;
         let link = portal.link(mailbox).await?;
         a.check(&s)?;
-        message::read(&link, id, unread, portal.mail_client()?).await
+        message::read(&link, id, unread, portal.mail_client(&s).await?).await
     }
     .await;
     a.check(&s)?;
@@ -386,7 +393,7 @@ async fn open(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
         return Err(invalid());
     }
     let a = s.campus.account(&s, Service::My)?;
-    let target = match a.portal(&s).await?.browser_link(id).await {
+    let target = match a.portal(&s).await?.browser_link(&s, id).await {
         Ok(t) => t,
         Err(e) => {
             a.portal.lock().await.take();
@@ -454,6 +461,17 @@ mod tests {
         app.campus.invalidate(Service::Network);
         assert!(net.check(&app).is_err());
         next.check(&app).unwrap();
+        app.network.mark_check();
+        assert!(Arc::ptr_eq(
+            &next,
+            &app.campus.account(&app, Service::My).unwrap()
+        ));
+        app.network.change();
+        assert_eq!(next.check(&app).unwrap_err().code, "NETWORK_CHANGED");
+        assert!(!Arc::ptr_eq(
+            &next,
+            &app.campus.account(&app, Service::My).unwrap()
+        ));
     }
     #[tokio::test]
     async fn links_are_short_lived_single_use_and_reset_on_account_change() {

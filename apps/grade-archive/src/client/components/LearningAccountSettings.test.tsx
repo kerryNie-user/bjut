@@ -2,6 +2,13 @@ import { renderWithToast as render } from "../test-render";
 import { screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { afterEach, it, expect, vi } from "vitest";
 import { LearningAccountSettings } from "./LearningAccountSettings";
+import { useLearningSettings } from "../hooks/useLearningSettings";
+
+function LearningForm() {
+  const editor = useLearningSettings();
+  return <LearningAccountSettings editor={editor} />;
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -17,7 +24,7 @@ it("loads saved phone and saves only after explicit submit without exposing save
     ),
   );
   vi.stubGlobal("fetch", fetcher);
-  render(<LearningAccountSettings />);
+  render(<LearningForm />);
   await waitFor(() => expect(screen.getByLabelText("学习通手机号")).toHaveValue("13800000000"));
   const password = screen.getByLabelText("学习通密码");
   expect(password).toHaveValue("");
@@ -26,7 +33,8 @@ it("loads saved phone and saves only after explicit submit without exposing save
   fireEvent.click(screen.getByRole("button", { name: "显示学习通密码" }));
   expect(password).toHaveAttribute("type", "text");
   fireEvent.click(screen.getByRole("button", { name: "保存学习通账号" }));
-  await screen.findByText("账号已保存");
+  await waitFor(() => expect(password).toHaveValue(""));
+  expect(screen.queryByText("账号已保存")).not.toBeInTheDocument();
   expect(password).toHaveValue("");
   const stored = localStorage.getItem("bjut:page:v1:learning:settings:")!;
   expect(JSON.parse(stored).data).toEqual({ root: "", saved: true });

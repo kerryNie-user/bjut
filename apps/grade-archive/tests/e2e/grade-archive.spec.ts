@@ -22,7 +22,7 @@ test("首次连接先展示引导，失败可重试，完成后重开跳过引�
   });
   await page.setViewportSize({ width: 320, height: 680 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "连接教务系统" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "连接教务管理系统" })).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
   expect(writes).toEqual([]);
   const submit = page.getByRole("button", { name: "连接并同步" });
@@ -57,6 +57,12 @@ test("views grade history and exposes local workflows", async ({ page }) => {
   await expect(page.getByText(/\d+ 门课程/)).toBeVisible();
 
   await page.getByRole("link", { name: "设置" }).click();
+  const accounts = page.locator(".settings-accounts");
+  await expect(accounts).toHaveJSProperty("open", false);
+  await expect(page.locator(".account-form:visible")).toHaveCount(0);
+  await expect(page.getByLabel("资料下载目录")).toBeVisible();
+  await accounts.locator("summary").click();
+  await expect(page.locator(".account-form:visible")).toHaveCount(4);
   await expect(page.getByLabel("教务密码")).toHaveValue("");
   await expect(page.getByLabel("每日同步时间")).toHaveAttribute("type", "text");
 });
@@ -385,20 +391,27 @@ test("设置在滚动时保持栏位对齐，旧值恢复和后台更新不会�
   settings.syncTime = "07:10";
   await page.reload();
   await expect(time).toHaveValue("07:10");
-  const columns = async (selector: string) => Promise.all(
-    (await page.locator(selector).all()).map(async item => (await item.boundingBox())!.x),
+  const leftEdges = async (selector: string) => Promise.all(
+    (await page.locator(selector).all()).map(async item => (await item.boundingBox())!.x)
   );
   const positions = async () => ({
     title: await page.locator(".topbar h2").boundingBox(),
     sidebar: await page.locator(".brand").boundingBox(),
-    icons: await columns(".settings-heading > .icon-tile svg"),
-    actions: await columns(".settings-form > button"),
+    icons: await leftEdges(".settings-heading > .icon-tile svg:visible"),
+    actions: await leftEdges(".settings-form > button:visible"),
   });
+  const folded = await positions();
+  expect(folded.actions).toHaveLength(3);
+  expect(folded.icons.length).toBeGreaterThanOrEqual(7);
+  expect(new Set(folded.icons).size).toBe(1);
+  expect(new Set(folded.actions).size).toBe(1);
+  await page.locator(".settings-accounts summary").click();
+  await expect(page.locator(".account-form:visible")).toHaveCount(4);
   const before = await positions();
   expect(before.actions).toHaveLength(7);
-  expect(before.icons.length).toBeGreaterThanOrEqual(7);
-  expect(new Set(before.icons).size).toBe(1);
-  expect(new Set(before.actions).size).toBe(1);
+  expect(before.icons).toHaveLength(folded.icons.length + 4);
+  expect(new Set(before.icons)).toEqual(new Set(folded.icons));
+  expect(new Set(before.actions)).toEqual(new Set(folded.actions));
   const restart = page.getByRole("button", { name: "重启服务" });
   await expect(restart).not.toBeInViewport();
   await restart.scrollIntoViewIfNeeded();
@@ -433,7 +446,7 @@ test("按钮悬停浮起、按下凹进、移开复原，减少动态效果时�
   await expect(button).toHaveCSS("transition-duration", "0s");
 });
 
-test("首次取数时保留原页，转场中侧栏静止，连点和后退只留下目标页面", async ({ page }) => {
+test("首次取数慢时仍能切换并输入，侧栏静止，连点和后退只留下目标页面", async ({ page }) => {
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/settings", async route => {
@@ -454,16 +467,17 @@ test("首次取数时保留原页，转场中侧栏静止，连点和后退只�
   await navigate("设置");
   await request;
   try {
-    await expect(phase("preparing")).toHaveAttribute("data-view", "/settings");
-    await expect(phase("preparing")).toBeHidden();
-    // Simulate a first visit with a slow response, well past the animation duration.
-    await page.waitForTimeout(1100);
-    await expect(previous).toBeVisible();
+    await expect(phase("entering")).toHaveAttribute("data-view", "/settings", { timeout: 800 });
+    await expect(phase("leaving")).toHaveAttribute("inert", "");
+    await expect(phase("current")).toHaveAttribute("data-view", "/settings");
+    await expect(previous).not.toBeVisible();
+    await page.getByText("账号与密码", { exact: true }).click();
+    await page.getByLabel("MY 账号", { exact: true }).fill("editing");
+    await expect(page.locator("#software-updates")).not.toHaveAttribute("inert", "");
     expect(await sidebar.boundingBox()).toEqual(before);
   } finally { release(); }
-  await expect(phase("entering")).toHaveAttribute("data-view", "/settings");
-  await expect(phase("leaving")).toHaveAttribute("inert", "");
-  expect(await sidebar.boundingBox()).toEqual(before);
+  await expect(page.getByLabel("教务账号", { exact: true })).toHaveValue("test");
+  await expect(page.getByLabel("MY 账号", { exact: true })).toHaveValue("editing");
   await navigate("成绩明细");
   await navigate("设置");
   await navigate("课表");

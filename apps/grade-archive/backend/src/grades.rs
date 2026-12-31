@@ -120,7 +120,12 @@ fn summary(courses: &[Course]) -> Value {
             }
         }
     }
-    json!({"weightedAverage":(credits>0.).then(||points/credits),"includedCredits":credits,"weightedPoints":points,
+    let average = if credits > 0.0 {
+        Some(points / credits)
+    } else {
+        None
+    };
+    json!({"weightedAverage":average,"includedCredits":credits,"weightedPoints":points,
         "pendingCount":pending,"completedCourseCount":completed,"totalCourseCount":courses.len()})
 }
 fn visible(db: &Connection) -> Result<(bool, Vec<Course>)> {

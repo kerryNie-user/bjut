@@ -1,10 +1,10 @@
+use crate::transport::Interface;
 use crate::{
     Error, Result, Value,
     network::wifi::{Wifi, environment, info},
     platform::run,
     transport::string,
 };
-use std::net::Ipv4Addr;
 pub async fn authorize() -> Result<()> {
     run(
         "powershell.exe",
@@ -19,7 +19,7 @@ pub async fn authorize() -> Result<()> {
     .await
     .map(|_| ())
 }
-pub async fn interface(wifi: bool) -> Result<(Ipv4Addr, Vec<Ipv4Addr>)> {
+pub async fn interfaces(wifi: bool) -> Result<Vec<Interface>> {
     let raw = crate::platform::output(
         crate::platform::command("powershell.exe")
             .env("BJUT_WIFI_ONLY", if wifi { "1" } else { "0" })
@@ -38,16 +38,22 @@ pub async fn interface(wifi: bool) -> Result<(Ipv4Addr, Vec<Ipv4Addr>)> {
     }
     let raw = String::from_utf8_lossy(&raw.stdout);
     let ip: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
-    let local = string(&ip["localAddress"])
-        .parse()
-        .map_err(|_| Error::remote())?;
-    let dns = ip["dnsServers"]
+    Ok(ip
         .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|v| string(v).parse().ok())
-        .collect();
-    Ok((local, dns))
+        .ok_or_else(Error::remote)?
+        .iter()
+        .filter_map(|item| {
+            let local = string(&item["localAddress"]).parse().ok()?;
+            let index = item["interfaceIndex"].as_u64()?.try_into().ok()?;
+            let dns = item["dnsServers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| string(v).parse().ok())
+                .collect();
+            Interface::new(index, local, dns).ok()
+        })
+        .collect())
 }
 fn wlan_text(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
     match std::str::from_utf8(bytes) {

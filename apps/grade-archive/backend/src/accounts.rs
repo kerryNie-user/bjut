@@ -81,6 +81,7 @@ impl Service {
         {
             return Ok(json!({"username":"","hasPassword":false,"migrationPending":true}));
         }
+        let scope = self.scope(app)?;
         let saved = if name.is_empty() {
             false
         } else if let Ok(saved) = self.vault().has(&name).await {
@@ -88,6 +89,9 @@ impl Service {
         } else {
             return Ok(json!({"username":name,"hasPassword":false,"unavailable":true}));
         };
+        if name != self.username(app)? || scope != self.scope(app)? {
+            return Err(Error::conflict("账号已更新，请刷新设置"));
+        }
         Ok(json!({"username": name, "hasPassword": saved}))
     }
     fn select(self, app: &App, name: &str) -> Result<()> {
@@ -215,7 +219,7 @@ async fn save(
         return Err(Error::new(
             500,
             "PREVIOUS_CREDENTIAL_RETAINED",
-            "新账号已保存，旧密码未能从系统凭据库移除",
+            "新账号已保存，旧密码仍保留在本机",
         ));
     }
     Ok(StatusCode::NO_CONTENT)

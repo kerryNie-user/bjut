@@ -1,4 +1,6 @@
 mod connection;
+mod routing;
+use crate::transport::campus::{self, Service};
 pub mod window;
 use crate::{
     App, Error, Result, Value,
@@ -10,7 +12,7 @@ use crate::{
 use axum::{Json, Router, extract::State, routing::post};
 pub use connection::{Connection, start};
 use reqwest::{Request, RequestBuilder, Response, cookie::Jar, header};
-use std::{ops::Deref, process::Stdio, sync::Arc, time::Duration};
+use std::{process::Stdio, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
 use url::Url;
 use zeroize::Zeroizing;
@@ -20,23 +22,23 @@ const COOKIE: &str = "wengine_vpn_ticketwebvpn_bjut_edu_cn";
 // Fixed BJUT service links. No user-supplied origin or general-purpose proxy.
 const SERVICES: [(&str, &str); 5] = [
     (
-        "https://jwglxt.bjut.edu.cn",
+        campus::SCHOOL,
         "/https/77726476706e69737468656265737421fae046903f242652741d9de29d51367becd8",
     ),
     (
-        "https://jfself.bjut.edu.cn",
+        campus::BILLING,
         "/https/77726476706e69737468656265737421faf152992b362652741d9de29d51367b6c5c",
     ),
     (
-        "https://cas.bjut.edu.cn",
+        campus::CAS,
         "/https/77726476706e69737468656265737421f3f652d2253a7d44300d8db9d6562d",
     ),
     (
-        "https://my.bjut.edu.cn",
+        campus::MY,
         "/https/77726476706e69737468656265737421fdee0f9e2d257c1e7b0c9ce29b5b",
     ),
     (
-        "https://mail.bjut.edu.cn",
+        campus::MAIL,
         "/https/77726476706e69737468656265737421fdf64890693262456a468ca88d1b203b",
     ),
 ];
@@ -49,20 +51,11 @@ pub fn routes() -> Router<App> {
         .route("/api/webvpn/connect", post(connect))
         .route("/api/webvpn/disconnect", post(disconnect))
 }
-// Route selection precedes DNS, sign-in and any request body. A saved session
-// always selects the gateway, including when the same service is reachable locally.
 async fn links(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     if v != json!({}) {
         return Err(Error::invalid("WebVPN 参数无效"));
     }
-    let owner = s.db.username()?;
-    let mut links = json!({});
-    if connection::enabled(&s, &owner).await? {
-        for (origin, _) in SERVICES {
-            links[origin] = json!(gateway_url(&Url::parse(origin)?)?.as_str());
-        }
-    }
-    Ok(Json(links))
+    Ok(Json(routing::links(&s).await?))
 }
 
 fn direct_error(error: Error) -> Error {
@@ -238,57 +231,95 @@ fn redirect(original: &Url, wire: &Url, location: &str) -> Result<Url> {
 }
 
 #[derive(Clone)]
+enum Mode {
+    Default,
+    Physical(Arc<transport::Physical>),
+    Gateway,
+}
+#[derive(Clone)]
 pub struct Client {
     inner: reqwest::Client,
-    pub via_vpn: bool,
+    mode: Mode,
 }
 impl From<reqwest::Client> for Client {
     fn from(inner: reqwest::Client) -> Self {
         Self {
             inner,
-            via_vpn: false,
+            mode: Mode::Default,
         }
     }
 }
-impl Deref for Client {
-    type Target = reqwest::Client;
-    fn deref(&self) -> &Self::Target {
-        &self.inner
-    }
-}
 impl Client {
+    pub fn get(&self, url: impl reqwest::IntoUrl) -> RequestBuilder {
+        self.inner.get(url)
+    }
+    pub fn post(&self, url: impl reqwest::IntoUrl) -> RequestBuilder {
+        self.inner.post(url)
+    }
+    pub fn via_vpn(&self) -> bool {
+        matches!(self.mode, Mode::Gateway)
+    }
+
+    fn physical(route: transport::Route, seconds: u64) -> Result<Self> {
+        // The inner client only serializes requests. execute() owns dispatch.
+        Ok(Self {
+            inner: transport::client(seconds)?.no_proxy().build()?,
+            mode: Mode::Physical(Arc::new(transport::Physical::new(route, seconds)?)),
+        })
+    }
+
+    pub fn for_cas(&self) -> Result<Self> {
+        match &self.mode {
+            Mode::Physical(client) => Ok(Self {
+                inner: self.inner.clone(),
+                mode: Mode::Physical(Arc::new(client.separate_session(10)?)),
+            }),
+            Mode::Gateway => Ok(self.clone()),
+            Mode::Default => Err(Error::remote()),
+        }
+    }
     async fn via(name: &str, seconds: u64) -> Result<Self> {
         Self::verified(name, &Vault::WebVpn.read(name).await?, seconds).await
     }
 
-    pub async fn campus(app: &App, seconds: u64) -> Result<Self> {
-        // The gateway ticket belongs to the active WebVPN session. Each service
-        // authenticates separately and validates any existing SSO session.
-        let owner = app.db.username()?;
-        if connection::enabled(app, &owner).await? {
-            return Self::via(&owner, seconds).await;
+    async fn select(app: &App, owner: &str, service: Service, seconds: u64) -> Result<Self> {
+        let revision = routing::revision(app);
+        let client = match routing::choose(app, owner, service).await? {
+            routing::Path::Physical(route) => Self::physical(route, seconds)?,
+            routing::Path::Gateway => Self::via(owner, seconds).await?,
+        };
+        if routing::revision(app) != revision {
+            return Err(campus::changed());
         }
-        Ok(transport::client(seconds)?
-            .cookie_store(true)
-            .build()?
-            .into())
+        Ok(client)
+    }
+
+    pub async fn campus(app: &App, service: Service, seconds: u64) -> Result<Self> {
+        let owner = app.db.username()?;
+        let client = Self::select(app, &owner, service, seconds).await?;
+        if owner != app.db.username()? {
+            return Err(Error::missing());
+        }
+        Ok(client)
     }
 
     pub async fn academic(app: &App, name: &str, base: &Url) -> Result<Self> {
-        if base.origin().ascii_serialization() != SERVICES[0].0 {
-            return Ok(transport::academic(base).await?.into());
+        if base.origin().ascii_serialization() == campus::SCHOOL {
+            return Self::select(app, name, Service::School, 20).await;
         }
-        if connection::enabled(app, name).await? {
-            return Self::via(name, 20).await;
+        if base.host_str().is_some_and(|h| h.ends_with(".bjut.edu.cn")) {
+            let rev = routing::revision(app);
+            let route = app.campus_routes.custom(base, rev).await?;
+            if rev != routing::revision(app) {
+                return Err(campus::changed());
+            }
+            return Self::physical(route, 20);
         }
-        transport::academic(base)
-            .await
-            .map(Into::into)
-            .map_err(direct_error)
+        Ok(transport::client(20)?.cookie_store(true).build()?.into())
     }
 
     pub fn opening_error(&self, error: Error) -> Error {
-        if self.via_vpn {
+        if self.via_vpn() {
             error
         } else {
             direct_error(error)
@@ -332,18 +363,18 @@ impl Client {
         }
         Ok(Self {
             inner,
-            via_vpn: true,
+            mode: Mode::Gateway,
         })
     }
     pub fn public_link(&self, url: Url) -> Result<Url> {
-        if self.via_vpn {
+        if self.via_vpn() {
             gateway_url(&url)
         } else {
             Ok(url)
         }
     }
     pub fn normalize(&self, text: String) -> String {
-        if !self.via_vpn {
+        if !self.via_vpn() {
             return text;
         }
         // Preserve the original service boundary for form validation.
@@ -360,7 +391,7 @@ impl Client {
         self.execute(b.build()?).await
     }
     fn route(&self, req: &mut Request) -> Result<()> {
-        if self.via_vpn {
+        if self.via_vpn() {
             *req.url_mut() = gateway_url(req.url())?;
             if let Some(referer) = req.headers().get(header::REFERER) {
                 let url = Url::parse(referer.to_str().map_err(|_| Error::remote())?)?;
@@ -381,10 +412,13 @@ impl Client {
     }
 
     pub async fn execute(&self, mut req: Request) -> Result<Response> {
+        if let Mode::Physical(client) = &self.mode {
+            return client.execute(req).await;
+        }
         let original = req.url().clone();
         self.route(&mut req)?;
         let mut response = self.inner.execute(req).await.map_err(|e| {
-            if self.via_vpn {
+            if self.via_vpn() {
                 unavailable()
             } else if e.is_timeout() {
                 Error::new(502, "JWGL_TIMEOUT", "教务暂时无法连接")
@@ -392,7 +426,7 @@ impl Client {
                 Error::remote()
             }
         })?;
-        if self.via_vpn
+        if self.via_vpn()
             && let Some(h) = response.headers().get(header::LOCATION)
         {
             let loc = h.to_str().map_err(|_| Error::remote())?;
@@ -428,7 +462,7 @@ mod tests {
     fn gateway_forms_keep_distinct_origins() {
         let client = Client {
             inner: reqwest::Client::new(),
-            via_vpn: true,
+            mode: Mode::Gateway,
         };
         let (academic, a) = SERVICES[0];
         let (billing, b) = SERVICES[1];
@@ -445,11 +479,11 @@ mod tests {
         let inner = reqwest::Client::new();
         let via = Client {
             inner: inner.clone(),
-            via_vpn: true,
+            mode: Mode::Gateway,
         };
         let direct = Client {
             inner,
-            via_vpn: false,
+            mode: Mode::Default,
         };
         for (host, prefix) in SERVICES {
             let page = Url::parse(&format!("{host}/path?id=2&x=%2F")).unwrap();

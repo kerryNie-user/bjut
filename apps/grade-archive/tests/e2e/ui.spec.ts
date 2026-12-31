@@ -514,9 +514,9 @@ test("所有网站集中收起，立即同步只启动一次，更新安装用�
     return r.fulfill({ json: software });
   });
   await page.goto("/settings");
-  await expect(page.getByLabel("教务系统地址")).toBeHidden();
+  await expect(page.getByLabel("教务管理系统地址")).toBeHidden();
   await page.getByText("常用网站", { exact: true }).click();
-  await expect(page.getByLabel("教务系统地址")).toBeVisible();
+  await expect(page.getByLabel("教务管理系统地址")).toBeVisible();
   await expect(page.locator(".site-directory a")).toHaveCount(8);
   await expect(page.getByRole("link", { name: "查询空闲教室" })).toHaveAttribute("href",
     "https://jwglxt.bjut.edu.cn/cdjy/cdjy_cxKxcdlb.html?gnmkdm=N2155");
@@ -635,12 +635,12 @@ test("WebVPN 开关复用已登录会话，切换校内入口并保留原始地�
     return r.fulfill({ json: { state } });
   });
   await page.goto("/settings");
-  const toggle = page.getByRole("checkbox", {name: "使用 WebVPN"});
+  const toggle = page.getByRole("checkbox", {name: "校外自动使用 WebVPN"});
   await expect(toggle).toBeChecked();
   await page.getByText("常用网站", { exact: true }).click();
   const classroom = page.getByRole("link", { name: "查询空闲教室" });
-  const portal = page.getByRole("link", { name: "校园门户" });
-  const input = page.getByLabel("教务系统地址");
+  const portal = page.getByRole("link", { name: "MY 门户" });
+  const input = page.getByLabel("教务管理系统地址");
   const path = "cdjy/cdjy_cxKxcdlb.html?gnmkdm=N2155";
   await expect(classroom).toHaveAttribute("href",root + path);
   await expect(portal).toHaveAttribute("href", my);
@@ -733,7 +733,7 @@ const classroomOptions = {
 };
 const exampleRoom = { name: "1教203", id: "203", building: "1教", kind: "多媒体", seats: 80 };
 
-test("选课读取缓慢时保留整张课表，关闭时只用同学期缓存作参考，快速切换只留目标页", async ({ page }) => {
+test("选课读取缓慢时仍能进页，关闭时只用同学期缓存作参考，快速切换只留目标页", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.clock.setFixedTime(new Date("2026-12-28T09:00:00+08:00"));
   const term = { code: "2026-2027-1", year: 2026, semester: 1, startDate: "2026-12-28", maxWeek: 16 };
@@ -767,8 +767,9 @@ test("选课读取缓慢时保留整张课表，关闭时只用同学期缓存�
   await button(page, "选课").click();
   try {
     await expect.poll(() => reads).toBe(1);
-    await expect(current.locator(".tt-desktop")).toBeVisible();
-    await expect(page.locator('[data-phase="preparing"] .enrollment-page')).toBeHidden();
+    await expect(current.locator(".enroll-loader")).toBeVisible({ timeout: 1700 });
+    await expect(button(page, "周课表")).toBeEnabled();
+    await expect(current.locator(".class-week, .tt-desktop")).toHaveCount(0);
   } finally { gate.resolve(); }
   await expect(current.locator(".enroll-calendar h3")).toHaveText("课表参考");
   await expect(current.locator(".class-week")).toContainText("离散数学");
@@ -786,7 +787,7 @@ test("选课读取缓慢时保留整张课表，关闭时只用同学期缓存�
   expect(writes).toEqual([]);
 });
 
-test("慢速切到空教室时原课表不清空，切回后复用记录", async ({ page }) => {
+test("慢速切到空教室时不被请求卡住，切回后复用记录", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 1190, height: 520 });
   const gate = delayClassroomRead();
@@ -817,9 +818,9 @@ test("慢速切到空教室时原课表不清空，切回后复用记录", async
   await visit("空教室");
   try {
     await expect.poll(() => options).toBe(1);
-    await expect(old.locator(".enroll-calendar")).toBeVisible();
-    await expect(old).toHaveJSProperty("scrollTop", y);
-    await expect(old.locator(".loading")).toHaveCount(0);
+    await expect(page.locator('.view-layer[data-phase="current"] .rooms-placeholder')).toBeVisible({ timeout: 1700 });
+    await expect(old).toHaveCount(0);
+    expect(searches).toBe(0);
   } finally { gate.resolve(); }
   await expect(page.locator(".room-group li")).toHaveCount(1);
   await page.goBack();

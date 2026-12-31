@@ -427,6 +427,7 @@ impl Section {
 #[derive(Default)]
 pub(super) struct Access {
     login: Option<(String, Session)>,
+    network_revision: u64,
     last_tab: Option<(Category, Instant)>,
     last_request: Option<Instant>,
 }
@@ -455,7 +456,9 @@ impl Access {
         if app.db.base()?.trim_end_matches('/') != BASE.trim_end_matches('/') {
             return Err(Error::invalid("自主选课仅支持北京工业大学本科教学管理系统"));
         }
-        if self.login.as_ref().is_some_and(|(user, _)| user != owner)
+        let network_revision=app.network.revision();
+        if self.network_revision!=network_revision
+            || self.login.as_ref().is_some_and(|(user, _)| user != owner)
             || self
                 .last_request
                 .is_some_and(|at| at.elapsed() > Duration::from_secs(900))
@@ -479,6 +482,8 @@ impl Access {
         let p = platform::read(owner).await?;
         let s = Session::login(app, BASE, owner, &p).await?;
         let index = index_page(&s, owner).await?;
+        if app.network.revision() != network_revision {return Err(crate::transport::campus::changed());}
+        self.network_revision=network_revision;
         self.login = Some((owner.to_owned(), s));
         Ok(index)
     }

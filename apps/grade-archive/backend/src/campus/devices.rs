@@ -188,7 +188,10 @@ pub(super) async fn disconnect(State(app): State<App>, Input(v): Input) -> Resul
     if !re!(r"^[a-f0-9]{64}$").is_match(key) || v != json!({"key":key,"confirm":true}) {
         return Err(invalid());
     }
-    let _account = app.account.lock().await;
+    let _network = app
+        .network_login
+        .try_lock()
+        .map_err(|_| Error::conflict("校园网正在处理其他操作，请稍后重试"))?;
     let a = app.campus.account(&app, Service::Network)?;
     let _guard = a
         .servicing

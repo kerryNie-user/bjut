@@ -1,5 +1,6 @@
 import type { EnrollmentAction } from "../domain/enrollment";
-import { localFetch } from "./runtime";
+import { ApiError, campusRequest, mutate, mutationResponse, request, responsePayload } from "./local-api";
+export { ApiError, campusRequest } from "./local-api";
 import { SYNC_EVENT } from "./startup";
 import { clearPageCache, pageCache } from "./page-cache";
 import { trialDraftSchema, type TrialDraft } from "../domain/grade-trial";
@@ -47,8 +48,6 @@ const dashboardSchema = z.object({
   semesters: z.array(semesterSchema),
   rankings: rankingHistorySchema.nullish(),
 });
-const sessionSchema = z.object({ csrfToken: z.string().min(32) });
-const errorSchema = z.object({ code: z.string(), message: z.string() });
 const loginStatus = z.object({
   username: z.string(), hasPassword: z.boolean(), unavailable: z.boolean().optional(),
   migrationPending: z.boolean().optional(),
@@ -124,72 +123,10 @@ export type NetworkStatus = z.infer<typeof networkStatusSchema> & { cached?: boo
 export type NetworkLoginResult = z.infer<typeof networkLoginSchema>;
 export type SyncRunDto = z.infer<typeof syncRunSchema>;
 
-export class ApiError extends Error {
-  constructor(readonly code: string, message: string, options?: ErrorOptions) {
-    super(message, options);
-  }
-}
-
-async function responsePayload(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (text.length === 0) return null;
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new ApiError("INVALID_RESPONSE", "服务暂时不可用，请稍后再试", { cause: error });
-  }
-}
-
-async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
-  const response = await localFetch(path, init);
-  const payload = await responsePayload(response);
-  if (!response.ok) {
-    const parsedError = errorSchema.safeParse(payload);
-    if (parsedError.success) throw new ApiError(parsedError.data.code, parsedError.data.message);
-    throw new ApiError(`HTTP_${response.status}`, `请求失败：HTTP ${response.status}`);
-  }
-  const parsed = schema.safeParse(payload);
-  if (!parsed.success) {
-    throw new ApiError("INVALID_RESPONSE", "暂时无法读取数据，请刷新重试", {
-      cause: parsed.error,
-    });
-  }
-  return parsed.data;
-}
-
-let sessionPromise: Promise<z.infer<typeof sessionSchema>> | null = null;
-function getSession() {
-  sessionPromise ??= request("/api/session", sessionSchema).catch(error => {
-    sessionPromise = null;
-    throw error;
-  });
-  return sessionPromise;
-}
-
-async function mutationResponse(path: string, init: RequestInit, retry = true): Promise<Response> {
-  const session = getSession();
-  const { csrfToken } = await session;
-  const headers = new Headers(init.headers);
-  headers.set("x-csrf-token", csrfToken);
-  const response = await localFetch(path, { ...init, headers });
-  if (response.ok) return response;
-  const payload = await responsePayload(response);
-  const parsed = errorSchema.safeParse(payload);
-  // A server restart rotates this token. Retry only a request rejected before dispatch.
-  if (retry && response.status === 403 && parsed.success && parsed.data.code === "INVALID_CSRF") {
-    if (sessionPromise === session) sessionPromise = null;
-    return mutationResponse(path, init, false);
-  }
-  if (parsed.success) throw new ApiError(parsed.data.code, parsed.data.message);
-  throw new ApiError(`HTTP_${response.status}`, `请求失败：HTTP ${response.status}`);
-}
-
-async function mutate(path: string, init: RequestInit): Promise<void> {
-  await mutationResponse(path, init);
-}
-
-export const getDashboard = () => request("/api/dashboard", dashboardSchema);
-export const getCourses = () => request("/api/courses", z.array(courseSchema));
+export const getDashboard = (signal?: AbortSignal) =>
+  request("/api/dashboard", dashboardSchema, { signal: signal ?? null });
+export const getCourses = (signal?: AbortSignal) =>
+  request("/api/courses", z.array(courseSchema), { signal: signal ?? null });
 const trialSchema = z.object({ owner: z.string(), courses: z.array(courseSchema), draft: trialDraftSchema });
 // Cache only the mailbox index. Even previews may contain private message text.
 const mailIndex = mailOverviewSchema.extend({
@@ -215,9 +152,9 @@ export const snapshots = {
 };
 
 let trialWrite = Promise.resolve();
-export const getGradeTrial = async () => {
+export const getGradeTrial = async (signal?: AbortSignal) => {
   await trialWrite;
-  return request("/api/grade-trial", trialSchema);
+  return request("/api/grade-trial", trialSchema, { signal: signal ?? null });
 };
 export function saveGradeTrial(owner: string, draft: TrialDraft) {
   const write = trialWrite.then(() => mutate("/api/grade-trial", {
@@ -236,7 +173,8 @@ export const reminderSchema = z.object({
   issue: z.string().nullable(),
 });
 export const getReminders = () => request("/api/reminders", reminderSchema);
-export const getSettings = () => request("/api/settings", settingsSchema);
+export const getSettings = (signal?: AbortSignal) =>
+  request("/api/settings", settingsSchema, { signal: signal ?? null });
 export const getSyncRuns = () => request("/api/sync-runs", z.array(syncRunSchema));
 export function getTimetable(term?:string) {
   const query=new URLSearchParams();if(term)query.set('term',term);
@@ -434,15 +372,6 @@ export async function requestWifiNameAccess(): Promise<void> {
   const response = await mutationResponse("/api/network/wifi-authorization", { method: "POST" });
   const result = z.object({opened:z.literal(true)}).safeParse(await responsePayload(response));
   if (!result.success) throw new ApiError("INVALID_RESPONSE", "无法打开 Wi-Fi 名称授权窗口");
-}
-
-export async function campusRequest<T>(path: string, body: object, schema: z.ZodType<T>): Promise<T> {
-  const response = await mutationResponse(path, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-  });
-  const parsed = schema.safeParse(await response.json().catch(() => null));
-  if (!parsed.success) throw new ApiError("INVALID_RESPONSE", "校园服务返回了无法识别的数据，请稍后刷新");
-  return parsed.data;
 }
 
 export async function getEnrollment() {
