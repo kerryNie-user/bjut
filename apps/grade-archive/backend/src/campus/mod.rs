@@ -1,4 +1,5 @@
 mod billing;
+mod contacts;
 mod devices;
 mod message;
 mod outgoing;
@@ -44,8 +45,10 @@ fn invalid() -> Error {
 pub fn routes() -> Router<App> {
     Router::new()
         .route("/api/mail", post(mail))
+        .route("/api/mail/contact-name", post(contacts::save))
         .route("/api/mail/message", post(read))
         .route("/api/mail/sent", post(sent))
+        .route("/api/mail/history", post(history))
         .route(
             "/api/mail/send",
             post(outgoing::send).layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
@@ -293,7 +296,8 @@ fn item<'a>(v: &'a Value, key: &str, max: usize) -> Result<&'a str> {
 async fn mail(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let force = refresh(&v)?;
     let a = s.campus.account(&s, Service::My)?;
-    let result = a.overview(&s, force).await?;
+    let mut result = a.overview(&s, force).await?;
+    contacts::attach(&s, &a.name, &mut result)?;
     a.check(&s)?;
     Ok(Json(result))
 }
@@ -361,25 +365,64 @@ async fn sent(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     if v.as_object().is_none_or(|o| o.len() != 1) {
         return Err(invalid());
     }
-    sent_mail(&s, mailbox, None).await
+    folder_page(&s, mailbox, true, 0, None).await
 }
 
-async fn sent_mail(s: &App, mailbox: &str, id: Option<&str>) -> Result<Json<Value>> {
+fn page_start(value: &Value) -> Result<u32> {
+    value
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|&n| message::valid_offset(n))
+        .ok_or_else(invalid)
+}
+
+async fn history(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
+    let mailbox = item(&v, "mailboxId", 128)?;
+    let start = page_start(&v["start"])?;
+    let sent = match v["folder"].as_str() {
+        Some("inbox") => false,
+        Some("sent") => true,
+        _ => return Err(invalid()),
+    };
+    if v.as_object().is_none_or(|o| o.len() != 3) {
+        return Err(invalid());
+    }
+    folder_page(&s, mailbox, sent, start, None).await
+}
+
+// A page offset is only a hint. Check membership in this account and folder
+// before fetching a body, marking it read or initializing a reply.
+fn listed_unread(folder: &Value, id: &str) -> Result<bool> {
+    folder["messages"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["id"] == id))
+        .and_then(|row| row["unread"].as_bool())
+        .ok_or_else(|| Error::invalid("邮件列表已变化，请刷新邮箱后重试。"))
+}
+
+async fn folder_page(
+    s: &App,
+    mailbox: &str,
+    sent: bool,
+    start: u32,
+    id: Option<&str>,
+) -> Result<Json<Value>> {
     let a = s.campus.account(s, Service::My)?;
     let portal = a.portal(s).await.map_err(report)?;
     let link = portal.link(mailbox).await.map_err(report)?;
     let client = portal.mail_client(s).await.map_err(report)?;
     a.check(s)?;
-    let mut data = message::sent(&link, &client).await.map_err(report)?;
+    let mut data = message::folder(&link, &client, sent, start)
+        .await
+        .map_err(report)?;
     if let Some(id) = id {
-        if data["messages"]
-            .as_array()
-            .is_none_or(|ms| !ms.iter().any(|m| m["id"] == id))
-        {
-            return Err(Error::invalid("邮件列表已变化，请刷新邮箱后重试。"));
-        }
+        let unread = listed_unread(&data, id)?;
         a.check(s)?;
-        data = message::read(&link, id, false, client).await?;
+        data = message::read(&link, id, !sent && unread, client).await?;
+        if data["readSynced"] == true {
+            // The first page only knows the mailbox-wide unread total.
+            a.inbox.lock().await.take();
+        }
     }
     a.check(s)?;
     Ok(Json(data))
@@ -387,24 +430,29 @@ async fn sent_mail(s: &App, mailbox: &str, id: Option<&str>) -> Result<Json<Valu
 async fn read(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let mailbox = item(&v, "mailboxId", 128)?;
     let id = item(&v, "messageId", 256)?;
+    if v.as_object().is_none_or(|o| {
+        o.keys()
+            .any(|key| !matches!(key.as_str(), "mailboxId" | "messageId" | "folder" | "start"))
+    }) {
+        return Err(invalid());
+    }
+    let start = v.get("start").map(page_start).transpose()?.unwrap_or(0);
     if let Some(folder) = v.get("folder") {
-        if folder != "sent" || v.as_object().is_none_or(|o| o.len() != 3) {
+        if folder != "sent" {
             return Err(invalid());
         }
-        return sent_mail(&s, mailbox, Some(id)).await;
+        return folder_page(&s, mailbox, true, start, Some(id)).await;
     }
-    if v.as_object().is_none_or(|o| o.len() != 2) {
-        return Err(invalid());
+    if start > 0 {
+        return folder_page(&s, mailbox, false, start, Some(id)).await;
     }
     let a = s.campus.account(&s, Service::My)?;
     let overview = a.overview(&s, false).await?;
-    let unread = overview["mailboxes"]
+    let inbox = overview["mailboxes"]
         .as_array()
         .and_then(|boxes| boxes.iter().find(|b| b["id"] == mailbox))
-        .and_then(|b| b["inbox"]["messages"].as_array())
-        .and_then(|ms| ms.iter().find(|m| m["id"] == id))
-        .and_then(|m| m["unread"].as_bool())
         .ok_or_else(|| Error::invalid("邮件列表已变化，请刷新邮箱后重试。"))?;
+    let unread = listed_unread(&inbox["inbox"], id)?;
     let result = async {
         let portal = a.portal(&s).await?;
         let link = portal.link(mailbox).await?;
@@ -475,6 +523,56 @@ async fn launch(State(s): State<App>, Path(key): Path<String>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn history_is_bound_to_one_folder_and_rejects_invalid_page_hints() {
+        let (_dir, app) = crate::tests::fixture();
+        let page = json!({"messages":[{"id":"old","unread":true},{"id":"seen","unread":false}]});
+        assert!(listed_unread(&page, "old").unwrap());
+        assert!(!listed_unread(&page, "seen").unwrap());
+        assert!(listed_unread(&page, "outside").is_err());
+        for bad in [
+            json!(0),
+            json!(-1),
+            json!(1.25),
+            json!("2"),
+            json!(u32::MAX),
+            Value::Null,
+        ] {
+            assert!(page_start(&bad).is_err());
+        }
+        for (path, data) in [
+            (
+                "/api/mail/history",
+                json!({"mailboxId":"a","start":20,"folder":"trash"}),
+            ),
+            (
+                "/api/mail/history",
+                json!({"mailboxId":"a","start":20,"folder":"sent","url":"private"}),
+            ),
+            (
+                "/api/mail/history",
+                json!({"mailboxId":"a","folder":"inbox"}),
+            ),
+            (
+                "/api/mail/message",
+                json!({"mailboxId":"a","messageId":"m","start":0}),
+            ),
+            (
+                "/api/mail/message",
+                json!({"mailboxId":"a","messageId":"m","folder":"other","start":20}),
+            ),
+        ] {
+            let (code, error) = crate::tests::call(&app, path, "POST", data).await;
+            assert_eq!(code, 400);
+            assert_eq!(error["code"], "INVALID_REQUEST");
+        }
+        for folder in ["inbox", "sent"] {
+            let data = json!({"mailboxId":"a","start":20,"folder":folder});
+            let (_, err) = crate::tests::call(&app, "/api/mail/history", "POST", data).await;
+            assert_eq!(err["code"], "MISSING_CREDENTIALS");
+        }
+    }
+
     #[test]
     fn acknowledgement_is_idempotent_and_mailbox_scoped() {
         let mut v = json!({"unread":2,"mailboxes":[{"id":"a","unread":1,"inbox":{"messages":[{"id":"m","unread":true}]}},{"id":"b","unread":1,"inbox":{"messages":[{"id":"m","unread":true}]}}]});

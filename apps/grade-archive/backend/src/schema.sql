@@ -133,3 +133,10 @@ CREATE TABLE IF NOT EXISTS mail_receipts (
     state TEXT NOT NULL CHECK(state IN ('pending', 'sent', 'rejected')),
     created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
+
+CREATE TABLE IF NOT EXISTS mail_contact_names (
+    owner TEXT NOT NULL,
+    contact TEXT NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (owner, contact)
+) STRICT;

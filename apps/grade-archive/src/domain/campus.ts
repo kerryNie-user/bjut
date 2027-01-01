@@ -17,6 +17,7 @@ export type OutgoingMail = {
   subject: string;
   text: string;
   replyToId?: string;
+  replyStart?: number;
   attachments: Array<{ name: string; data: string }>;
 };
 
@@ -29,6 +30,7 @@ export const inboxSchema = z.object({
     receivedAt: z.iso.datetime({ offset: true }),
     unread: z.boolean(),
     summary: z.string().optional(),
+    pageStart: z.number().int().positive().optional(),
     ...recipients,
   })),
 });
@@ -40,6 +42,7 @@ export const mailOverviewSchema = z.object({
     id: z.string(),
     address: z.string(),
     unread: z.number().int().nonnegative(),
+    contactBook: z.object({ scope: z.string(), names: z.record(z.string(), z.string()) }).optional(),
     inbox: inboxSchema.optional(),
     notice: z.string().optional(),
   })),
@@ -68,6 +71,34 @@ export type Inbox = z.infer<typeof inboxSchema>;
 export type MailMessage = z.infer<typeof mailMessageSchema>;
 export type MailOverview = z.infer<typeof mailOverviewSchema>;
 export type NetworkBilling = z.infer<typeof networkBillingSchema>;
+
+// Ignore delayed history after a refresh and tolerate an overlapping page
+// when mail arrived between the two requests.
+export function appendMailPage(current: Inbox, page: Inbox, start: number): Inbox {
+  if (current.messages.length !== start) return current;
+  const seen = new Set(current.messages.map(m => m.id));
+  const messages = [...current.messages];
+  for (const row of page.messages) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    messages.push({ ...row, pageStart: start });
+  }
+  return { total: page.total, messages };
+}
+
+// Keep an already loaded tail when the server only prepended new mail.
+// For deletions or an unrelated page, fall back to the fresh index.
+export function refreshMailPage(current: Inbox | undefined, first: Inbox): Inbox {
+  const size = first.messages.length;
+  if (!current || !size || first.total <= size) return first;
+  const added = first.total - current.total;
+  if (added < 0 || added >= size || current.messages.length <= size - added) return first;
+  if (first.messages.slice(added).some((m, i) => current.messages[i]?.id !== m.id)) return first;
+  const tail = current.messages.slice(size - added).map((m, i) => ({
+    ...m, pageStart: size + Math.floor(i / size) * size,
+  }));
+  return { ...first, messages: [...first.messages, ...tail] };
+}
 
 export function withReadMessage(data: MailOverview, mailboxId: string, id: string): MailOverview {
   const box = data.mailboxes.find(item => item.id === mailboxId);

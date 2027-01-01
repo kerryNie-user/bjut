@@ -8,6 +8,11 @@ use scraper::{ElementRef, Html};
 use std::time::Duration;
 use url::Url;
 
+pub(super) const PAGE_SIZE: u32 = 20;
+pub(super) fn valid_offset(start: u32) -> bool {
+    start > 0 && start <= i32::MAX as u32 - PAGE_SIZE
+}
+
 fn api(login: &Url, func: &str) -> Result<Url> {
     let mut url = login.clone();
     url.set_path("/coremail/s/json");
@@ -70,14 +75,11 @@ fn recipients(target: &mut Value, raw: &Value) {
     }
 }
 pub async fn inbox(login: &Url, client: Client) -> Result<Value> {
-    folder(login, &client, false).await
+    folder(login, &client, false, 0).await
 }
-pub async fn sent(login: &Url, client: &Client) -> Result<Value> {
-    folder(login, client, true).await
-}
-async fn folder(login: &Url, client: &Client, sent: bool) -> Result<Value> {
+pub(super) async fn folder(login: &Url, client: &Client, sent: bool, start: u32) -> Result<Value> {
     let options = json!({
-        "fid": if sent {3} else {1}, "start": 0, "limit": 20,
+        "fid": if sent {3} else {1}, "start": start, "limit": PAGE_SIZE,
         "order": "receivedDate", "desc": true,
         "returnTotal": true, "returnTag": false, "summaryWindowSize": 20
     });
@@ -105,6 +107,9 @@ async fn folder(login: &Url, client: &Client, sent: bool) -> Result<Value> {
         let mut item = json!({"id":id,"from":from,"subject":if subject.is_empty(){"（无主题）"}else{&subject},
             "receivedAt":date.replace(' ',"T")+"+08:00","unread":!sent && m["flags"]["read"]!=true});
         recipients(&mut item, m);
+        if start > 0 {
+            item["pageStart"] = start.into();
+        }
         let summary = string(&m["summary"]);
         if !summary.is_empty() {
             item["summary"] = summary.chars().take(300).collect::<String>().into()
@@ -449,6 +454,43 @@ mod tests {
         assert_eq!(plain_text(&nested), "正文结束");
     }
     #[tokio::test]
+    async fn older_inbox_forwards_the_offset_and_preserves_unread_without_reading_bodies() {
+        let router = Router::new().route(
+            "/coremail/s/json",
+            handle_post(|Json(v): Json<Value>| async move {
+                assert_eq!(v["fid"], 1);
+                assert_eq!(v["start"], 40);
+                assert_eq!(v["limit"], PAGE_SIZE);
+                assert_eq!(v["desc"], true);
+                assert!(v.get("markRead").is_none());
+                Json(json!({"code":"S_OK","total":41,"var":[{
+                    "id":"old","receivedDate":"2026-01-23 01:02:03",
+                    "from":"老师 <a@test.invalid>","subject":"Re: 课程报告","flags":{"read":false},
+                    "header":{"Bcc":"private"},"sid":"private"
+                }]}))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!(
+            "http://{}/coremail/main.jsp?sid=fixture",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .into();
+        let page = folder(&url, &client, false, 40).await.unwrap();
+        server.abort();
+        assert_eq!(page["total"], 41);
+        assert_eq!(page["messages"][0]["pageStart"], 40);
+        assert_eq!(page["messages"][0]["unread"], true);
+        assert!(!page.to_string().contains("private"));
+    }
+
+    #[tokio::test]
     async fn sent_folder_only_returns_public_recipient_headers() {
         let router=Router::new().route("/coremail/s/json",handle_post(|Json(v):Json<Value>|async move{
             assert_eq!(v["fid"],3);
@@ -465,13 +507,15 @@ mod tests {
         ))
         .unwrap();
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let data = sent(
+        let data = folder(
             &url,
             &reqwest::Client::builder()
                 .no_proxy()
                 .build()
                 .unwrap()
                 .into(),
+            true,
+            0,
         )
         .await
         .unwrap();

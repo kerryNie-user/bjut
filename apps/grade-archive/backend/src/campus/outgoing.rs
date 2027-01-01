@@ -11,6 +11,7 @@ use crate::{
 };
 use axum::{Json, extract::State};
 use draft::Draft;
+pub(super) use draft::address as valid_address;
 use receipt::{Receipt, uncertain};
 use reqwest::{RequestBuilder, multipart};
 use std::time::Duration;
@@ -194,11 +195,16 @@ impl Composer {
             Edition::Xt5 => request.query(&[("func", "mbox:compose")]).json(&payload),
         }
     }
-    async fn deliver(&self, app: &App, receipt: &Receipt, request: RequestBuilder) -> Result<()> {
+    async fn deliver(
+        &self,
+        app: &App,
+        receipt: &Receipt,
+        request: RequestBuilder,
+    ) -> Result<Option<String>> {
         let request = request.build().map_err(|_| prepare_error())?;
         if !receipt.reserve(app)? {
             return if receipt.sent(app)? {
-                Ok(())
+                Ok(None)
             } else {
                 Err(uncertain())
             };
@@ -223,7 +229,15 @@ impl Composer {
                 // The server has accepted the message. A local disk error must
                 // not turn that acknowledgement into a retry.
                 let _ = receipt.finish(app, "sent");
-                Ok(())
+                // Link a confirmed reply to its saved copy without guessing
+                // from timestamps or forwarding any other server headers.
+                let mid = [&envelope, &envelope["var"]]
+                    .into_iter()
+                    .filter_map(|item| item["savedSent"]["mid"].as_str())
+                    .find(|id| {
+                        !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)
+                    });
+                Ok(mid.map(str::to_owned))
             }
             Some(code) if code.starts_with("FA_") => {
                 receipt.finish(app, "rejected").map_err(|_| uncertain())?;
@@ -259,6 +273,7 @@ pub(super) async fn send(State(app): State<App>, Input(data): Input) -> Result<J
     }
     let files = d.take_files()?;
     if let Some(mid) = &d.reply_to_id
+        && d.reply_start.is_none()
         && !original_present(&account.overview(&app, false).await?, &d, mid)
     {
         return Err(Error::invalid("找不到原邮件，请刷新邮箱后重新打开"));
@@ -268,12 +283,23 @@ pub(super) async fn send(State(app): State<App>, Input(data): Input) -> Result<J
     if !address.eq_ignore_ascii_case(&d.sender) {
         return Err(Error::invalid("发件账号已变化，请刷新邮箱后重新写信"));
     }
-    let composer = Composer::open(portal.mail_client(&app).await.map_err(report)?, link).await?;
+    let client = portal.mail_client(&app).await.map_err(report)?;
+    if let (Some(mid), Some(start)) = (&d.reply_to_id, d.reply_start) {
+        account.check(&app)?;
+        let page = super::message::folder(&link, &client, false, start)
+            .await
+            .map_err(report)?;
+        super::listed_unread(&page, mid)?;
+        account.check(&app)?;
+    }
+    let composer = Composer::open(client, link).await?;
     account.check(&app)?;
     let id = composer.begin(d.reply_to_id.as_deref()).await?;
     let attachments = composer.upload(&id, files).await?;
     let request = composer.delivery(id, &d, attachments);
     account.check(&app)?;
-    composer.deliver(&app, &receipt, request).await?;
-    Ok(ok())
+    match composer.deliver(&app, &receipt, request).await? {
+        Some(mid) => Ok(Json(json!({"sent":true,"sentId":mid}))),
+        None => Ok(ok()),
+    }
 }

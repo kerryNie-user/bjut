@@ -12,6 +12,7 @@ export type Draft = {
   text: string;
   files: File[];
   replyToId?: string;
+  replyStart?: number;
   uncertain?: boolean;
 };
 
@@ -27,9 +28,20 @@ function valid(value: string) {
     && domain.split(".").every(label => label.length <= 63 && !label.startsWith("-") && !label.endsWith("-"));
 }
 
+// Only split a single unambiguous display name and address. Reply routing
+// still uses the original headers, including Reply-To.
+export function contact(value: string) {
+  const raw = value.trim();
+  const parts = /^([^<>]*)<([^<>@\s]+@[^<>@\s]+)>$/.exec(raw);
+  if (!parts) return { name: raw, address: "" };
+  const [, label = "", address = ""] = parts;
+  const name = label.trim().replace(/^"(.+)"$/, "$1");
+  return name && name !== address ? { name, address } : { name: address, address: "" };
+}
+
 // A quoted display name may contain commas or even another address.
 // Only the address inside brackets or an entire bare address is trusted.
-function headerList(values: string[], seen: Set<string>) {
+export function headerList(values: string[], seen = new Set<string>()) {
   const result: string[] = [];
   for (const value of values) {
     if (/[\r\n\0]/.test(value)) continue;
@@ -44,7 +56,7 @@ function headerList(values: string[], seen: Set<string>) {
   return result;
 }
 
-export function fromMessage(mode: Exclude<Mode, "写信">, sender: string, item: Header, body: MailMessage): Draft {
+export function fromMessage(mode: Exclude<Mode, "写信">, sender: string, item: Header, body: MailMessage, quote = true): Draft {
   const forward = mode === "转发正文";
   const seen = new Set([sender.toLowerCase()]);
   const to = forward ? [] : headerList(body.replyTo ?? item.replyTo ?? [item.from], seen);
@@ -52,10 +64,10 @@ export function fromMessage(mode: Exclude<Mode, "写信">, sender: string, item:
   const subject = item.subject.replace(/[\n\r\0]+/g, " ").trim();
   const prefix = forward ? (/^(?:fw|fwd|转发)\s*[:：]/i.test(subject) ? "" : "Fwd: ")
     : (/^(?:re|回复|答复)\s*[:：]/i.test(subject) ? "" : "Re: ");
-  const quote = [item.from, body.text].join("\n").split("\n").map(line => "> " + line).join("\n");
+  const text = quote ? "\n\n" + [item.from, body.text].join("\n").split("\n").map(line => "> " + line).join("\n") : "";
   return {
-    ...emptyDraft(), mode, to: to.join(", "), cc: cc.join(", "), subject: prefix + subject, text: "\n\n" + quote,
-    ...(forward ? {} : { replyToId: item.id }),
+    ...emptyDraft(), mode, to: to.join(", "), cc: cc.join(", "), subject: prefix + subject, text,
+    ...(forward ? {} : { replyToId: item.id, ...(item.pageStart && { replyStart: item.pageStart }) }),
   };
 }
 
@@ -101,6 +113,7 @@ export async function prepareMail(box: Box, draft: Draft): Promise<OutgoingMail>
   return {
     mailboxId: box.id, sender: box.address, requestId, to, cc, bcc,
     subject: draft.subject.trim(), text: draft.text, ...(draft.replyToId ? { replyToId: draft.replyToId } : {}),
+    ...(draft.replyToId && draft.replyStart && { replyStart: draft.replyStart }),
     attachments: await Promise.all(draft.files.map(readFile)),
   };
 }

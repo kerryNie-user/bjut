@@ -1,9 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, LoaderCircle, Paperclip, Send, Trash2, X } from "lucide-react";
-import { ApiError, sendMail } from "../api";
+import { useDelivery } from "./useDelivery";
 import { Button, ControlLabel, Dialog, FileInput, IconButton, Input, TextArea, useToast } from "../components/ui";
-import { example } from "../runtime";
-import { checkFiles, prepareMail, type Box, type Draft } from "./draft";
+import { checkFiles, type Box, type Draft } from "./draft";
 import "./compose.css";
 
 type Props = {
@@ -22,12 +21,11 @@ export function ComposeMail({ box, initial, dismiss, sent, showSent }: Props) {
   const [draft, setDraft] = useState(initial);
   const [copies, setCopies] = useState(!!(initial.cc || initial.bcc));
   const hasCopies = !!(draft.cc || draft.bcc);
-  const [sending, setSending] = useState(false);
+  const { sending, deliver } = useDelivery(box);
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState("");
-  const lock = useRef(false);
   const picker = useRef<HTMLInputElement>(null);
-  const { begin, notify } = useToast();
+  const { notify } = useToast();
 
   const recipient = useRef<HTMLInputElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
@@ -46,7 +44,7 @@ export function ComposeMail({ box, initial, dismiss, sent, showSent }: Props) {
     setError("");
   }
   function close() {
-    if (!lock.current) dismiss(hasContent(draft) ? draft : null);
+    if (!sending) dismiss(hasContent(draft) ? draft : null);
   }
   function addFiles(files: File[]) {
     try {
@@ -59,31 +57,14 @@ export function ComposeMail({ box, initial, dismiss, sent, showSent }: Props) {
       notify({ kind: "error", message });
     }
   }
-  async function send() {
-    if (lock.current || draft.uncertain) return;
-    lock.current = true;
-    setSending(true);
+  function send() {
+    setDiscard(false);
     setError("");
-    let submitted = false;
-    const finish = begin("mail-send:" + box.id, example ? "正在保存示例邮件" : "正在发送邮件");
-    try {
-      const payload = await prepareMail(box, draft);
-      submitted = true;
-      await sendMail(payload);
-    } catch (cause) {
-      const unknown = submitted && (!(cause instanceof ApiError) ||
-        ["MAIL_UNCERTAIN", "INVALID_RESPONSE", "INTERNAL_ERROR"].includes(cause.code) || cause.code.startsWith("HTTP_5"));
-      const message = unknown ? "暂时无法确认是否发出，请先查看已发送"
-        : cause instanceof Error ? cause.message : "未能发送，请检查后重试";
-      if (unknown) change({ uncertain: true });
-      else setError(message);
-      finish({ kind: "error", message });
-      lock.current = false;
-      setSending(false);
-      return;
-    }
-    finish(example ? "示例邮件已保存" : "邮件已发送");
-    sent();
+    void deliver(draft, failure => {
+      if (!failure) sent();
+      else if (failure.uncertain) change({ uncertain: true });
+      else setError(failure.message);
+    });
   }
 
   function address(field: "to" | "cc" | "bcc", label: string) {

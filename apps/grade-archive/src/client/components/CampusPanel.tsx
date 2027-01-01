@@ -16,6 +16,7 @@ interface PanelProps<T> {
   cache: PageCache<T>;
   reconcile?: (previous: T, incoming: T) => T;
   refreshLabel?: string;
+  toolbar?: (data: T | null, refresh: () => void, busy: boolean) => ReactNode;
   portal: { href: string; label: string };
   load: (refresh?: boolean) => Promise<T>;
   placeholder?: ReactNode;
@@ -36,7 +37,7 @@ export function campusError(error: unknown, fallback: string) {
   return error instanceof ApiError && error.code !== "INVALID_RESPONSE" ? error.message : fallback;
 }
 
-export function CampusPanel<T extends { checkedAt: string; notice?: string | undefined }>({ title, source, issue, cache, reconcile, refreshLabel, portal, load, children, placeholder, footer, autoRefresh }: PanelProps<T>) {
+export function CampusPanel<T extends { checkedAt: string; notice?: string | undefined }>({ title, source, issue, cache, reconcile, refreshLabel, portal, load, children, placeholder, toolbar, footer, autoRefresh }: PanelProps<T>) {
   const { begin } = useToast();
   const campusLink = useCampusLink();
   const [data, setData] = useState<T | null>(() => cache.read());
@@ -135,7 +136,7 @@ export function CampusPanel<T extends { checkedAt: string; notice?: string | und
   }) : placeholder;
   return (
     <Panel className="campus-panel" aria-label={title} aria-busy={busy} data-placeholder={busy && !data || undefined}>
-      {refreshLabel && <PanelHeading>
+      {toolbar ? toolbar(data, refresh, busy) : refreshLabel && <PanelHeading>
         <div className="campus-heading">
           <h3>{title}</h3>
           <div className="campus-checked" role="status">

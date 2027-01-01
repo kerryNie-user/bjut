@@ -17,6 +17,7 @@ pub(super) struct Draft {
     pub subject: String,
     pub text: String,
     pub reply_to_id: Option<String>,
+    pub reply_start: Option<u32>,
     #[serde(default)]
     attachments: Vec<Attachment>,
 }
@@ -34,7 +35,7 @@ fn safe(value: &str, max: usize) -> bool {
 
 // Only bare addresses are sent. Display names come from received headers
 // and are never interpolated into outbound recipient fields.
-fn address(value: &str) -> bool {
+pub(in crate::campus) fn address(value: &str) -> bool {
     let Some((name, domain)) = value.split_once('@') else {
         return false;
     };
@@ -64,6 +65,9 @@ impl Draft {
         if !safe(&self.mailbox_id, 128)
             || !address(&self.sender)
             || self.reply_to_id.as_ref().is_some_and(|id| !safe(id, 256))
+            || self.reply_start.is_some_and(|start| {
+                self.reply_to_id.is_none() || !crate::campus::message::valid_offset(start)
+            })
             || self.request_id.len() != 32
             || !self.request_id.bytes().all(|b| b.is_ascii_hexdigit())
         {

@@ -66,6 +66,19 @@ fn replies_are_scoped_to_the_selected_inbox() {
     assert!(!original_present(&view, &d, "mine"));
 }
 
+#[test]
+fn history_offset_requires_a_reply_to_a_valid_page() {
+    let mut data = letter();
+    data["replyStart"] = json!(20);
+    assert!(draft(data.clone()).is_err());
+    data["replyToId"] = json!("older");
+    assert_eq!(draft(data.clone()).unwrap().reply_start, Some(20));
+    for start in [json!(0), json!(-1), json!("20"), json!(u32::MAX)] {
+        data["replyStart"] = start;
+        assert!(draft(data.clone()).is_err());
+    }
+}
+
 type Calls = Arc<parking_lot::Mutex<Vec<(String, HashMap<String, String>, Bytes)>>>;
 async fn mock(response: Value) -> (Composer, Calls, tokio::task::JoinHandle<()>) {
     let log = Calls::default();
@@ -133,7 +146,11 @@ async fn compose_or_reply_upload_and_send_only_once() {
     let d = draft(letter()).unwrap();
     let make = || c.delivery(id.clone(), &d, parts.clone());
     let (first, second) = tokio::join!(c.deliver(&app, &r, make()), c.deliver(&app, &r, make()));
-    assert!(first.is_ok() || second.is_ok());
+    assert!(
+        [first, second]
+            .into_iter()
+            .any(|r| r.ok().flatten().as_deref() == Some("new"))
+    );
     assert!(r.sent(&app).unwrap());
     assert!(
         !Receipt::new("other", "request", digest("same"))
@@ -195,7 +212,7 @@ async fn sending_is_a_protected_post_and_rejects_untrusted_input() {
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
     let (_dir, app) = crate::tests::fixture();
-    for path in ["/api/mail/send", "/api/mail/sent"] {
+    for path in ["/api/mail/send", "/api/mail/sent", "/api/mail/history"] {
         let request = Request::builder()
             .uri(path)
             .method("POST")

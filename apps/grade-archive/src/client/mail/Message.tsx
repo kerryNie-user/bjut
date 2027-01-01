@@ -4,14 +4,14 @@ import { useId, useState, type ReactNode } from "react";
 import type { MailMessage } from "../../domain/campus";
 import { getMailMessage } from "../api";
 import { campusError } from "../components/CampusPanel";
-import { fromMessage, type Box, type Draft, type Header } from "./draft";
+import { contact, fromMessage, headerList, type Box, type Draft, type Header } from "./draft";
 
-const receivedTime = new Intl.DateTimeFormat("zh-CN", {
+export const receivedTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
 });
 
 // 部分纯文本邮件夹有链接标签。只提取网址和文字，不渲染原始 HTML。
-function MessageText({ text }: Pick<MailMessage, "text">) {
+export function MessageText({ text }: Pick<MailMessage, "text">) {
   const links = /<a\s+href\s*=\s*(["'])(https?:\/\/[^\s<>"']+)\1\s*>([^<>]*)<\/a\s*>|https?:\/\/[^\s<>"'“”‘’，。；！？、【】（）]+/gi;
   const parts: ReactNode[] = [];
   let cursor = 0;
@@ -32,18 +32,7 @@ function MessageText({ text }: Pick<MailMessage, "text">) {
   return <div className="message-text" dir="auto">{parts}{text.slice(cursor)}</div>;
 }
 
-// Only split a single unambiguous display name and address. Reply routing
-// still uses the original headers, including Reply-To.
-function contact(value: string) {
-  const raw = value.trim();
-  const parts = /^([^<>]*)<([^<>@\s]+@[^<>@\s]+)>$/.exec(raw);
-  if (!parts) return { name: raw, address: "" };
-  const [, label = "", address = ""] = parts;
-  const name = label.trim().replace(/^"(.+)"$/, "$1");
-  return name && name !== address ? { name, address } : { name: address, address: "" };
-}
-
-function Recipients({ label, values }: { label: string; values: string[] }) {
+export function Recipients({ label, values }: { label: string; values: string[] }) {
   return <div className="message-recipients">
     <span>{label}</span>
     <div>{values.map((value, index) => {
@@ -58,6 +47,11 @@ function Recipients({ label, values }: { label: string; values: string[] }) {
 type Content = { status: "loading" } | { status: "ready"; body: MailMessage } | { status: "failed" };
 
 export type ReadHandler = (mailboxId: string, id: string) => void;
+
+export function readLetter(mailbox: string, message: Header, sent: boolean) {
+  if (message.pageStart) return getMailMessage(mailbox, message.id, sent ? "sent" : undefined, message.pageStart);
+  return sent ? getMailMessage(mailbox, message.id, "sent") : getMailMessage(mailbox, message.id);
+}
 
 export function Message({ box, message, outgoing, onRead, onToggle, write }: {
   box: Box; message: Header; outgoing: boolean; onRead: ReadHandler; onToggle: (open: boolean) => void;
@@ -75,8 +69,7 @@ export function Message({ box, message, outgoing, onRead, onToggle, write }: {
     setContent({ status: "loading" });
     const finish = begin("message:" + message.id, "正在读取邮件", false);
     try {
-      const body = outgoing ? await getMailMessage(mailboxId, message.id, "sent")
-        : await getMailMessage(mailboxId, message.id);
+      const body = await readLetter(mailboxId, message, outgoing);
       setContent({ status: "ready", body });
       if (body.readSynced !== false) finish();
       if (!outgoing && body.readSynced) onRead(mailboxId, message.id);
@@ -98,6 +91,9 @@ export function Message({ box, message, outgoing, onRead, onToggle, write }: {
   const cc = body?.cc ?? message.cc;
   const recipient = contact(to?.[0] || "收件人未知");
   const person = outgoing ? recipient : contact(from || "发件人未知");
+  const primary = headerList([outgoing ? to?.[0] ?? "" : from]);
+  const addresses = primary.length || outgoing ? primary : headerList(message.replyTo ?? []);
+  const remark = addresses.length === 1 && box.contactBook?.names[addresses[0]!.toLowerCase()];
   const multiple = !!to && to.length > 1;
   const addressedToMe = (recipient.address || recipient.name).toLowerCase() === box.address.toLowerCase();
   const showTo = !!to?.length && (multiple || (!outgoing && !addressedToMe));
@@ -106,8 +102,8 @@ export function Message({ box, message, outgoing, onRead, onToggle, write }: {
     <Action className="message-row" aria-expanded={expanded}
       aria-controls={expanded ? bodyId : undefined} onClick={toggle}>
       <span className="message-state" role="img" aria-label={unread ? "未读" : "已读"} />
-      <span className="message-from" title={person.address || undefined}>
-        <bdi>{person.name}</bdi>
+      <span className="message-from" title={person.address || (remark ? person.name : undefined)}>
+        <bdi>{!expanded && remark ? remark : person.name}</bdi>
         {outgoing && multiple ? <span>等 {to.length} 人</span>
           : expanded && person.address && <bdi className="message-address" dir="ltr">{person.address}</bdi>}
       </span>

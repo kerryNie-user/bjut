@@ -219,7 +219,21 @@ const settings = {
   weightedOnly: true,
 };
 let draft: unknown = { plans: [], scores: {} };
-let unread = true;
+const teacher = "张老师 <zhang@example.invalid>";
+const demoContactNames = new Map<string, string>();
+const demoInbox = [
+  { id: "defense", from: teacher, subject: "答辩时间", unread: true,
+    text: "明天下午两点答辩，请提前十分钟到教室。", minutes: 18 },
+  { id: "report-2", from: teacher, subject: "回复：课程设计报告", unread: true,
+    text: "第三节的测试表格很清楚了，最后补一下实验环境就可以提交。\n\n> 老师好，请问还需要补充哪些内容？\n> 这是新版本。", minutes: 75 },
+  { id: "seminar", from: "王老师 <wang@example.invalid>", subject: "周四组会", unread: false,
+    text: "请大家提前把汇报材料发给我，我来合并。", cc: ["陈同学 <chen@example.invalid>"], minutes: 130 },
+  { id: "m", from: "校园服务", replyTo: ["campus@example.invalid"], subject: "示例邮件", unread: true,
+    text: "这是示例邮件，退出示例后自动清除。", minutes: 210 },
+  { id: "report-1", from: teacher, subject: "课程设计报告", unread: false,
+    text: "请在第三节加一张测试结果表，把两组实验分开列。", minutes: 1500 },
+].map(({ minutes, ...letter }) => ({ ...letter, to: ["example@example.invalid"],
+  summary: letter.text.split("\n")[0], receivedAt: new Date(now.valueOf() - minutes * 60000).toISOString() }));
 const demoSent: Array<{ id: string; receivedAt: string; from: string; subject: string; text: string;
   to: string[]; cc: string[]; unread: false }> = [];
 const examplePlans = [
@@ -462,48 +476,53 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
           usageMb: 350,
         }],
       });
-    case "/api/mail":
+    case "/api/mail": {
+      const unread = demoInbox.filter(item => item.unread).length;
       return response({
         checkedAt,
-        unread: Number(unread),
+        unread,
         mailboxes: [
           {
             id: "mail",
             address: "example@example.invalid",
-            unread: Number(unread),
+            contactBook: { scope: "example", names: Object.fromEntries(demoContactNames) },
+            unread,
             inbox: {
-              total: 1,
-              messages: [
-                {
-                  id: "m",
-                  subject: "示例邮件",
-                  from: "校园服务",
-                  replyTo: ["campus@example.invalid"],
-                  to: ["example@example.invalid"],
-                  receivedAt: checkedAt,
-                  unread,
-                  summary: "本周提醒",
-                },
-              ],
+              total: demoInbox.length,
+              messages: demoInbox.map(({ text: _, ...mail }) => mail),
             },
           },
         ],
       });
+    }
+    case "/api/mail/contact-name": {
+      const name = body.name.trim();
+      if (name) demoContactNames.set(body.contact.toLowerCase(), name);
+      else demoContactNames.delete(body.contact.toLowerCase());
+      return response({ name });
+    }
     case "/api/mail/send":
       if (!demoSent.some(m => m.id === body.requestId)) {
         demoSent.unshift({ id: body.requestId, receivedAt: new Date().toISOString(), unread: false,
           subject: body.subject || "（无主题）", to: body.to, cc: body.cc, from: body.sender, text: body.text });
       }
-      return response({ sent: true });
+      return response({ sent: true, sentId: body.requestId });
     case "/api/mail/sent":
       return response({ total: demoSent.length, messages: demoSent.slice(0, 20).map(({ text: _, ...m }) => m) });
-    case "/api/mail/message":
+    case "/api/mail/history": {
+      const rows = body.folder === "sent" ? demoSent : demoInbox;
+      return response({ total: rows.length, messages: rows.slice(body.start, body.start + 20).map(({ text: _, ...m }) => m) });
+    }
+    case "/api/mail/message": {
       if (body.folder === "sent") {
         const item = demoSent.find(m => m.id === body.messageId);
         return item ? response({ text: item.text }) : disabled();
       }
-      unread = false;
-      return response({ readSynced: true, text: "这是示例邮件，退出示例后自动清除。" });
+      const item = demoInbox.find(m => m.id === body.messageId);
+      if (!item) return disabled();
+      item.unread = false;
+      return response({ readSynced: true, text: item.text });
+    }
     case "/api/updates/automatic":
     case "/api/updates":
       if (pathname.endsWith("/automatic")) exampleAutomatic = body.enabled;
