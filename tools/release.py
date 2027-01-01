@@ -127,9 +127,10 @@ def audit(tree):
     require(all(path in {"/api/enrollment/" + item for item in ("search", "events", "more", "timetable")}
                 or (path.startswith("/xsxk/") and "_cx" in path) for path in used), "请检查课程查询以外的接口")
     # The public UI and data model must also stay query-only.
-    private = subprocess.run(["git", "grep", "-IlE", "-e",
-                              "[抢]课|enrollment_(drafts|jobs|targets)|Enrollment(Draft|Worker)",
-                              tree, "--", "apps", "packages"], cwd=ROOT)
+    # Fixed strings keep UTF-8 characters intact even when Git uses a byte-oriented locale.
+    private = subprocess.run(["git", "grep", "-IlF", "-e", "抢课",
+                              "-e", "enrollment_drafts", "-e", "enrollment_jobs", "-e", "enrollment_targets",
+                              "-e", "EnrollmentDraft", "-e", "EnrollmentWorker", tree, "--", "apps", "packages"], cwd=ROOT)
     require(private.returncode == 1, "请移除查询以外的选课逻辑")
     scan = subprocess.run(["git", "grep", "-IlE", "-e", "-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----", tree, "--"], cwd=ROOT)
     require(scan.returncode == 1, "请检查暂存内容中的私钥")

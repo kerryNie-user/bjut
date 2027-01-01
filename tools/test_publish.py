@@ -297,6 +297,21 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD"), self.initial)
         self.assertFalse(r.remote("heads/" + self.branch))
 
+    def test_query_only_audit_checks_whole_words_in_byte_locales(self):
+        path = r.APP + "labels.txt"
+        with patch.dict(os.environ, {"LC_ALL": "C"}):
+            (r.ROOT / path).write_text("上课时间，查询课表", encoding="utf-8")
+            self.git("add", path)
+            r.audit(self.git("write-tree"))
+            for marker in ["抢课", "EnrollmentDraft", "EnrollmentWorker",
+                           "enrollment_drafts", "enrollment_jobs", "enrollment_targets"]:
+                (r.ROOT / path).write_text(marker, encoding="utf-8")
+                self.git("add", path)
+                with self.subTest(marker=marker), self.assertRaisesRegex(ValueError, "查询以外"):
+                    r.audit(self.git("write-tree"))
+            self.assertEqual(self.git("rev-parse", "HEAD"), self.initial)
+            self.assertIsNone(self.draft)
+
     def test_unreviewed_changes_and_extra_routes_do_not_leave_the_machine(self):
         (r.ROOT / r.VERSION_FILES[1]).write_text("unreviewed")
         with self.assertRaisesRegex(ValueError, "未暂存"):
