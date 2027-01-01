@@ -1,7 +1,7 @@
 use super::{
     Control, Course, Session, Store, connect, directory, kinds,
     library::{Check, Directory, Item},
-    ok, scan, strict, strings, valid_key,
+    ok, strict, strings, valid_key,
 };
 use crate::{App, Error, Result, Value, error::Input};
 use axum::{Json, extract::State, http::StatusCode};
@@ -165,7 +165,7 @@ impl Plan {
                 .session
                 .as_ref()
                 .ok_or_else(|| Error::invalid("请先在设置中保存学习通账号"))?
-                .with_control(control.clone())
+                .with_policy(Some(control.clone()))
         };
         control.checkpoint().await?;
         let (store, active) = {
@@ -190,7 +190,7 @@ impl Plan {
         let mut workers = stream::iter(
             active
                 .iter()
-                .map(|c| self.course(app, &session, &store, c))
+                .map(|c| self.course(app, &session, &store, c, control))
                 .collect::<Vec<_>>(),
         )
         .buffer_unordered(self.concurrency);
@@ -230,7 +230,9 @@ impl Plan {
                 state.job.file = item.name.clone();
                 state.job.active_courses = vec![state.job.course.clone()];
             }
-            let result = control.run(store.download(&item, &session)).await;
+            let result = control
+                .run(store.download_until(&item, &session, Some(&control.stop)))
+                .await;
             let mut state = l.inner.lock();
             match result {
                 Ok((saved, status)) => {
@@ -261,8 +263,8 @@ impl Plan {
         session: &Session,
         store: &Store,
         c: &Course,
+        control: &Control,
     ) -> Result<Vec<(String, Item)>> {
-        let control = &session.control;
         control.checkpoint().await?;
         let l = &app.learning;
         let display = store.course_name(&c.id, &c.name);
@@ -298,7 +300,14 @@ impl Plan {
             };
             let mut dir = Directory::new(app, store, control, &id);
             let result = async {
-                scan::scan(session, c, kind, &mut dir).await?;
+                use chaoxing_sdk::ContentKind;
+                let section = match kind {
+                    "materials" => ContentKind::Materials,
+                    "homework" => ContentKind::Homework,
+                    "chapters" => ContentKind::Chapters,
+                    _ => return Err(Error::invalid("请选择要查询的内容")),
+                };
+                session.scan(c, section, &mut dir).await?;
                 dir.save().await
             }
             .await;
@@ -425,9 +434,10 @@ mod tests {
         let id = lib.id.clone();
         state.library = Some(lib);
         state.courses = (1..=12)
-            .map(|i| Course {
-                id: i.to_string(),
-                ..super::super::tests::course()
+            .map(|i| {
+                let mut course = super::super::tests::course();
+                course.id = i.to_string();
+                course
             })
             .collect();
         let ids: Vec<_> = state.courses.iter().map(|c| c.id.clone()).collect();

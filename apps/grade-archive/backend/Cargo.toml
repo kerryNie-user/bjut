@@ -1,6 +1,6 @@
 [package]
 name = "bjut-server"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 publish = false
 license-file = "../../../LICENSE"
@@ -9,61 +9,40 @@ license-file = "../../../LICENSE"
 protected-ui = ["dep:ring"]
 
 [dependencies]
+bjut-profile = { path = "../../profile" }
+octocrab = { version = "0.55.7", default-features = false, features = ["reqwest"] }
+http-body-util = "0.1"
+rsa = "0.9"
+bjut-sdk = { path = "../../../crates/bjut-sdk", features = ["webvpn"] }
+chaoxing-sdk = { path = "../../../crates/chaoxing-sdk" }
 wry = "0.58.2"
 tao = "0.38"
 ring = { version = "0.17.14", optional = true }
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["macros","rt-multi-thread","net","io-util","time","fs","process","signal","sync"] }
 tokio-util = "0.7"
-tower-http = { version = "0.6", features = ["fs", "decompression-br", "decompression-deflate", "decompression-gzip"] }
+tower-http = { version = "0.6", features = ["fs"] }
 tower = { version = "0.5", features = ["util"] }
-socket2 = { version = "0.6", features = ["all"] }
-hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
-hyper-tls = "0.6"
-native-tls = "0.2"
-http-body-util = "0.1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order","float_roundtrip"] }
-reqwest = { version = "0.12", default-features = false, features = ["native-tls","charset","cookies","json","multipart","gzip","deflate","brotli","stream","system-proxy"] }
-rsa = "0.9"
-sm2 = { version = "0.14", default-features = false, features = ["pke", "alloc", "getrandom"] }
-aes = "0.8"
-cbc = { version = "0.1", features = ["alloc"] }
+reqwest = { version = "0.13.6", default-features = false, features = ["native-tls","charset","json","gzip","deflate","brotli","stream","system-proxy"] }
 sha2 = { version = "0.10", features = ["oid"] }
 base64 = "0.22"
 hex = "0.4"
 rand = "0.8"
 uuid = { version = "1", features = ["v4"] }
-scraper = "0.24"
 regex = "1"
 url = "2"
-urlencoding = "2"
 chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3"
 futures-util = "0.3"
 tokio-stream = { version = "0.1", features = ["sync"] }
 unicode-normalization = "0.1"
-dns-parser = "0.8"
 zeroize = "1"
 parking_lot = "0.12"
 encoding_rs = "0.8"
-flate2 = "1"
 
-
-[target.'cfg(target_os = "macos")'.dependencies]
-libc = "0.2"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
-
-[profile.release]
-lto = "fat"
-codegen-units = 1
-strip = "symbols"
-debug = 0
-incremental = false
-opt-level = "s"
-
-[profile.dev]
-debug = 0
+[dev-dependencies]
+chaoxing-sdk = { path = "../../../crates/chaoxing-sdk", features = ["test-support"] }
+bjut-sdk = { path = "../../../crates/bjut-sdk", features = ["test-support"] }

@@ -68,3 +68,14 @@ impl Control {
         tokio::select! {biased;_=self.stop.cancelled()=>Err(cancelled()),result=work=>result}
     }
 }
+
+// The SDK does not own the task, pause switch or retry queue.
+impl chaoxing_sdk::RequestPolicy for Control {
+    fn run<'a>(&'a self, request: chaoxing_sdk::PageFuture<'a>) -> chaoxing_sdk::PageFuture<'a> {
+        Box::pin(async move {
+            self.run(async { Ok(request.await) })
+                .await
+                .map_err(|_| chaoxing_sdk::Error::cancelled())?
+        })
+    }
+}

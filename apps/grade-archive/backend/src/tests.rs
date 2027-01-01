@@ -10,7 +10,12 @@ pub fn fixture() -> (tempfile::TempDir, App) {
     Arc::get_mut(&mut app).unwrap().domain = root.path().join("domain");
     (root, app)
 }
-pub async fn call(app: &App, path: &str, method: &str, payload: Value) -> (u16, Value) {
+pub async fn raw_call(
+    app: &App,
+    path: &str,
+    method: &str,
+    payload: Value,
+) -> axum::response::Response {
     let request = Http::builder()
         .uri(path)
         .method(method)
@@ -24,7 +29,10 @@ pub async fn call(app: &App, path: &str, method: &str, payload: Value) -> (u16, 
             Body::from(payload.to_string())
         })
         .unwrap();
-    let response = router(app.clone(), None).oneshot(request).await.unwrap();
+    router(app.clone(), None).oneshot(request).await.unwrap()
+}
+pub async fn call(app: &App, path: &str, method: &str, payload: Value) -> (u16, Value) {
+    let response = raw_call(app, path, method, payload).await;
     let code = response.status().as_u16();
     let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
     (

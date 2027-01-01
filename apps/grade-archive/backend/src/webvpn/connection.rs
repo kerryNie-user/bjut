@@ -1,4 +1,4 @@
-use super::{Client, LOGIN, login_name};
+use super::login_name;
 use crate::{App, Error, Result, Value, error::Input, json, platform::Vault};
 use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
@@ -49,10 +49,11 @@ impl Sample {
 
 #[derive(Default)]
 pub struct Connection {
+    pub(super) login: Mutex<()>,
     sample: Mutex<Option<Sample>>,
     probing: Mutex<()>,
     wake: Notify,
-    generation: AtomicU64,
+    pub(super) generation: std::sync::Arc<AtomicU64>,
 }
 impl Connection {
     // Invalidate in-flight session reads without changing the daily sync history.
@@ -66,21 +67,20 @@ impl Connection {
 }
 
 fn key(owner: &str) -> String {
-    format!("webvpn_direct:{}", crate::digest(owner))
+    bjut_profile::gateway_preference(owner)
 }
 
-fn direct(app: &App, owner: &str) -> Result<bool> {
+pub(super) fn direct(app: &App, owner: &str) -> Result<bool> {
     Ok(app.db.setting(&key(owner), "0")? == "1")
-}
-
-pub(super) async fn enabled(app: &App, owner: &str) -> Result<bool> {
-    Ok(!owner.is_empty() && !direct(app, owner)? && Vault::WebVpn.has(owner).await?)
 }
 
 async fn probe(owner: &str) -> Status {
     // Validate the existing ticket against the school's user-info endpoint only.
     // No sign-in attempt, credential replay, or task is performed by the timer.
-    match Client::via(owner, 10).await {
+    let Ok(ticket) = Vault::WebVpn.read(owner).await else {
+        return Status::Offline;
+    };
+    match super::WebVpn.finish(owner, &ticket).await {
         Ok(_) => Status::Connected,
         Err(e) if matches!(e.code, "WEBVPN_EXPIRED" | "WEBVPN_ACCOUNT") => Status::Expired,
         Err(_) => Status::Offline,
@@ -154,7 +154,9 @@ struct Switch {
 pub(super) async fn switch(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let Switch { enabled } =
         serde_json::from_value(v).map_err(|_| Error::invalid("WebVPN 参数无效"))?;
-    let _guard = LOGIN
+    let _guard = s
+        .webvpn
+        .login
         .try_lock()
         .map_err(|_| Error::conflict("WebVPN 登录窗口已打开"))?;
     let generation = s.webvpn.generation();
@@ -169,7 +171,7 @@ pub(super) async fn switch(State(s): State<App>, Input(v): Input) -> Result<Json
     };
     let _lock = s.account.lock().await;
     if s.webvpn.generation() != generation || s.db.username()? != id {
-        return Err(crate::transport::campus::changed());
+        return Err(crate::transport::campus::changed().into());
     }
     set_mode(&s, &id, state).await?;
     if state == Status::Connected {
@@ -238,7 +240,7 @@ mod tests {
         app.db.set("username", "alice").unwrap();
         set_mode(&app, "alice", Status::Direct).await.unwrap();
         assert_eq!(check(&app).await.unwrap(), Status::Direct);
-        assert!(!enabled(&app, "alice").await.unwrap());
+        assert!(direct(&app, "alice").unwrap());
         assert!(!direct(&app, "bob").unwrap());
         let before = app.webvpn.generation();
         set_mode(&app, "alice", Status::Connected).await.unwrap();

@@ -11,7 +11,7 @@ function hasMore(folder: Inbox | undefined): folder is Inbox {
   return !!folder?.messages.length && folder.messages.length < folder.total;
 }
 
-export function useMailFolders(box: Box, view: "inbox" | "sent" | "both", refresh: string,
+export function useMailFolders(box: Box, view: "inbox" | "sent" | "both", refresh: number,
   revision: number, onMore: (page: Inbox, start: number) => void) {
   const [sent, setSent] = useState<SentResult>({});
   const [attempt, setAttempt] = useState(0);

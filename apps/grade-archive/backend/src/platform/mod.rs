@@ -11,42 +11,29 @@ use crate::{Error, Result};
 pub use os::*;
 use zeroize::Zeroizing;
 
-// Keep legacy academic entries in place. Learning logins have their own
-// service even when the user entered the same phone number for both.
-#[derive(Clone, Copy)]
-pub enum Vault {
-    Academic,
-    My,
-    Network,
-    Learning,
-    WebVpn,
-    Github,
-}
-#[cfg(not(windows))]
-impl Vault {
-    fn service(self) -> &'static str {
-        match self {
-            Self::Academic => "cn.local.grade-archive",
-            Self::My => "cn.local.grade-archive.my",
-            Self::Network => "cn.local.grade-archive.network",
-            Self::Learning => "cn.local.grade-archive.chaoxing",
-            Self::WebVpn => "cn.local.grade-archive.webvpn",
-            Self::Github => "cn.local.grade-archive.github",
+pub use bjut_profile::{Vault, data_dir};
+
+impl From<bjut_profile::Error> for Error {
+    fn from(error: bjut_profile::Error) -> Self {
+        match error {
+            bjut_profile::Error::Invalid => Error::invalid("请输入有效的账号"),
+            bjut_profile::Error::Changed => Error::conflict("账号已更新，请刷新设置"),
+            bjut_profile::Error::Unavailable => credential_err(),
         }
     }
 }
 
 pub async fn read(name: &str) -> Result<Zeroizing<String>> {
-    Vault::Academic.read(name).await
+    Ok(Vault::Academic.read(name).await?)
 }
 pub async fn save(name: &str, password: &str) -> Result<()> {
-    Vault::Academic.save(name, password).await
+    Ok(Vault::Academic.save(name, password).await?)
 }
 pub async fn has(name: &str) -> Result<bool> {
-    Vault::Academic.has(name).await
+    Ok(Vault::Academic.has(name).await?)
 }
 pub async fn delete(name: &str) -> Result<()> {
-    Vault::Academic.delete(name).await
+    Ok(Vault::Academic.delete(name).await?)
 }
 use std::{
     env,

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ApiError, campusRequest } from "../api";
 import { routeChanged } from "../hooks/useCampusLink";
 import { Button, Switch, useToast } from "./ui";
-import { example } from "../runtime";
+import { example, tourPreview } from "../runtime";
 import "./webvpn.css";
 
 const vpn = z.object({ state: z.enum(["idle", "direct", "connected", "expired", "offline"]) });
@@ -116,13 +116,13 @@ export function WebVpnProvider({ children }: { children: ReactNode }) {
 
 export function WebVpn() {
   const connection = useContext(Context);
-  if (!connection || example) return null;
+  if (!connection || (example && !tourPreview)) return null;
   const { state, action, run } = connection;
   const busy = action !== null;
   const checked = busy ? action === "enable" || action === "connect" : routed(state);
   return (
     <div className="vpn-controls">
-      <Switch label="校外自动使用 WebVPN" checked={checked} disabled={busy || !state}
+      <Switch label="校外自动使用 WebVPN" checked={checked} disabled={example || busy || !state}
         onChange={enabled => run(enabled ? (state === "direct" ? "enable" : "connect") : "disable")} />
       <span className="vpn-state" data-state={busy ? undefined : state}>{busy ? (action === "connect" ? "等待登录" : "切换中") : state && labels[state]}</span>
       {state === "expired" && <Button disabled={busy} onClick={() => run("connect")}>重新登录</Button>}

@@ -1,4 +1,4 @@
-// Minimal, sanitized protocol fixture based on docs/dorm-portal-inspection-2026-12-01.md.
+// Synthetic dorm portal responses for src/dorm.mjs. See docs/network.md in the repository.
 // Addresses, MACs and account values are synthetic; no live session response is stored.
 export const DORM_LANDING = `<html><script>
 v46ip='192.0.2.23'; ss5='192.0.2.23'; vlanid="0";

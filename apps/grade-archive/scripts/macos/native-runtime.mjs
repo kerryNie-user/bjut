@@ -1,3 +1,4 @@
+import { checkFile } from "../../../../tools/check-payload.mjs";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,6 +39,7 @@ export function buildNativeRuntime(work, resources, executable, root = project) 
       env: { ...process.env, COPYFILE_DISABLE: "1" },
     });
   for (const dir of [resources, app, network]) mkdirSync(dir, { recursive: true });
+  checkFile(serverBinary(root));
   run(serverBinary(root), ["--verify-ui", join(root, "dist")]);
   cpSync(join(root, "dist"), join(app, "dist"), { recursive: true });
   writeFileSync(

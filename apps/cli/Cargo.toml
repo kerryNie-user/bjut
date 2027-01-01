@@ -1,0 +1,40 @@
+[package]
+name = "bjut-cli"
+version = "0.1.0"
+description = "BJUT command-line client"
+edition = "2024"
+publish = false
+repository = "https://github.com/kerryNie-user/bjut"
+license-file = "../../LICENSE"
+
+[[bin]]
+name = "bjut"
+path = "src/main.rs"
+
+[features]
+default = ["desktop-profile"]
+desktop-profile = ["dep:bjut-profile"]
+
+[dependencies]
+tempfile = "3"
+serde = {version = "1", features = ["derive"]}
+sha2 = "0.10"
+hex = "0.4"
+uuid = "1"
+bjut-profile = { path = "../profile", features = ["selection"], optional = true }
+chrono = { version = "0.4", features = ["serde"] }
+bjut-sdk = { path = "../../crates/bjut-sdk", features = ["webvpn"] }
+chaoxing-sdk = { path = "../../crates/chaoxing-sdk" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+serde_json = "1"
+zeroize = "1"
+clap = { version = "4.6", features = ["derive"] }
+rpassword = "8"
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native"] }
+
+[dev-dependencies]
+bjut-sdk = { path = "../../crates/bjut-sdk", features = ["test-support"] }
+chaoxing-sdk = { path = "../../crates/chaoxing-sdk", features = ["test-support"] }
+http = "1"

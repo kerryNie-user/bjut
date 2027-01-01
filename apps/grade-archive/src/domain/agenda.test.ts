@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   activeExams,
+  examMarkLabel,
+  homeExams,
   agendaTerm,
   examsByWeek,
   examPeriods,
@@ -56,6 +58,17 @@ const task: LearningTask = {
   direct: false,
 };
 describe("学期日程", () => {
+  it("首页只隐藏已明确标记且仍有对应教务考试的测验，保留同名场次和原始记录", () => {
+    const later = { ...exam, time: "2026-12-28(09:00-11:00)" };
+    const events = examTimeline([exam, later], [task, { ...task, id: "other" }], data.term.code);
+    const marked = { [task.id]: "课程1 2026-12-27(09:00-11:00)" };
+    expect(examMarkLabel(exam)).toBe(marked[task.id]);
+    const shown = homeExams(events, marked);
+    expect(shown.map(e => e.key)).toEqual(["official-" + data.term.code + "-0", "official-" + data.term.code + "-1", "other"]);
+    expect(homeExams(events, {})).toHaveLength(4);
+    expect(homeExams(examTimeline([later], [task]), marked)).toHaveLength(2);
+    expect(homeExams(examTimeline([], [task]), marked)).toHaveLength(1);
+  });
   it("skips holiday gaps at the end of a class, using Shanghai time", () => {
     expect(upcomingLessons(data, new Date("2026-12-21T01:34:00Z"))[0]?.ongoing).toBe(true);
     expect(upcomingLessons(data, new Date("2026-12-21T01:35:00Z"))[0]?.date).toBe("2026-12-28");

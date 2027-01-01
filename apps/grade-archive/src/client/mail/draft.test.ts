@@ -11,7 +11,8 @@ const body = { text: "段落\n第二行", replyTo: ['"X <spoof@test.invalid>" <a
 it("使用回复地址，全体回复去除本人和重复地址，转发不继承原收件人或关联标识", () => {
   const one = fromMessage("回复", box.address, message, body);
   expect(one).toMatchObject({ to: "answer@test.invalid", cc: "", bcc: "", replyToId: "msg", subject: "Re: 讨论" });
-  expect(one.text).toContain("> 段落\n> 第二行");
+  expect(one.text).toBe("");
+  expect(one.history).toEqual([{ attribution: "2026年12月31日 08:00，老师 <a@test.invalid> 写道：", text: "段落\n第二行" }]);
   expect(fromMessage("全部回复", box.address, message, body)).toMatchObject({
     to: "answer@test.invalid", cc: "b@test.invalid, c@test.invalid", bcc: "",
   });

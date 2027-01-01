@@ -39,7 +39,7 @@ impl Db {
         Ok(self.get(key)?.unwrap_or_else(|| default.to_string()))
     }
     pub fn username(&self) -> Result<String> {
-        self.setting("username", "")
+        self.setting(bjut_profile::ACADEMIC_USER, "")
     }
     pub fn base(&self) -> Result<String> {
         self.setting("base_url", "https://jwglxt.bjut.edu.cn/")

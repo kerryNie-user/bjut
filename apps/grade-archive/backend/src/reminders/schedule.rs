@@ -1,5 +1,5 @@
 use super::{Lead, Notice, Preferences};
-use crate::{Result, Value, db, digest, transport::string};
+use crate::{Result, Value, db, digest, string};
 use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone, Utc};
 use rusqlite::{Connection, params};
 use std::collections::BTreeMap;

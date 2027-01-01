@@ -19,6 +19,7 @@ export {
 } from "./Controls";
 export { PopupButton } from "./PopupButton";
 export { Dialog } from "./Dialog";
+export { SpotlightTour, type TourStep } from "./SpotlightTour";
 export { IconTile } from "./IconTile";
 export { PageLink } from "./PageLink";
 export { NavLink } from "react-router-dom";

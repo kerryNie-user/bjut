@@ -107,7 +107,7 @@ fn snapshot(app: &App, user: &str) -> Result<Json<Value>> {
 
 async fn access(link: &Link) -> Result<Client> {
     Ok(if let Some(key) = &link.key {
-        Client::Token(Vault::Github.read(key).await?)
+        Client::token(&Vault::Github.read(key).await?)?
     } else {
         Client::Cli
     })
@@ -133,24 +133,21 @@ async fn connect(State(app): State<App>, Input(mut v): Input) -> Result<Json<Val
     if linked(&app, &user)?.is_some() {
         return Err(Error::conflict("已连接 GitHub，请先断开"));
     }
-    let client = match v["method"].as_str() {
-        Some("cli") if client::cli().is_some() => Client::Cli,
+    let (client, secret) = match v["method"].as_str() {
+        Some("cli") if client::cli().is_some() => (Client::Cli, None),
         Some("token") => {
             let Value::String(raw) = v["token"].take() else {
                 return Err(invalid());
             };
             let token = Zeroizing::new(raw);
-            if !re!(r"^[A-Za-z0-9_.-]{20,255}$").is_match(&token) {
-                return Err(Error::invalid("GitHub 令牌格式无效"));
-            }
-            Client::Token(token)
+            (Client::token(&token)?, Some(token))
         }
         _ => return Err(Error::invalid("请选择 GitHub 连接方式")),
     };
     let (id, login) = client.identity().await?;
     let starred = client.starred().await?;
     same(&app, &user)?;
-    let key = if let Client::Token(token) = &client {
+    let key = if let Some(token) = &secret {
         let key = uuid::Uuid::new_v4().to_string();
         Vault::Github.save(&key, token).await?;
         Some(key)

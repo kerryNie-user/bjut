@@ -36,16 +36,18 @@ class ReleaseTests(unittest.TestCase):
                 release.validate_versions(files)
 
     def test_rejects_unexpected_course_routes_files_and_actions(self):
-        paths = [release.ENROLLMENT + p + ".rs" for p in ("mod", "model", "portal", "progress", "tests")]
+        paths = [base + p for base, files in release.COURSE_FILES.items() for p in files]
         routes = "".join(f'.route("/api/enrollment{suffix}", {verb}(search))'
                          for suffix, verb in [("", "get"), ("/events", "get"), ("/more", "post"),
                                               ("/search", "post"), ("/timetable", "post")])
-        portal = "".join(f'"/xsxk/test_cx{n}?"' for n in range(5))
+        portal = "".join(f'"/xsxk/{name}?"' for name in release.COURSE_READS)
         release.audit_courses(paths, routes, portal)
         for values in [
             (paths + [release.ENROLLMENT + "extra.rs"], routes, portal),
+            (paths + [release.COURSE_SDK + "extra.rs"], routes, portal),
             (paths, routes.replace("post(search)", "put(search)"), portal),
             (paths, routes, portal.replace("_cx", "_other", 1)),
+            (paths, routes, portal.replace("_cx", "_cxUnapproved", 1)),
         ]:
             with self.assertRaises(ValueError):
                 release.audit_courses(*values)

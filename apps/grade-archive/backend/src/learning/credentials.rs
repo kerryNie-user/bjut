@@ -1,25 +1,10 @@
 use super::{Credentials, Learning};
 use crate::{Error, Result, platform::Vault};
-use serde::{Deserialize, Serialize};
+use bjut_profile::{LEARNING_POINTER as FILE, LearningPointer as Pointer};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-const FILE: &str = "credentials.json";
 const FAILED: &str = "学习通账号暂时无法导入，原文件已保留。请解锁后重试。";
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Pointer {
-    slot: String,
-}
-
-impl Pointer {
-    fn parse(raw: &[u8]) -> Option<Self> {
-        let p: Self = serde_json::from_slice(raw).ok()?;
-        let id = Uuid::parse_str(&p.slot).ok()?;
-        (p.slot == id.to_string()).then_some(p)
-    }
-}
 
 trait Store {
     async fn put(&self, key: &str, value: &str) -> Result<()>;
@@ -29,13 +14,13 @@ trait Store {
 
 impl Store for Vault {
     async fn put(&self, key: &str, value: &str) -> Result<()> {
-        self.save(key, value).await
+        Ok(self.save(key, value).await?)
     }
     async fn get(&self, key: &str) -> Result<Zeroizing<String>> {
-        self.read(key).await
+        Ok(self.read(key).await?)
     }
     async fn remove(&self, key: &str) -> Result<()> {
-        self.delete(key).await
+        Ok(self.delete(key).await?)
     }
 }
 

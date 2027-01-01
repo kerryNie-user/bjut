@@ -15,31 +15,18 @@ BJUT Network 是一个面向配备 Apple 芯片的 Mac 和 Windows 的北工大�
 bjut-network-web.command
 ```
 
-程序会启动一个仅监听 `127.0.0.1` 的本地后端并自动打开操作页。校园网和宿舍网使用「设置 → 账号与密码 → 校园网」中保存的账号。2.4 GHz 和 5 GHz 宿舍 Wi-Fi 使用同一套凭据。
+本地网页只监听 `127.0.0.1`。每次启动生成随机请求令牌，拒绝跨站来源。浏览器只访问本地服务，凭据由后端读取。关闭启动器的终端窗口即可停止网页服务。
 
-本地页面具有以下安全边界：
+## 账号与认证
 
-- 浏览器不会直接访问学校私网接口，所有认证由本机后端完成。
-- 后端只监听回环地址，不接受局域网连接。
-- 每次启动使用随机请求令牌，并拒绝跨站来源。
-- 后端不把安全存储中的账号或密码返回给网页。
-- 关闭启动器的终端窗口即停止本地后端，不会安装常驻服务。
+校园网和宿舍网共用校园网凭据，2.4 GHz 和 5 GHz 使用同一配置。教务与 MY 密码各自独立。使用 BJUT 桌面应用时，请在「设置 → 账号与密码 → 校园网」中维护账号。多账号环境下，可为独立工具指定 `BJUT_NETWORK_USERNAME`。指定的条目不存在时，工具报告未配置，空字符串表示不选择账号。
 
-## 安全设计
+| 系统 | 安全存储 |
+| --- | --- |
+| macOS | 钥匙串服务 `cn.local.grade-archive.network`，账号名为校园网账号 |
+| Windows | 当前用户的 DPAPI 加密文件 `%LOCALAPPDATA%\GradeArchive\network-protected.json` |
 
-- macOS 通过 `security` 工具读写钥匙串；Windows 通过当前用户 DPAPI 加密 `%LOCALAPPDATA%\GradeArchive\network-protected.json`。
-- 与 BJUT 客户端共用校园网凭据。升级会自动复制一次旧版凭据。如果联网密码不同，请在「设置 → 账号与密码 → 校园网」更新。工具不会读取教务或 MY 密码。
-- 配置、状态文件和日志均不保存账号或密码。
-- 登录请求本身由学校门户规定为 HTTP，工具不会把含凭据的完整 URL 输出到终端或日志。
-- 每次登录只提交一次密码。遇到传输错误，请先检查当前登录状态。
-
-安全存储位置：
-
-```text
-Service: cn.local.grade-archive.network
-Account: 校园网账号
-Windows: %LOCALAPPDATA%\GradeArchive\network-protected.json
-```
+工具先识别门户，再按门户要求通过 HTTP 提交认证。每次登录只提交一次密码。遇到传输错误先查询当前状态。诊断输出不得包含密码或完整的认证地址。
 
 ## 首次设置
 
@@ -101,34 +88,14 @@ node bin/bjut-network.mjs logout
 
 ## 后台自动登录
 
-macOS 在仓库根目录安装统一后台服务：
+选择一种后台运行方式，避免重复提交认证。表中的桌面命令在仓库根目录执行，独立命令在 `packages/network` 中执行。
 
-```bash
-pnpm agents:install
-```
+| 方式 | 安装及运行 | 移除启动项 |
+| --- | --- | --- |
+| BJUT 桌面服务 | 完成应用构建后运行 `pnpm agents:install`。macOS 和 Windows 均由 `bjut-server` 负责联网和状态推送 | `pnpm --dir apps/grade-archive uninstall-agent` |
+| 仅使用独立工具 | `node bin/bjut-network.mjs install-agent`。macOS 使用 LaunchAgent，Windows 使用当前用户登录启动项 | `node bin/bjut-network.mjs uninstall-agent` |
 
-成绩服务负责监听系统网络变化、识别 BJUT 网络和触发认证，并将变化通过 SSE 推送到页面。安装器同步 `~/Library/Application Support/BJUT Network/runtime/`，构建 `network-watch`，停用旧的 `cn.edu.bjut.network.autologin` 每分钟任务；不改动现有 Wi-Fi 名称授权工具，也不重建它的授权身份。构建监听器需要 Xcode Command Line Tools。
-
-不要在新版 macOS 统一服务之外再执行 `node bin/bjut-network.mjs install-agent`，该命令仍是旧的独立定时模式，会造成两个认证来源。
-
-Windows 仍使用独立网络启动器；仓库根目录的 `pnpm agents:install` 会自动安装它。运行副本位于 `%LOCALAPPDATA%\BJUT Network\runtime`，通过 `HKCU Run` 和隐藏的 `wscript.exe` 启动，不显示终端窗口。
-
-当前 macOS 网络事件和认证日志随统一服务保存：
-
-```text
-~/Library/Application Support/GradeArchive/server.log
-~/Library/Application Support/GradeArchive/server-error.log
-```
-
-旧版网络日志保留在 `~/Library/Logs/BJUT Network.log` 和 `BJUT Network.error.log`，升级后的新事件应查看统一服务日志。Windows 日志位于 `%LOCALAPPDATA%\BJUT Network\network.log` 和 `network-error.log`。
-
-卸载 macOS 统一后台服务：
-
-```bash
-pnpm --dir apps/grade-archive uninstall-agent
-```
-
-`node bin/bjut-network.mjs uninstall-agent` 仅适用于旧版独立模式或 Windows；它会删除独立运行副本，不应在新版 macOS 统一服务运行期间调用。卸载不删除安全存储中的凭据。
+Windows 桌面服务安装脚本会停用旧版独立网络启动项。独立工具卸载时会移除它的运行副本，保留系统凭据。两套实现的入口见 [独立启动脚本](src/agent.mjs)和[桌面启动脚本](../../apps/grade-archive/scripts/install-launch-agent.mjs)。
 
 ## 全部命令
 
@@ -149,19 +116,10 @@ bjut-network web
 
 先确认电脑已连接北工大 Wi-Fi。独立 Node 工具会指定 Wi-Fi 源地址，不会暂停代理或切换 TUN。如果 VPN 限制本地网络访问，请检查局域网权限。
 
-### 凭据读取失败
+### 凭据读取失败或密码变更
 
-macOS 可重新运行 `setup`；Windows 请在 BJUT 的「设置 → 账号与密码 → 校园网」中重新保存账号密码。
+重新保存校园网账号对应的凭据，确认工具选择的账号一致。macOS 可运行 `setup`，Windows 可在桌面应用的「设置 → 账号与密码 → 校园网」更新。
 
 ### 后台登录没有执行
 
-检查错误日志和 LaunchAgent：
-
-```bash
-tail -n 50 "$HOME/Library/Application Support/GradeArchive/server-error.log"
-launchctl print "gui/$(id -u)/cn.local.grade-archive"
-```
-
-### 修改密码
-
-macOS 再次运行 `setup`；Windows 在 BJUT 的「设置 → 账号与密码 → 校园网」中输入新密码，新的凭据会覆盖旧值。
+先核对当前运行方式，再查看对应日志。桌面服务使用 GradeArchive 数据目录中的 `server.log` 和 `server-error.log`。独立工具在 macOS 使用 `~/Library/Logs/BJUT Network.log` 和 `BJUT Network.error.log`，在 Windows 使用 `%LOCALAPPDATA%\BJUT Network` 下的 `network.log` 和 `network-error.log`。

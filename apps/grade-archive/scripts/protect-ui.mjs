@@ -1,3 +1,4 @@
+import { assertPublic } from "../../../tools/check-payload.mjs";
 import { execFileSync } from "node:child_process";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -18,6 +19,7 @@ function notices(root) {
   ], { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   const { packages } = JSON.parse(metadata);
   const licenses = {
+    octocrab: ["LICENCE-MIT"],
     ring: ["LICENSE", "LICENSE-BoringSSL", "LICENSE-other-bits",
       "src/polyfill/once_cell/LICENSE-APACHE", "src/polyfill/once_cell/LICENSE-MIT"],
     untrusted: ["LICENSE.txt"],
@@ -49,9 +51,12 @@ export function collectAssets(input) {
     const content = textFile(join(dir, name));
     if (!/^[\w.-]+\.(js|css)$/.test(name) || /[#@]\s*sourceMappingURL\s*=/.test(content))
       throw new Error("禁止发布调试或未知资源 " + name);
+    assertPublic(name);
+    assertPublic(content);
     files["assets/" + name] = content;
   }
   const index = textFile(join(input, "index.html"));
+  assertPublic(index);
   const refs = [...index.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map(m => m[1]);
   if (!refs.some(path => path.endsWith(".js")) || refs.some(path => !files[path]))
     throw new Error("网页入口或依赖不完整");

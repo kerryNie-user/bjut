@@ -1,7 +1,5 @@
 pub mod notifications;
 pub mod wifi;
-pub use wifi::interfaces;
-mod vault;
 use crate::{Error, Result, platform};
 use std::path::{Path, PathBuf};
 pub fn file_dialog() -> tokio::process::Command {
@@ -28,15 +26,8 @@ pub async fn reveal(path: &Path) -> Result<String> {
     let name = path.to_string_lossy();
     platform::run("explorer.exe", &["/select,", &name], 10).await
 }
-use super::{command, home, output};
+use super::{command, output};
 use std::{env, process::Stdio};
-pub fn data_dir(name: &str) -> PathBuf {
-    env::var_os("LOCALAPPDATA")
-        .or_else(|| env::var_os("APPDATA"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join("AppData/Local"))
-        .join(name)
-}
 pub fn desktop_path() -> Option<PathBuf> {
     env::var_os("OneDrive")
         .map(|p| PathBuf::from(p).join("Desktop"))
@@ -96,7 +87,7 @@ pub async fn open_url(url: &str) -> Result<()> {
     Ok(())
 }
 pub async fn restart(domain: &str) -> Result<()> {
-    let current = domain_file(&data_dir("GradeArchive"));
+    let current = domain_file(&platform::data_dir("GradeArchive"));
     if std::fs::read_to_string(current).unwrap_or_default().trim() != domain {
         let script = r#"$ErrorActionPreference='Stop'
 $p=Start-Process -FilePath $env:BJUT_SERVICE -ArgumentList @('--apply-domain',$env:BJUT_DOMAIN) -Verb RunAs -Wait -PassThru

@@ -34,9 +34,6 @@ impl Error {
     pub fn remote() -> Self {
         Self::new(502, "REMOTE_REQUEST_FAILED", "教务暂时无法连接")
     }
-    pub fn auth(message: impl Into<String>) -> Self {
-        Self::new(401, "AUTHENTICATION_FAILED", message)
-    }
     pub fn internal() -> Self {
         Self::new(500, "INTERNAL_ERROR", "操作暂时无法完成，请稍后重试")
     }
@@ -102,5 +99,65 @@ impl<S: Send + Sync> axum::extract::FromRequest<S> for Input {
         serde_json::from_slice(&body)
             .map(Self)
             .map_err(|_| Error::invalid("请求格式无效"))
+    }
+}
+
+impl From<bjut_sdk::Error> for Error {
+    fn from(err: bjut_sdk::Error) -> Self {
+        let code = match err.code {
+            "CAPTCHA_REQUIRED" | "JWGL_SESSION_EXPIRED" | "ACCOUNT_MISMATCH" => {
+                "AUTHENTICATION_FAILED"
+            }
+            other => other,
+        };
+        let message = match err.code {
+            "PARSER_CHANGED" => Self::parse().message,
+            "REMOTE_REQUEST_FAILED" => Self::remote().message,
+            "WEBVPN_REQUIRED" => "校内服务无法直连，请在网络页登录 WebVPN".into(),
+            "WEBVPN_EXPIRED" => "WebVPN 已过期，请在网络页重新登录".into(),
+            _ => err.message,
+        };
+        Self {
+            status: err.status,
+            code,
+            message,
+        }
+    }
+}
+
+impl From<chaoxing_sdk::Error> for Error {
+    fn from(error: chaoxing_sdk::Error) -> Self {
+        match error.code {
+            "LEARNING_LOGIN"
+            | "LEARNING_VERIFICATION"
+            | "LEARNING_CHANGED"
+            | "LEARNING_INCOMPLETE"
+            | "LEARNING_HTTP" => Self::invalid(error.message),
+            "LEARNING_CANCELLED" | "LEARNING_OWNER" => Self::conflict(error.message),
+            _ => Self {
+                status: error.status,
+                code: error.code,
+                message: error.message,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn detailed_sdk_login_errors_keep_the_public_http_contract() {
+        for code in [
+            "CAPTCHA_REQUIRED",
+            "JWGL_SESSION_EXPIRED",
+            "ACCOUNT_MISMATCH",
+        ] {
+            let err = Error::from(bjut_sdk::Error::new(401, code, "sample"));
+            assert_eq!(err.status, StatusCode::UNAUTHORIZED);
+            assert_eq!(err.code, "AUTHENTICATION_FAILED");
+        }
+        let gateway = Error::from(bjut_sdk::Error::new(401, "WEBVPN_EXPIRED", "sample"));
+        assert_eq!(gateway.code, "WEBVPN_EXPIRED");
     }
 }

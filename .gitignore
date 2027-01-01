@@ -18,3 +18,4 @@ test-results/
 
 # Rust build output
 /apps/grade-archive/backend/target/
+/target/

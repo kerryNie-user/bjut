@@ -3,6 +3,7 @@ import { ChevronDown, LoaderCircle, Paperclip, Send, Trash2, X } from "lucide-re
 import { useDelivery } from "./useDelivery";
 import { Button, ControlLabel, Dialog, FileInput, IconButton, Input, TextArea, useToast } from "../components/ui";
 import { checkFiles, type Box, type Draft } from "./draft";
+import { ReplyHistory } from "./QuoteHistory";
 import "./compose.css";
 
 type Props = {
@@ -116,8 +117,10 @@ export function ComposeMail({ box, initial, dismiss, sent, showSent }: Props) {
         <Input aria-label="主题" autoComplete="off" value={draft.subject} disabled={sending}
           onChange={e => change({ subject: e.currentTarget.value })} />
       </ControlLabel>
-      <TextArea ref={text} aria-label="正文" placeholder="写点什么…" value={draft.text} disabled={sending} autoComplete="off"
+      <TextArea ref={text} aria-label="正文" placeholder={draft.replyToId ? "写下你的回复…" : "写点什么…"} value={draft.text} disabled={sending} autoComplete="off"
         onChange={e => change({ text: e.currentTarget.value })} />
+      {draft.history && <ReplyHistory history={draft.history} included={!!draft.includeHistory}
+        disabled={sending || !!draft.uncertain} onChange={includeHistory => change({ includeHistory })} />}
       <FileInput hidden multiple ref={picker} aria-label="选择附件" disabled={sending} onChange={e => {
         const files = Array.from(e.currentTarget.files ?? []);
         e.currentTarget.value = "";

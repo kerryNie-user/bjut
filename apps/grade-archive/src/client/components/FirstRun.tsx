@@ -1,6 +1,6 @@
 import { Action, Panel, useToast } from "./ui";
 import { BookOpen, LockKeyhole } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { getSettings, saveCredentials, snapshots, type SettingsDto } from "../api";
 import { useLocation } from "react-router-dom";
 import { pauseAutomaticAcademicSync } from "../academic-sync-policy";
@@ -67,12 +67,15 @@ function Welcome({ settings, finish }: { settings: SettingsDto; finish: () => vo
   </main>;
 }
 
+export const FirstVisit = createContext(false);
+
 // 从首页首次进入时先确认本机账号，已有快照可立即显示。直接访问设置等页面仍保留原入口。
 export function FirstRun({ children }: { children: ReactNode }) {
   const landing = useRef(window.location.pathname === "/");
   const { pathname } = useLocation();
   const [waiting, setWaiting] = useState(() => landing.current && !snapshots.settings.read()?.hasPassword && !snapshots.dashboard.read());
   const [slowRequest, setSlowRequest] = useState<AbortController | null>(null);
+  const [firstVisit, setFirstVisit] = useState(false);
   const [setup, setSetup] = useState<SettingsDto | null>(null);
   useEffect(() => {
     if (!landing.current) return;
@@ -107,5 +110,9 @@ export function FirstRun({ children }: { children: ReactNode }) {
       </>}
     </div>
   </main>;
-  return setup ? <Welcome settings={setup} finish={() => setSetup(null)} /> : children;
+  if (setup) return <Welcome settings={setup} finish={() => {
+    setFirstVisit(!setup.username && !snapshots.dashboard.read());
+    setSetup(null);
+  }} />;
+  return <FirstVisit.Provider value={firstVisit}>{children}</FirstVisit.Provider>;
 }

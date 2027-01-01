@@ -1,11 +1,8 @@
-mod content;
 mod control;
 mod credentials;
 mod job;
 mod layout;
 mod library;
-mod scan;
-mod session;
 mod store;
 mod tasks;
 mod terms;
@@ -18,13 +15,11 @@ use axum::{
     extract::{Query, State},
     routing::{get, post},
 };
+use chaoxing_sdk::{ChaoxingClient, Course, Session};
 use control::Control;
 use job::Job;
 use library::{Library, directory, kinds};
 use parking_lot::Mutex;
-use scan::Course;
-use serde::{Deserialize, Serialize};
-use session::Session;
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -70,24 +65,7 @@ impl Inner {
         Store::new(&l.dir, &self.root, &self.account).with_layout(layout.resolve(&self.labels))
     }
 }
-#[derive(Serialize, Deserialize)]
-struct Credentials {
-    phone: String,
-    password: String,
-}
-impl Drop for Credentials {
-    fn drop(&mut self) {
-        use zeroize::Zeroize;
-        self.password.zeroize()
-    }
-}
-impl Credentials {
-    fn valid(&self) -> bool {
-        re!(r"^1[0-9]{10}$").is_match(&self.phone)
-            && !self.password.is_empty()
-            && self.password.encode_utf16().count() <= 256
-    }
-}
+use bjut_profile::LearningCredentials as Credentials;
 impl Learning {
     pub fn active_library(&self) -> Option<String> {
         self.inner.lock().library.as_ref().map(|l| l.id.clone())
@@ -137,11 +115,11 @@ async fn connect(
     control: Arc<Control>,
 ) -> Result<Session> {
     let l = &app.learning;
-    let session = Session::new(control.clone())?;
-    session
+    let session = ChaoxingClient::new()
+        .with_policy(control.clone())
         .login(&credentials.phone, &credentials.password)
         .await?;
-    let list = scan::courses(&session).await?;
+    let list = session.courses().await?;
     control.checkpoint().await?;
     let (library, labels, suggested) = {
         let state = l.inner.lock();
@@ -178,7 +156,7 @@ async fn connect(
     state.courses = list;
     state.labels = labels;
     state.suggested = suggested;
-    state.session = Some(session.with_control(Default::default()));
+    state.session = Some(session.with_policy(None));
     state.login_error.clear();
     Ok(session)
 }
@@ -208,9 +186,13 @@ pub async fn refresh(app: App, task: crate::scheduler::Task) -> Result<()> {
         reconnect(&app).await?;
     }
     if task != Learning {
-        let kind = if task == Homework { "work" } else { "exam" };
+        let kind = if task == Homework {
+            chaoxing_sdk::TaskKind::Work
+        } else {
+            chaoxing_sdk::TaskKind::Exam
+        };
         // A standalone retry can outlive the previous session. Only repeat the read.
-        let read = || tasks::list(State(app.clone()), Input(json!({"kind":kind})));
+        let read = || tasks::load(&app, kind, false);
         if let Err(e) = read().await {
             if e.code != "LEARNING_EXPIRED" {
                 return Err(e);
@@ -419,7 +401,7 @@ async fn reading(State(app): State<App>, Input(v): Input) -> Result<Json<Value>>
         (session, course.clone(), entry.section.clone())
     };
     let _guard = l.begin()?;
-    let body = content::read_section(&session, &course, &section).await?;
+    let body = session.read_section(&course, &section).await?;
     let mut state = l.inner.lock();
     let lib = state
         .library

@@ -24,7 +24,7 @@ impl Opening {
             return Err(Error::missing());
         }
         if self.network != s.network.revision() {
-            return Err(crate::transport::campus::changed());
+            return Err(crate::transport::campus::changed().into());
         }
         Ok(())
     }
@@ -61,6 +61,14 @@ impl Logins {
     }
 }
 
+pub(super) async fn open(s: &App, base: &str, user: &str, password: &str) -> Result<Session> {
+    let sdk = crate::webvpn::sdk(s, user, base)?;
+    Ok(sdk
+        .jwglxt()
+        .login(bjut_sdk::Credentials::new(user, password))
+        .await?)
+}
+
 pub(super) async fn session(s: &App) -> Result<(Session, String)> {
     let scope = session_scope(s)?;
     let user = s.db.username()?;
@@ -77,7 +85,7 @@ pub(super) async fn session(s: &App) -> Result<(Session, String)> {
             let password = platform::read(&user).await?;
             let base = s.db.base()?;
             opening.check(s)?;
-            let session = Session::login(s, &base, &user, &password).await?;
+            let session = open(s, &base, &user, &password).await?;
             Ok((Instant::now(), session))
         })
         .await

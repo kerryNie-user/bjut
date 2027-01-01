@@ -98,15 +98,15 @@ class PublishTests(unittest.TestCase):
         src = top / "work"
         src.mkdir()
         source = r.ROOT
-        paths = [*r.VERSION_FILES, "tools/platforms.json", r.APP + "scripts/sign-release.mjs"]
+        paths = [*r.VERSION_FILES, r.SURFACE, "tools/check-payload.mjs", "tools/platforms.json", r.APP + "scripts/sign-release.mjs"]
         for name in paths:
             (src / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / name, src / name)
-        # Use the published query-only module, even if a local project has other experiments.
-        for name in ["mod.rs", "tests.rs", "model.rs", "progress.rs", "portal.rs"]:
-            dest = src / r.ENROLLMENT / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(subprocess.check_output(["git", "show", "HEAD:" + r.ENROLLMENT + name], cwd=source))
+        for base, files in r.COURSE_FILES.items():
+            for name in files:
+                dest = src / base / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source / base / name, dest)
         private = top / "test.pem"
         public = src / r.APP / "backend/src/updates/public.pem"
         public.parent.mkdir(parents=True, exist_ok=True)
@@ -131,7 +131,7 @@ class PublishTests(unittest.TestCase):
         self.git("config", "user.email", "ci@example.invalid")
         self.git("config", "user.name", "BJUT test")
         self.git("remote", "add", "origin", str(self.repo))
-        self.git("add", "--", r.APP, "README.md", "tools")
+        self.git("add", "--", r.APP, "README.md", "Cargo.lock", "tools", "crates")
         self.git("commit", "-qm", "Initial")
         self.git("push", "-q", "origin", "main")
         self.initial = self.git("rev-parse", "HEAD")
@@ -303,14 +303,25 @@ class PublishTests(unittest.TestCase):
             (r.ROOT / path).write_text("上课时间，查询课表", encoding="utf-8")
             self.git("add", path)
             r.audit(self.git("write-tree"))
-            for marker in ["抢课", "EnrollmentDraft", "EnrollmentWorker",
-                           "enrollment_drafts", "enrollment_jobs", "enrollment_targets"]:
+            for marker in r.PRIVATE_MARKERS:
                 (r.ROOT / path).write_text(marker, encoding="utf-8")
                 self.git("add", path)
                 with self.subTest(marker=marker), self.assertRaisesRegex(ValueError, "查询以外"):
                     r.audit(self.git("write-tree"))
             self.assertEqual(self.git("rev-parse", "HEAD"), self.initial)
             self.assertIsNone(self.draft)
+
+    def test_query_boundary_in_new_packages_tools_and_docs(self):
+        for path in ("crates/example/src/lib.rs", "apps/cli/src/main.rs", "docs/guide.md", "tools/extra.py"):
+            dest = r.ROOT / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            for text in (r.PRIVATE_MARKERS[1], "/xsxk/" + "other_cx.html", "/api/enrollment/" + "other"):
+                with self.subTest(path=path):
+                    dest.write_text(text)
+                    self.git("add", path)
+                    with self.assertRaisesRegex(ValueError, "查询以外"):
+                        r.audit(self.git("write-tree"))
+            self.git("rm", "-f", path)
 
     def test_unreviewed_changes_and_extra_routes_do_not_leave_the_machine(self):
         (r.ROOT / r.VERSION_FILES[1]).write_text("unreviewed")

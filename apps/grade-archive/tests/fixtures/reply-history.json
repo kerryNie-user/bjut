@@ -1,0 +1,28 @@
+{
+  "header": {
+    "id": "original+123",
+    "subject": "Re: 回复： Re[2]: 作业安排",
+    "receivedAt": "2026-12-03T01:21:00Z",
+    "from": "\"teacher@example.invalid\" <teacher@example.invalid>",
+    "unread": false
+  },
+  "source": {
+    "text": "下周交。\nA < B & C\n\nteacher@example.invalid\n\n-----原始邮件-----\n发件人：学生 <student@example.invalid>\n发送时间：2026-12-03 08:00\n收件人：老师\n主题：Re: Re: 作业安排\n老师好，何时提交？\n\n2026年12月2日 16:30，teacher@example.invalid 写道：\n请完成练习。"
+  },
+  "reply": "谢谢老师 😄\n我会按时提交。",
+  "subject": "Re: 作业安排",
+  "history": [
+    {
+      "attribution": "2026年12月3日 09:21，teacher@example.invalid 写道：",
+      "text": "下周交。\nA < B & C"
+    },
+    {
+      "attribution": "2026年12月3日 08:00，学生 <student@example.invalid> 写道：",
+      "text": "老师好，何时提交？"
+    },
+    {
+      "attribution": "2026年12月2日 16:30，teacher@example.invalid 写道：",
+      "text": "请完成练习。"
+    }
+  ]
+}

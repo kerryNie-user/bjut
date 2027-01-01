@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { checkPublicApi } from "./public-api.mjs";
 import { site, isolate } from "./native-site.mjs";
 import { buildServer } from "./reference/index.ts";
 import { createDatabase } from "./reference/db/database.ts";
@@ -42,6 +43,8 @@ let rust;
 try {
   rust = await site({ root, db });
   await reference.ready();
+  const { paths, operations, protectedWrites } = await checkPublicApi(rust.url);
+  console.log(paths + " 条路径、" + operations + " 项方法和 " + protectedWrites + " 项写操作的来源及 CSRF 拒绝检查通过");
   const token = (await reference.inject({ method: "GET", url: "/api/session" })).json().csrfToken;
   const csrf = (await (await fetch(rust.url + "/api/session")).json()).csrfToken;
   const headers = (value) => ({

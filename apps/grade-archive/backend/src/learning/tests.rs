@@ -1,18 +1,9 @@
 use super::*;
 use crate::tests::{call, fixture};
 use library::{Directory, Item};
-use scan::Materials;
 use std::time::Duration;
-use url::Url;
 pub fn course() -> Course {
-    Course {
-        id: "1-2".into(),
-        class_id: "2".into(),
-        course_id: "1".into(),
-        cpi: "3".into(),
-        name: "示例课".into(),
-        url: Url::parse("https://mooc1.chaoxing.com/stu").unwrap(),
-    }
+    Course::sample()
 }
 pub fn item() -> Item {
     let mut item = Item::new(
@@ -21,16 +12,10 @@ pub fn item() -> Item {
         "test",
         "题面.txt".into(),
         "v1",
-        Some(Url::parse("https://mooc1.chaoxing.com/file?signed=secret").unwrap()),
+        Some(chaoxing_sdk::File::sample(&course())),
     );
     item.text = Some("test material\n".into());
     item
-}
-pub fn page(html: &str) -> session::Page {
-    session::Page {
-        url: course().url,
-        html: html.to_string(),
-    }
 }
 fn prepare(app: &App, root: &std::path::Path) -> String {
     let mut inner = app.learning.inner.lock();
@@ -114,10 +99,13 @@ async fn saved_directories_exclude_urls_text_and_partial_scans() {
     let mut dir = Directory::new(&app, &store, &control, "1-2:homework");
     let example = item();
     let key = example.key();
-    let mut page = Materials::folder(example.folders.clone());
-    page.items = vec![example.clone(), example];
-    page.unavailable.push("禁止下载".into());
-    dir.add(page).await.unwrap();
+    dir.add_files(
+        example.folders.clone(),
+        vec!["禁止下载".into()],
+        vec![example.clone(), example],
+    )
+    .await
+    .unwrap();
     assert_eq!(dir.save().await.unwrap().len(), 1);
     let raw: String = app
         .db
@@ -132,7 +120,7 @@ async fn saved_directories_exclude_urls_text_and_partial_scans() {
     assert!(!raw.contains("secret"));
     assert!(!raw.contains("test material"));
     let mut incomplete = Directory::new(&app, &store, &control, "1-2:homework");
-    incomplete.add(Materials::default()).await.unwrap();
+    incomplete.add_files(vec![], vec![], vec![]).await.unwrap();
     control.stop.cancel();
     assert!(incomplete.save().await.is_err());
     let path = format!("/api/learning/materials?libraryId={id}&courseId=1-2&scope=all");
@@ -261,7 +249,7 @@ async fn chapter_text_is_saved_only_by_explicit_export_and_not_queued_or_cached_
     );
     let path = tmp.path().join("示例课/章节/1.1 课程简介/1.1 课程简介.txt");
     assert!(!path.exists());
-    app.learning.inner.lock().session = Some(Session::new(Default::default()).unwrap());
+    app.learning.inner.lock().session = Some(Session::offline().unwrap());
     for expected in [true, false] {
         let answer = call(&app, "/api/learning/reading/save", "POST", req.clone()).await;
         assert_eq!(answer, (200, json!({"ok":true,"saved":expected})));
@@ -360,7 +348,7 @@ async fn named_downloads_survive_reconnect_and_can_be_organized_without_overwrit
         post(json!({"libraryId":id,"folders":defaults})).await.0,
         200
     );
-    let session = Session::new(Default::default()).unwrap();
+    let session = Session::offline().unwrap();
     let control = Control::default();
     let store = || app.learning.inner.lock().store(&app.learning);
     let mut file = item();
@@ -383,9 +371,9 @@ async fn named_downloads_survive_reconnect_and_can_be_organized_without_overwrit
         let (_, result) = initial.download(entry, &session).await.unwrap();
         assert_eq!(result.path, Some(tmp.path().join(path)));
         let mut dir = Directory::new(&app, &initial, &control, key);
-        let mut page = Materials::folder(entry.folders.clone());
-        page.items.push(entry.clone());
-        dir.add(page).await.unwrap();
+        dir.add_files(entry.folders.clone(), vec![], vec![entry.clone()])
+            .await
+            .unwrap();
         dir.save().await.unwrap();
     }
     let mut rename = json!({"libraryId":id,"courseId":"1-2","name":"计算机",

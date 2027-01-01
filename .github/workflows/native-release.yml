@@ -64,10 +64,23 @@ jobs:
             choco install innosetup -y --no-progress
           }
       - name: Rust tests
-        run: cargo test --locked --manifest-path apps/grade-archive/backend/Cargo.toml
+        run: cargo test --locked --workspace
+      - name: Verify independent clients, optional features and CLI
+        shell: bash
+        run: |
+          pnpm run sdk:test
+          if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
+          "$py" -X utf8 -B tools/check_sdks.py --target-dir target
+          cargo build --locked -p bjut-cli
+          bin=target/debug/bjut
+          if [[ "$RUNNER_OS" == Windows ]]; then bin+=.exe; fi
+          node tools/check-payload.mjs "$bin"
       - name: Lint Rust targets
         if: runner.os == 'macOS'
-        run: cargo clippy --locked --manifest-path apps/grade-archive/backend/Cargo.toml --all-targets -- -D warnings
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked -p bjut-sdk -p chaoxing-sdk -p bjut-cli --all-targets --all-features -- -D warnings -D clippy::large_futures
       - name: Check Windows DPAPI and independent accounts
         if: runner.os == 'Windows'
         shell: bash

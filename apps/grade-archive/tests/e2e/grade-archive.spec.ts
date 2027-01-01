@@ -36,6 +36,9 @@ test("首次连接先展示引导，失败可重试，完成后重开跳过引�
   await expect(password).toHaveValue("");
   await password.fill("fixture-password");
   await password.press("Enter");
+  const guide = page.getByRole("dialog", { name: "使用引导" });
+  await expect(guide).toContainText("账号与密码");
+  await guide.getByRole("button", { name: "跳过" }).click();
   await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain("fixture-password");
   await page.route("**/api/settings", route => route.fulfill({ json: {
@@ -44,6 +47,7 @@ test("首次连接先展示引导，失败可重试，完成后重开跳过引�
   } }));
   await page.reload();
   await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
+  await expect(guide).toHaveCount(0);
   expect(attempts).toBe(2);
 });
 

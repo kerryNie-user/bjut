@@ -32,6 +32,18 @@
 }
 .welcome-options { display: flex; align-items: center; justify-content: space-evenly; flex-wrap: wrap; gap: 0 6px; }
 .welcome-options .welcome-later { margin-inline: 0; padding-inline: 5px; }
+.replay-guide {
+  --frame-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent-dark);
+}
+.replay-guide:hover { text-decoration: underline; text-underline-offset: 3px; }
 .example-badge { display: inline-flex; align-items: center; gap: 14px; color: var(--accent); font-size: 13px; white-space: nowrap; }
 .example-badge a { padding: 7px 13px; background: var(--bg); box-shadow: var(--raised-sm); color: var(--accent); border-radius: var(--control-radius); font-weight: 550; }
 @media (max-width: 510px) { .example-badge { gap: 8px; font-size: 12px; } .example-badge a { padding-inline: 8px; } }

@@ -393,6 +393,17 @@ export async function queryEnrollment(command: EnrollmentAction) {
 export const getMailOverview = (refresh = false) => campusRequest("/api/mail", { refresh }, mailOverviewSchema);
 export const setMailContactName = (mailbox: string, scope: string, contact: string, name: string) =>
   campusRequest("/api/mail/contact-name", { mailbox, scope, contact, name }, z.object({ name: z.string() }));
+export async function getMailAttachment(data: {
+  mailboxId: string; messageId: string; attachmentId: string; scope: string; folder?: "sent"; start?: number;
+}, signal: AbortSignal) {
+  const response = await mutationResponse("/api/mail/attachment", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data), signal, redirect: "error",
+  });
+  if (response.status !== 200 || response.headers.get("content-type")?.split(";")[0] !== "application/octet-stream") {
+    throw new ApiError("INVALID_RESPONSE", "附件暂时无法下载");
+  }
+  return response.blob();
+}
 export const getMailMessage = (mailboxId: string, messageId: string, folder?: "sent", start?: number) =>
   campusRequest("/api/mail/message", { mailboxId, messageId, folder, start }, mailMessageSchema);
 export const getMailHistory = (mailboxId: string, folder: "inbox" | "sent", start: number) =>

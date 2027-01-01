@@ -1,7 +1,5 @@
 pub mod notifications;
 pub mod wifi;
-pub use wifi::interfaces;
-mod vault;
 use crate::{Error, Result, platform};
 use std::path::{Path, PathBuf};
 pub fn file_dialog() -> tokio::process::Command {
@@ -20,15 +18,8 @@ pub async fn reveal(path: &Path) -> Result<String> {
     )
     .await
 }
-use super::{command, home, run};
-use std::{env, os::unix::fs::PermissionsExt, process::Stdio};
-pub fn data_dir(name: &str) -> PathBuf {
-    env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home().join(".local/share"))
-        .join(name)
-}
+use super::{command, run};
+use std::{os::unix::fs::PermissionsExt, process::Stdio};
 pub fn desktop_path() -> Option<PathBuf> {
     let path = std::process::Command::new("/usr/bin/xdg-user-dir")
         .arg("DESKTOP")

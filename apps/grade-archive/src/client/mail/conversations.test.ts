@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { appendMailPage, refreshMailPage, type Inbox } from "../../domain/campus";
-import { conversations, quickReply, sentCopy, splitQuote, topicTitle } from "./conversations";
+import { conversations, quickReply, sentCopy, topicTitle } from "./conversations";
+import { splitQuote, withoutSenderSignature } from "./quotes";
 import { prepareMail, type Box, type Header } from "./draft";
 
 function letter(id: string, patch: Partial<Header> = {}): Header {
@@ -39,6 +40,46 @@ it("只去掉回复前缀，保留转发、正常标题和内嵌回复", () => {
   for (const text of ["> 原文\n> 原文", "第一段\n> 问题\n第二段", "说明\n> 30", "正常正文\n"]) {
     expect(splitQuote(text)).toEqual({ text, quote: "" });
   }
+});
+
+it("会话把完整的中文回信头和原文一起收起，保留这次回复和署名", () => {
+  const reply = "下周可以提交。\n\nteacher@example.invalid";
+  const original = "发件人：  学生\n发送时间： 2026-12-18 19:36\n收件人： 老师\n主题： 作业安排\n老师好，请问何时提交？";
+  expect(splitQuote(reply + "\n\n" + original)).toEqual({ text: reply, quote: original });
+  const thread = original + "\n\n> 更早的一封\n> 更早的内容";
+  expect(splitQuote(reply + "\n" + thread)).toEqual({ text: reply, quote: thread });
+});
+
+it("兼容带抄送的回信头、表格空行和分隔线，展开时仍能看到原格式", () => {
+  const original = "-----Original Message-----\r\nFrom: Student\r\nSent: Friday, December 18, 2026 7:36 PM\r\n" +
+    "To: Teacher\r\nCc: Class\r\nSubject: Schedule\r\nWhen is it due?";
+  expect(splitQuote("Next week.\r\n\r\n" + original)).toEqual({ text: "Next week.", quote: original });
+  const table = "发件人:\t学生\n\n\u200b发送时间:\u00a02026年12月18日 19:36\n\n收件人: 老师\n抄送：助教\n主 题: 作业\n原来的问题";
+  expect(splitQuote("已收到\n" + table)).toEqual({ text: "已收到", quote: table });
+});
+
+it("残缺邮件头、填表示例和没有新回复的邮件不隐藏", () => {
+  const fields = "发件人：学生\n发送时间：2026-12-18 19:36\n收件人：老师\n主题：作业";
+  for (const text of [fields + "\n正文", "\n\n" + fields + "\n正文", "请核对\n" + fields,
+    "收到\n" + fields.replace("收件人：老师\n", "") + "\n补充要求",
+    "说明\n" + fields.replace("2026-12-18 19:36", "自行填写") + "\n提交前请检查",
+    "请注明以下信息\n发件人：姓名\n主题：日期\n收到后会确认。"]) {
+    expect(splitQuote(text)).toEqual({ text, quote: "" });
+  }
+});
+
+it("署名必须在正文之后独占最后一行，并与唯一的发件地址一致", () => {
+  const address = "one@example.invalid";
+  const from = "老师 <" + address + ">";
+  expect(withoutSenderSignature("已收到。\r\n\r\n" + address + " \n", from)).toBe("已收到。");
+  expect(withoutSenderSignature("收到\n" + address, address)).toBe("收到");
+  for (const text of [address, "\n" + address, "联系人：" + address, address + "\n请确认。",
+    "已收到。\nother@example.invalid", "已收到。\n" + address + " 备用"]) {
+    expect(withoutSenderSignature(text, from)).toBe(text);
+  }
+  const note = "联系方式\n" + address;
+  expect(withoutSenderSignature(note, "只有名字")).toBe(note);
+  expect(withoutSenderSignature(note, from + ", two@example.invalid")).toBe(note);
 });
 
 it("只把直接收件人用作已发送联系人，排除自己、抄送与显示名中伪装的地址", async () => {
@@ -94,4 +135,26 @@ it("历史页去重并防止迟到响应覆盖新索引，已发送新增后更�
   expect(refreshed.messages.map(m => m.id)).toEqual(["5", "4", "3", "2", "1"]);
   const replaced = { total: 4, messages: [letter("7"), letter("6")] };
   expect(refreshMailPage(old, replaced)).toBe(replaced);
+});
+
+
+it("新邮件发给别人或来自历史页时保留本地回显，同一主题两次发送只同步一封时仍显示两封", () => {
+  const mail = box(letter("1"));
+  const person = conversations(mail, [])[0]!;
+  const draft = quickReply(mail, person, person.topics[0]!, { text: "来信" })!;
+  draft.text = "一样的内容";
+  const a = sentCopy("receipt1", mail, person, draft);
+  const b = sentCopy("receipt2", mail, person, draft);
+  const copies = new Map([["receipt1", a], ["receipt2", b]]);
+  const stored = { ...a.header, id: "remote1" };
+  const keys = (...sent: Header[]) => conversations(mail, sent, copies)
+    .find(p => p.key === person.key)!.topics.find(t => t.title === "课程报告")!.letters
+    .filter(row => row.sent).map(row => row.key).sort();
+  const twoPending = ["out:receipt1", "out:receipt2"];
+  expect(keys({ ...stored, to: ["someone@test.invalid"] })).toEqual(twoPending);
+  expect(keys({ ...stored, subject: "另一个主题" })).toEqual(twoPending);
+  expect(keys({ ...stored, pageStart: 20 })).toHaveLength(3);
+  expect(keys(stored)).toEqual(["out:receipt2", "out:remote1"]);
+  expect(keys(stored, { ...stored, id: "remote2" })).toEqual(["out:remote1", "out:remote2"]);
+  expect(keys(a.header)).toEqual(twoPending);
 });

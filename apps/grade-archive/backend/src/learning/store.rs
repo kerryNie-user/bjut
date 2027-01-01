@@ -1,4 +1,4 @@
-use super::{layout::Layout, library::Item, session::Session};
+use super::{Session, layout::Layout, library::Item};
 use crate::{
     Error, Result, Value, digest, json,
     platform::{self, atomic_write},
@@ -299,6 +299,14 @@ impl Store {
         Ok(current)
     }
     pub async fn download(&self, item: &Item, session: &Session) -> Result<(bool, Inspection)> {
+        self.download_until(item, session, None).await
+    }
+    pub async fn download_until(
+        &self,
+        item: &Item,
+        session: &Session,
+        stop: Option<&tokio_util::sync::CancellationToken>,
+    ) -> Result<(bool, Inspection)> {
         let before = self.inspect(item).await?;
         if before.state != "pending" {
             return Ok((false, before));
@@ -310,47 +318,29 @@ impl Store {
         let mut file = fs::File::from_std(tmp.as_file().try_clone()?);
         let mut h = Sha256::new();
         let mut bytes = 0_u64;
-        let mut expected = None;
         if let Some(text) = &item.text {
             file.write_all(text.as_bytes()).await?;
             h.update(text);
             bytes = text.len() as u64;
         } else {
-            let url = item
-                .url
+            let remote = item
+                .remote
                 .as_ref()
                 .ok_or_else(|| Error::invalid("请重新查询下载地址"))?;
-            let mut response = session.download(url).await?;
-            let content_type = response
-                .headers()
-                .get("content-type")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("");
-            if re!(r"(?i)text/html|application/json").is_match(content_type)
-                && !re!(r"(?i)\.(html?|json)$").is_match(&item.name)
-            {
-                return Err(Error::invalid("下载返回了登录页或错误信息，未保存为课件"));
-            }
-            if !response.headers().contains_key("content-encoding") {
-                expected = response.content_length();
-            }
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|_| Error::invalid("文件传输中断，请重新下载"))?
-            {
+            let mut response = session.download(remote).await?;
+            while let Some(chunk) = response.next_chunk().await? {
                 bytes += chunk.len() as u64;
                 h.update(&chunk);
                 file.write_all(&chunk).await?;
             }
         }
-        if bytes == 0 || expected.is_some_and(|size| size != bytes) {
+        if bytes == 0 {
             return Err(Error::invalid("文件不完整，请重新下载"));
         }
         file.flush().await?;
         file.sync_all().await?;
         drop(file);
-        if session.control.stop.is_cancelled() {
+        if stop.is_some_and(|token| token.is_cancelled()) {
             return Err(Error::conflict("任务已取消"));
         }
         // Publication and the receipt are one non-yielding commit. Cancellation
@@ -454,7 +444,7 @@ mod tests {
         let mut attachment = item();
         attachment.id = "chapter:17:1:slides".into();
         attachment.folders = vec!["章节".into(), "1.1 课程简介".into(), "第2页 说明".into()];
-        let session = Session::new(Default::default()).unwrap();
+        let session = Session::offline().unwrap();
         let (_, first) = store.download(&attachment, &session).await.unwrap();
         let path = first.path.unwrap();
         attachment.folders.pop();
@@ -496,7 +486,7 @@ mod tests {
             &serde_json::to_vec(&receipt).unwrap(),
         )
         .unwrap();
-        let session = Session::new(Default::default()).unwrap();
+        let session = Session::offline().unwrap();
         assert!(!store.download(&file, &session).await.unwrap().0);
         assert!(path.is_file() && !target.exists());
         store.mark(&file).unwrap();
@@ -527,7 +517,7 @@ mod tests {
         let new = || Store::new(tmp.path(), &tmp.path().join("root"), "demo");
         let store = new();
         let example = item();
-        let session = Session::new(Default::default()).unwrap();
+        let session = Session::offline().unwrap();
         let (save, first) = store.download(&example, &session).await.unwrap();
         let path = first.path.unwrap();
         assert!(save);
@@ -562,7 +552,7 @@ mod tests {
         let store = Store::new(tmp.path(), &tmp.path().join("root"), "demo");
         let mut example = item();
         example.text = Some(String::new());
-        let session = Session::new(Default::default()).unwrap();
+        let session = Session::offline().unwrap();
         assert!(store.download(&example, &session).await.is_err());
         assert!(
             std::fs::read_dir(store.folder(&example))

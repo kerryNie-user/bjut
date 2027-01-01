@@ -1,10 +1,9 @@
-mod dorm;
 mod pause;
 pub(crate) mod portal;
 mod traffic;
 pub(crate) mod wifi;
 use crate::accounts::Service::Network as NetworkAccount;
-use crate::{App, Error, Result, Value, json, platform, transport::string};
+use crate::{App, Error, Result, Value, json, platform, string};
 use axum::{
     Json, Router,
     extract::{Query, State},
@@ -85,7 +84,7 @@ fn identity(v: &Value) -> Option<String> {
 pub struct Network {
     tx: watch::Sender<Value>,
     notify: Notify,
-    revision: AtomicU64,
+    pub(crate) revision: std::sync::Arc<AtomicU64>,
     accounts: AtomicU64,
     attempt: Mutex<Option<Attempt>>,
     pending: Mutex<Option<broadcast::Sender<Value>>>,
@@ -111,7 +110,7 @@ impl Default for Network {
         Self {
             tx: watch::channel(initial).0,
             notify: Notify::new(),
-            revision: AtomicU64::new(0),
+            revision: Default::default(),
             accounts: AtomicU64::new(0),
             attempt: Mutex::new(None),
             pending: Mutex::new(None),
@@ -280,7 +279,7 @@ async fn check(app: &App) {
     n.publish(n.snapshot());
     let future = async {
         let configured = configured(app).await;
-        portal::detect(configured, |v| {
+        portal::detect(app, configured, |v| {
             if n.revision.load(Ordering::Acquire) == rev {
                 let mut old = n.snapshot();
                 if old["state"] == "unknown" || (!v["ssid"].is_null() && v["ssid"] != old["ssid"]) {
@@ -292,6 +291,7 @@ async fn check(app: &App) {
             }
         })
         .await
+        .map(|(data, _)| data)
     };
     let result = timeout(Duration::from_secs(20), future)
         .await
@@ -458,8 +458,8 @@ fn run_login(app: &App, automatic: bool) -> broadcast::Receiver<Value> {
     rx
 }
 async fn do_login(app: &App, automatic: bool, expected: Option<&str>) -> Result<Value> {
-    let probe = portal::detect(false, |_| {});
-    let mut v = if automatic {
+    let probe = portal::detect(app, false, |_| {});
+    let (mut v, mut observation) = if automatic {
         let Some(result) = app.network.while_awake(probe).await else {
             return Ok(failure("unknown", "auto_paused"));
         };
@@ -468,7 +468,7 @@ async fn do_login(app: &App, automatic: bool, expected: Option<&str>) -> Result<
         probe.await?
     };
     if !automatic && v["environment"] == "unknown" && wifi::connect_preferred().await? {
-        v = portal::detect(false, |_| {}).await?
+        (v, observation) = portal::detect(app, false, |_| {}).await?
     }
     let env = string(&v["environment"]);
     if let Some(code) = v["errorCode"].as_str() {
@@ -498,7 +498,7 @@ async fn do_login(app: &App, automatic: bool, expected: Option<&str>) -> Result<
     if automatic && app.network.paused(&env) {
         return Ok(failure(&env, "auto_paused"));
     }
-    Ok(portal::authenticate(&env, &name, &pw)
+    Ok(portal::authenticate(observation, &name, &pw)
         .await
         .unwrap_or_else(|e| portal::diagnostic(&env, &e)))
 }
@@ -579,21 +579,6 @@ mod tests {
                 .as_deref(),
             Some("campus")
         );
-    }
-    #[test]
-    fn malformed_portal_results_are_not_interpreted_as_success() {
-        assert_eq!(
-            portal::jsonp(r#"callback({"result":1});"#).unwrap()["result"],
-            1
-        );
-        for s in [
-            "callback(1);alert(true)",
-            "login",
-            "<html>success</html>",
-            "callback({}) extra",
-        ] {
-            assert!(portal::jsonp(s).is_err())
-        }
     }
     #[tokio::test]
     async fn events_share_state_and_changed_credentials_unlock_retries() {

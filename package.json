@@ -15,6 +15,8 @@
     "release:private": "pnpm --dir apps/grade-archive release:private",
     "release:mac": "pnpm --dir apps/grade-archive release:mac",
     "release:mac:private": "pnpm --dir apps/grade-archive release:mac:private",
+    "sdk:test": "cargo test --locked -p bjut-sdk --no-default-features && cargo test --locked -p bjut-cli --no-default-features && cargo test --locked -p bjut-sdk -p chaoxing-sdk -p bjut-cli -p bjut-profile --all-features",
+    "sdk:verify": "python3 -B tools/check_sdks.py --target-dir target",
     "grades:dev": "pnpm --dir apps/grade-archive dev",
     "grades:check": "pnpm --dir apps/grade-archive check",
     "grades:install-agent": "pnpm --dir apps/grade-archive install-agent",
@@ -22,10 +24,10 @@
     "grades:uninstall-domain": "pnpm --dir apps/grade-archive uninstall-domain",
     "network:login": "node packages/network/bin/bjut-network.mjs login",
     "network:web": "node packages/network/bin/bjut-network.mjs web",
-    "network:test": "pnpm --dir packages/network test",
+    "network:test": "pnpm --dir packages/network test && node --test tools/network-contract.test.mjs",
     "network:install-agent": "node packages/network/bin/bjut-network.mjs install-agent",
     "agents:install": "node apps/grade-archive/scripts/install-all-agents.mjs",
-    "check": "pnpm run grades:check && pnpm run network:test",
+    "check": "pnpm run sdk:test && pnpm run sdk:verify && pnpm run grades:check && pnpm run network:test",
     "release:windows": "pnpm --dir apps/grade-archive release:windows"
   }
 }

@@ -1,5 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot\..\.."
+& node "..\..\tools\check-payload.mjs" ".\backend\target\release\bjut-server.exe"
+if ($LASTEXITCODE -ne 0) { throw "Native server content check failed" }
 $verify = Start-Process -FilePath ".\backend\target\release\bjut-server.exe" -ArgumentList "--verify-ui", "dist" -WorkingDirectory (Get-Location).Path -Wait -PassThru
 if ($verify.ExitCode -ne 0) { throw "Protected UI verification failed" }
 $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue

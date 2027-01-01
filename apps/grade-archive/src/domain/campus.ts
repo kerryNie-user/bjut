@@ -5,7 +5,15 @@ const recipients = {
   cc: z.array(z.string()).optional(),
   replyTo: z.array(z.string()).optional(),
 };
-export const mailMessageSchema = z.object({ ...recipients, text: z.string(), readSynced: z.boolean().optional() });
+export const mailMessageSchema = z.object({
+  ...recipients, text: z.string(), readSynced: z.boolean().optional(),
+  attachmentCount: z.number().int().nonnegative().optional(),
+  attachments: z.array(z.object({
+    id: z.string().min(1), name: z.string().min(1), size: z.number().int().nonnegative().optional(),
+  })).optional(),
+});
+
+export type ReplyQuote = { attribution: string; text: string };
 
 export type OutgoingMail = {
   requestId: string;
@@ -16,6 +24,7 @@ export type OutgoingMail = {
   bcc: string[];
   subject: string;
   text: string;
+  history?: ReplyQuote[];
   replyToId?: string;
   replyStart?: number;
   attachments: Array<{ name: string; data: string }>;

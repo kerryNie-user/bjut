@@ -8,7 +8,7 @@ pub async fn watch(app: App) {
     // until the adapter, source address or its DNS list actually changes.
     let mut previous = tokio::select! {
         _ = app.shutdown.cancelled() => return,
-        value = super::interfaces(false) => value.ok(),
+        value = crate::transport::system::interfaces(false) => value.ok(),
     };
     loop {
         tokio::select! {
@@ -17,7 +17,7 @@ pub async fn watch(app: App) {
         }
         let current = tokio::select! {
             _ = app.shutdown.cancelled() => return,
-            value = super::interfaces(false) => value,
+            value = crate::transport::system::interfaces(false) => value,
         };
         let changed = if let Ok(current) = current {
             let changed = previous.as_ref().is_some_and(|old| old != &current);

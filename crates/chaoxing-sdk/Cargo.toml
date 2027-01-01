@@ -1,0 +1,36 @@
+[package]
+name = "chaoxing-sdk"
+version = "0.1.0"
+description = "Chaoxing courses, learning materials and downloads"
+edition = "2024"
+publish = false
+repository = "https://github.com/kerryNie-user/bjut"
+license-file = "../../LICENSE"
+
+[features]
+default = []
+test-support = []
+
+[dependencies]
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+base64 = "0.22"
+urlencoding = "2"
+url = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order","float_roundtrip"] }
+scraper = "0.24"
+regex = "1"
+chrono = { version = "0.4", features = ["serde"] }
+hex = "0.4"
+futures-util = "0.3"
+sha2 = "0.10"
+bytes = "1"
+http = "1"
+tokio = { version = "1", features = ["time"] }
+reqwest = { version = "0.13.6", default-features = false, features = ["native-tls","form","query","charset","cookies","gzip","deflate","brotli","stream","system-proxy"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros","rt-multi-thread"] }
+rpassword = "8"
+zeroize = "1"

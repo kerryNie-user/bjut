@@ -3,6 +3,7 @@ import { isSchedule, ScheduleViews } from "./ScheduleViews";
 import { timetableMotion } from "../timetable-motion";
 import { example } from "../runtime";
 import { ExampleBadge } from "./ExampleBadge";
+import { UsageGuide } from "./UsageGuide";
 import { useCallback, useEffect, useState } from "react";
 import { getSyncRuns, snapshots } from "../api";
 import { PageTransition } from "./PageTransition";
@@ -138,6 +139,7 @@ export function AppShell() {
       <div className="workspace">
         <header className="topbar">
           <h2 id="page-title" tabIndex={-1}>{schedule ? "课表" : titles[visiblePage] ?? "BJUT"}</h2>
+          <UsageGuide settings={visiblePage === "/settings"} />
           {schedule && <ScheduleViews current={isSchedule(location.pathname) ? location.pathname : visiblePage} />}
           {example ? <ExampleBadge /> : <LearningProgress />}
           <NoticeSlot className="header-notices" />

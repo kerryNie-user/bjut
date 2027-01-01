@@ -44,7 +44,7 @@ mod platform;
 mod reminders;
 mod scheduler;
 mod settings;
-mod transport;
+use bjut_sdk::transport;
 mod updates;
 mod webvpn;
 use error::{Error, Result};
@@ -58,7 +58,7 @@ struct Server {
     reschedule: tokio::sync::Notify,
     schedule: scheduler::Service,
     webvpn: webvpn::Connection,
-    campus_routes: transport::campus::Routes,
+    campus_routes: Arc<transport::campus::Routes>,
     github: github::Service,
     restarting: AtomicBool,
     shutdown: CancellationToken,
@@ -95,6 +95,15 @@ impl Server {
         }))
     }
 }
+// Local snapshots and system tools use both text and numeric identifiers.
+fn string(v: &Value) -> String {
+    match v {
+        Value::String(value) => value.trim().to_owned(),
+        Value::Number(value) => value.to_string(),
+        _ => String::new(),
+    }
+}
+
 fn digest(data: impl AsRef<[u8]>) -> String {
     use sha2::Digest;
     hex::encode(sha2::Sha256::digest(data))

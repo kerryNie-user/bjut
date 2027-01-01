@@ -5,7 +5,7 @@ mod login;
 use login::session;
 mod plan;
 mod records;
-mod session;
+use bjut_sdk::jwglxt::{JwglxtSession as Session, valid_term};
 mod timetable;
 use crate::{App, Error, Result, Value, grades, platform};
 use axum::{
@@ -13,10 +13,9 @@ use axum::{
     extract::{Query, State},
     routing::{get, post},
 };
+pub use bjut_sdk::jwglxt::valid_rank;
 use parking_lot::Mutex;
-pub use records::valid_rank;
 use serde::Deserialize;
-use session::Session;
 use std::collections::HashMap;
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
@@ -59,26 +58,6 @@ impl Term {
         Ok(self.term)
     }
 }
-fn valid_term(s: &str) -> bool {
-    re!(r"^[0-9]{4}-[0-9]{4}-[12]$").is_match(s)
-        && s[..4].parse::<u32>().unwrap_or_default() + 1
-            == s[5..9].parse::<u32>().unwrap_or_default()
-}
-fn term(year: &str, semester: &str) -> Result<String> {
-    let y = year.parse::<u32>().map_err(|_| Error::parse())?;
-    if !(1000..=9998).contains(&y) {
-        return Err(Error::parse());
-    }
-    let n = match semester {
-        "3" => 1,
-        "12" => 2,
-        _ => return Err(Error::parse()),
-    };
-    Ok(format!("{y}-{}-{n}", y + 1))
-}
-fn split(code: &str) -> (&str, &str) {
-    (&code[..4], if code.ends_with("-1") { "3" } else { "12" })
-}
 pub fn routes() -> Router<App> {
     Router::new()
         .merge(enrollment::routes())
@@ -107,43 +86,47 @@ async fn exams_view(State(s): State<App>, Query(q): Query<Term>) -> Result<Json<
     )?))
 }
 async fn timetable_sync(State(s): State<App>, Query(q): Query<Term>) -> Result<Json<Value>> {
-    let term = q.validate()?;
+    sync_timetable(s, q.validate()?).await.map(Json)
+}
+async fn sync_timetable(s: App, term: Option<String>) -> Result<Value> {
     let key = format!(
         "timetable:{}:{}",
         s.db.username()?,
         term.as_deref().unwrap_or_default()
     );
     single(s, key, move |s| async move {
-        let scope = session_scope(&s)?;
+        let scope = connection_scope(&s)?;
         let (session, user) = session(&s).await?;
         let latest = timetable::latest(&s.db.lock())?;
-        let data = timetable::fetch(&session, term.as_deref(), latest.as_deref()).await?;
+        let data = session
+            .timetable_with_hint(term.as_deref(), latest.as_deref())
+            .await?;
         let _guard = commit_scope(&s, &scope).await?;
         let mut db = s.db.lock();
         require_same_account(&db, &user)?;
         timetable::save(&mut db, data)
     })
     .await
-    .map(Json)
 }
 async fn exams_sync(State(s): State<App>, Query(q): Query<Term>) -> Result<Json<Value>> {
-    let term = q.validate()?;
+    sync_exams(s, q.validate()?).await.map(Json)
+}
+async fn sync_exams(s: App, term: Option<String>) -> Result<Value> {
     let key = format!(
         "exams:{}:{}",
         s.db.username()?,
         term.as_deref().unwrap_or_default()
     );
     single(s, key, move |s| async move {
-        let scope = session_scope(&s)?;
+        let scope = connection_scope(&s)?;
         let (session, user) = session(&s).await?;
-        let data = exams::fetch(&session, &user, term.as_deref()).await?;
+        let data = session.exams(term.as_deref()).await?;
         let _guard = commit_scope(&s, &scope).await?;
         let db = s.db.lock();
         require_same_account(&db, &user)?;
         exams::save(&db, &user, data)
     })
     .await
-    .map(Json)
 }
 // Check the active account while holding the same connection guard as the write.
 fn require_same_account(db: &rusqlite::Connection, user: &str) -> Result<()> {
@@ -163,7 +146,7 @@ fn session_scope(s: &App) -> Result<String> {
 // password, server or VPN session has the same username as the old one.
 async fn commit_scope<'a>(app: &'a App, expected: &str) -> Result<tokio::sync::MutexGuard<'a, ()>> {
     let guard = app.account.lock().await;
-    if session_scope(app)? != expected {
+    if connection_scope(app)? != expected {
         return Err(Error::missing());
     }
     Ok(guard)
@@ -236,7 +219,7 @@ async fn perform(
     } else {
         s.academics.transcript.lock().await
     };
-    let scope = session_scope(s)?;
+    let scope = connection_scope(s)?;
     let previous = s.db.username()?;
     if initial.is_some() && !previous.is_empty() && platform::has(&previous).await? {
         return Err(Error::conflict("账号已配置，请刷新页面"));
@@ -249,7 +232,7 @@ async fn perform(
     let result: Result<Value> = async {
         let (login, name) = if let Some((name, password)) = &initial {
             (
-                Session::login(s, &s.db.base()?, name, password).await?,
+                login::open(s, &s.db.base()?, name, password).await?,
                 name.clone(),
             )
         } else {
@@ -257,7 +240,7 @@ async fn perform(
         };
         let courses = records::fetch_transcript(&login).await?;
         let updates = if with_rankings {
-            Some(records::fetch_rankings(&login, &name).await)
+            Some(records::fetch_rankings(&login).await)
         } else {
             None
         };
@@ -281,7 +264,7 @@ async fn perform(
     result
 }
 pub async fn refresh(app: App, task: crate::scheduler::Task) -> Result<()> {
-    use crate::{error::Input, json, scheduler::Task::*};
+    use crate::scheduler::Task::*;
     match task {
         Grades => {
             single(app, "transcript".into(), |s| async move {
@@ -292,9 +275,9 @@ pub async fn refresh(app: App, task: crate::scheduler::Task) -> Result<()> {
         Rankings => {
             single(app, "rankings".into(), |s| async move {
                 let _transcript = s.academics.transcript.lock().await;
-                let scope = session_scope(&s)?;
+                let scope = connection_scope(&s)?;
                 let (session, user) = session(&s).await?;
-                let ranks = records::fetch_rankings(&session, &user).await;
+                let ranks = records::fetch_rankings(&session).await;
                 let _guard = commit_scope(&s, &scope).await?;
                 let db = s.db.lock();
                 require_same_account(&db, &user)?;
@@ -309,13 +292,13 @@ pub async fn refresh(app: App, task: crate::scheduler::Task) -> Result<()> {
             .await?;
         }
         Timetable => {
-            let _ = timetable_sync(State(app), Query(Term::default())).await?;
+            sync_timetable(app, None).await?;
         }
         Exams => {
-            let _ = exams_sync(State(app), Query(Term::default())).await?;
+            sync_exams(app, None).await?;
         }
         Plan => {
-            let _ = plan::view(State(app), Input(json!({"refresh":true}))).await?;
+            plan::refresh(app).await?;
         }
         Rooms => classrooms::refresh(&app).await?,
         Enrolled => enrollment::refresh_roster(&app).await?,
@@ -362,11 +345,14 @@ async fn a_reply_from_an_old_login_cannot_commit_even_for_the_same_user() {
         ("login_revision", "new"),
         ("base_url", "https://another.invalid/"),
     ] {
-        let before = session_scope(&app).unwrap();
+        let before = connection_scope(&app).unwrap();
         app.db.set(key, value).unwrap();
         assert!(commit_scope(&app, &before).await.is_err());
     }
-    let before = session_scope(&app).unwrap();
+    let before = connection_scope(&app).unwrap();
     app.webvpn.account_changed();
+    assert!(commit_scope(&app, &before).await.is_err());
+    let before = connection_scope(&app).unwrap();
+    app.network.change();
     assert!(commit_scope(&app, &before).await.is_err());
 }

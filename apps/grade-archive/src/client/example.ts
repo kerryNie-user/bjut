@@ -1,3 +1,4 @@
+import { quotedPlainText } from "./mail/quotes";
 import { exampleEnrollment } from "./example-enrollment";
 import { version } from "../../package.json";
 import { shanghaiDate, weekDate } from "../domain/timetable";
@@ -221,6 +222,7 @@ const settings = {
 let draft: unknown = { plans: [], scores: {} };
 const teacher = "张老师 <zhang@example.invalid>";
 const demoContactNames = new Map<string, string>();
+const demoFile = new TextEncoder().encode("这是一份示例附件。\n");
 const demoInbox = [
   { id: "defense", from: teacher, subject: "答辩时间", unread: true,
     text: "明天下午两点答辩，请提前十分钟到教室。", minutes: 18 },
@@ -504,7 +506,7 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
     case "/api/mail/send":
       if (!demoSent.some(m => m.id === body.requestId)) {
         demoSent.unshift({ id: body.requestId, receivedAt: new Date().toISOString(), unread: false,
-          subject: body.subject || "（无主题）", to: body.to, cc: body.cc, from: body.sender, text: body.text });
+          subject: body.subject || "（无主题）", to: body.to, cc: body.cc, from: body.sender, text: quotedPlainText(body.text, body.history) });
       }
       return response({ sent: true, sentId: body.requestId });
     case "/api/mail/sent":
@@ -513,6 +515,10 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
       const rows = body.folder === "sent" ? demoSent : demoInbox;
       return response({ total: rows.length, messages: rows.slice(body.start, body.start + 20).map(({ text: _, ...m }) => m) });
     }
+    case "/api/mail/attachment":
+      return body.mailboxId === "mail" && body.scope === "example" && body.messageId === "m" &&
+        !body.folder && body.attachmentId === "example-file"
+        ? new Response(demoFile, { headers: { "content-type": "application/octet-stream" } }) : disabled();
     case "/api/mail/message": {
       if (body.folder === "sent") {
         const item = demoSent.find(m => m.id === body.messageId);
@@ -521,7 +527,9 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
       const item = demoInbox.find(m => m.id === body.messageId);
       if (!item) return disabled();
       item.unread = false;
-      return response({ readSynced: true, text: item.text });
+      return response({ readSynced: true, text: item.text, ...(item.id === "m" && {
+        attachmentCount: 1, attachments: [{ id: "example-file", name: "示例附件.txt", size: demoFile.byteLength }],
+      }) });
     }
     case "/api/updates/automatic":
     case "/api/updates":

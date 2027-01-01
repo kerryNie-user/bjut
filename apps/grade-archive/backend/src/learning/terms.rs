@@ -1,4 +1,4 @@
-use super::scan::Course;
+use super::Course;
 use crate::{
     Result, Value,
     db::{Db, rows},
@@ -199,10 +199,11 @@ mod tests {
         ]
         .iter()
         .enumerate()
-        .map(|(i, name)| Course {
-            id: i.to_string(),
-            name: name.to_string(),
-            ..crate::learning::tests::course()
+        .map(|(i, name)| {
+            let mut c = crate::learning::tests::course();
+            c.id = i.to_string();
+            c.name = name.to_string();
+            c
         })
         .collect();
         assert_eq!(current_courses(&classes, db, "2026-12-30").unwrap(), ["0"]);

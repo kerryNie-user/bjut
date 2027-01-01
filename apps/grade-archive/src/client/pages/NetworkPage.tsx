@@ -7,14 +7,14 @@ import { loginNetwork, requestWifiNameAccess, type NetworkStatus } from "../api"
 import { WebVpn, useRouteRevision } from "../components/WebVpn";
 import { NetworkBilling } from "../components/NetworkBilling";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
-import { example } from "../runtime";
+import { example, tourPreview } from "../runtime";
 import { networkLabel, safePortal, wifiLabel } from '../network-presentation';
 import "../network.css";
 
 export function NetworkPage() {
   const epoch = useRouteRevision();
   return <div className="network-page">
-    {!example && <Panel className="vpn-panel"><WebVpn /></Panel>}
+    {(!example || tourPreview) && <Panel className="vpn-panel"><WebVpn /></Panel>}
     <NetworkBilling key={epoch} />
     <ConnectionPanel />
   </div>;

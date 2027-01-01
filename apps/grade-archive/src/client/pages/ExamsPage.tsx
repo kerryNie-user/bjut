@@ -189,7 +189,7 @@ export function ExamsPage() {
           key={(libraryId ?? "") + view?.termCode}
           events={timeline}
           official={exams}
-          scope={(libraryId ?? "") + ":" + view?.termCode}
+          termCode={view?.termCode}
           focus={target}
         />
       ) : (

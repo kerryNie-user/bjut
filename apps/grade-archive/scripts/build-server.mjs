@@ -1,3 +1,4 @@
+import { checkFile } from "../../../tools/check-payload.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -24,6 +25,7 @@ export function buildServer(root = project) {
     ...flags.filter(Boolean),
     "--remap-path-prefix=" + homedir() + "=/builder",
     "--remap-path-prefix=" + (env.CARGO_HOME || join(homedir(), ".cargo")) + "=/cargo",
+    "--remap-path-prefix=" + resolve(root, "../..") + "=/workspace",
     "--remap-path-prefix=" + root + "=/src",
   ].join("\x1f");
   delete env.RUSTFLAGS;
@@ -39,6 +41,7 @@ export function buildServer(root = project) {
       "build", "--locked", "--release", "--features", "protected-ui",
       "--manifest-path", "backend/Cargo.toml", "--target-dir", "backend/target",
     ], { cwd: root, env, stdio: "inherit" });
+    checkFile(serverBinary(root));
     execFileSync(serverBinary(root), ["--verify-ui", output], { stdio: "inherit" });
     // The local server also looks for the signed notification app beside its binary.
     if (process.platform === "darwin") {

@@ -2,18 +2,21 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { ChevronLeft, ChevronRight, Plus, UsersRound } from "lucide-react";
 import type { Inbox } from "../../domain/campus";
 import { Action, Button } from "../components/ui";
-import { conversations, displayName, sentCopy, type Correspondent, type SentCopy, type Topic } from "./conversations";
+import { conversations, displayName, reconcileSent, sentCopy, type Correspondent, type SentCopy, type Topic } from "./conversations";
 import { ContactName, type Rename } from "./ContactName";
 import { emptyDraft, type Box, type Draft } from "./draft";
+import type { LetterReader } from "./letterReader";
 import type { ReadHandler } from "./Message";
-import { TopicChat, type ChatDraft } from "./TopicChat";
+import { TopicChat } from "./TopicChat";
 import { useDelivery } from "./useDelivery";
 import "./conversations.css";
 
 type Props = {
+  reader: LetterReader;
+  refreshing: boolean;
   active: boolean;
   box: Box;
-  refresh: string;
+  refresh: number;
   sent: Inbox | undefined;
   fetching: boolean;
   onRead: ReadHandler;
@@ -94,13 +97,16 @@ function TopicList({ person, choose, back, write, drafts, restore, rename }: {
   </section>;
 }
 
-export function ConversationView({ active, box, refresh, sent, fetching, onRead, write, onSent, showSent, onRename, history }: Props) {
+export function ConversationView({ reader, refreshing, active, box, refresh, sent, fetching, onRead, write, onSent, showSent, onRename, history }: Props) {
   const [selected, setSelected] = useState("");
   const [opened, setOpened] = useState("");
   const returnTo = useRef("");
-  const [drafts, setDrafts] = useState(new Map<string, ChatDraft>());
+  const [drafts, setDrafts] = useState(new Map<string, Draft>());
   const [copies, setCopies] = useState(new Map<string, SentCopy>());
   useEffect(() => { setCopies(previous => previous.size ? new Map() : previous); }, [refresh]);
+  useEffect(() => {
+    if (sent) setCopies(current => reconcileSent(sent.messages, current));
+  }, [sent]);
   const { sending, deliver } = useDelivery(box);
   const people = useMemo(() => active ? conversations(box, sent?.messages ?? [], copies) : [], [active, box, sent, copies]);
   const choose = useCallback((key: string) => {
@@ -124,7 +130,7 @@ export function ConversationView({ active, box, refresh, sent, fetching, onRead,
     node.focus({ preventScroll: true });
     node.scrollIntoView?.({ block: "nearest" });
   }
-  function save(key: string, draft?: ChatDraft) {
+  function save(key: string, draft?: Draft) {
     setDrafts(previous => {
       const next = new Map(previous);
       if (draft) next.set(key, draft);
@@ -135,14 +141,14 @@ export function ConversationView({ active, box, refresh, sent, fetching, onRead,
 
   return <div className="mail-chat" data-level={topic ? "thread" : chosen ? "topics" : "people"}>
     <ContactList people={people} selected={person.key} choose={choose} />
-    {topic ? <TopicChat key={topic.key} box={box} topic={topic} person={person} onRead={onRead} rename={rename}
+    {topic ? <TopicChat reader={reader} refreshing={refreshing} key={topic.key} box={box} topic={topic} person={person} onRead={onRead} rename={rename}
       back={() => { returnTo.current = topic.key; setOpened(""); }} write={write} showSent={showSent} sending={sending}
       draft={drafts.get(topic.key)} save={draft => save(topic.key, draft)}
       submit={draft => void deliver(draft, (failure, sentId) => {
         if (failure) save(topic.key, { ...draft, uncertain: failure.uncertain });
         else {
           if (sentId) {
-            const copy = sentCopy(sentId, box, person, draft);
+            const copy = sentCopy(sentId, box, person, draft, sent?.messages);
             setCopies(previous => new Map(previous).set(sentId, copy));
           }
           save(topic.key);

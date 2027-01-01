@@ -13,15 +13,25 @@ from zipfile import BadZipFile, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 APP = "apps/grade-archive/"
 ENROLLMENT = APP + "backend/src/academic/enrollment/"
+COURSE_SDK = "crates/bjut-sdk/src/jwglxt/enrollment/"
+COURSE_FILES = {
+    ENROLLMENT: ("mod.rs", "progress.rs", "tests.rs"),
+    COURSE_SDK: ("mod.rs", "model.rs", "portal.rs"),
+}
+SURFACE = "tools/public-surface.json"
+POLICY = json.loads((ROOT / SURFACE).read_text(encoding="utf-8"))
+COURSE_READS = frozenset(POLICY["courseReads"])
+COURSE_ROUTES = frozenset(POLICY["courseRoutes"])
+PRIVATE_MARKERS = tuple("".join(parts) for parts in POLICY["excluded"])
 REPO = "kerryNie-user/bjut"
 WORKFLOW = "native-release.yml"
 MANIFEST = "BJUT-release.json"
 TARGETS = json.loads((ROOT / "tools/platforms.json").read_text(encoding="utf-8"))
 PLATFORMS = {entry["os"]: entry["suffix"] for entry in TARGETS}
-SIGNING_INPUTS = ["tools/release.py", "tools/publish.py", "tools/platforms.json", APP + "scripts/sign-release.mjs",
+SIGNING_INPUTS = [SURFACE, "tools/check-payload.mjs", "tools/release.py", "tools/publish.py", "tools/platforms.json", APP + "scripts/sign-release.mjs",
                   APP + "package.json", APP + "backend/src/updates/public.pem", APP + "src/domain/release-notes.json"]
 NOTES = APP + "src/domain/release-notes.json"
-VERSION_FILES = [APP + p for p in ("package.json", "backend/Cargo.toml", "backend/Cargo.lock")] + ["README.md", NOTES]
+VERSION_FILES = [APP + "package.json", APP + "backend/Cargo.toml", "Cargo.lock", "README.md", NOTES]
 
 
 def require(condition, message):
@@ -102,13 +112,14 @@ def prepare(target, summary=""):
 
 
 def audit_courses(paths, routes, portal):
-    require({p[len(ENROLLMENT):] for p in paths if p.startswith(ENROLLMENT)} ==
-            {"mod.rs", "model.rs", "tests.rs", "portal.rs", "progress.rs"}, "请核对教学班查询模块文件")
+    for base, names in COURSE_FILES.items():
+        require({p[len(base):] for p in paths if p.startswith(base)} == set(names),
+                "请核对教学班查询模块文件")
     endpoints = re.findall(r'\.route\(\s*"/api/enrollment([^"]*)"\s*,\s*(\w+)\(', routes)
     expected = {("", "get"), ("/events", "get"), ("/search", "post"), ("/more", "post"), ("/timetable", "post")}
     require(len(endpoints) == len(expected) and set(endpoints) == expected, "请核对教学班查询接口")
     urls = re.findall(r'"/xsxk/([^"?]+)', portal)
-    require(len(urls) == 5 and all("_cx" in path for path in urls), "请核对教务查询路径")
+    require(len(urls) == len(COURSE_READS) and set(urls) == COURSE_READS, "请核对教务查询路径")
 
 
 def audit(tree):
@@ -121,17 +132,16 @@ def audit(tree):
         return output("git", "show", tree + ":" + name)
     version = validate_versions({name: read(name) for name in VERSION_FILES})
     require(json.loads(read(NOTES))[version].strip(), f"请在 {NOTES} 填写 v{version} 的更新简介")
-    audit_courses(paths, read(ENROLLMENT + "mod.rs"), read(ENROLLMENT + "portal.rs"))
-    used = output("git", "grep", "-hIEo", "/api/enrollment/[[:alnum:]_-]+|/xsxk/[[:alnum:]_.-]+",
-                  tree, "--", "apps", "packages").splitlines()
-    require(all(path in {"/api/enrollment/" + item for item in ("search", "events", "more", "timetable")}
-                or (path.startswith("/xsxk/") and "_cx" in path) for path in used), "请检查课程查询以外的接口")
-    # The public UI and data model must also stay query-only.
-    # Fixed strings keep UTF-8 characters intact even when Git uses a byte-oriented locale.
-    private = subprocess.run(["git", "grep", "-IlF", "-e", "抢课",
-                              "-e", "enrollment_drafts", "-e", "enrollment_jobs", "-e", "enrollment_targets",
-                              "-e", "EnrollmentDraft", "-e", "EnrollmentWorker", tree, "--", "apps", "packages"], cwd=ROOT)
-    require(private.returncode == 1, "请移除查询以外的选课逻辑")
+    require(json.loads(read(SURFACE)) == POLICY, "请核对公开接口清单")
+    audit_courses(paths, read(ENROLLMENT + "mod.rs"), read(COURSE_SDK + "portal.rs"))
+    # Scan the exact candidate across all workspaces, tools, examples and docs.
+    used = output("git", "grep", "-haEo", "/api/enrollment/[[:alnum:]_./-]+|/xsxk/[[:alnum:]_./-]+", tree, "--")
+    allowed = {"/api/enrollment/" + item for item in COURSE_ROUTES} | {"/xsxk/" + item for item in COURSE_READS}
+    require(set(used.splitlines()) <= allowed, "请检查课程查询以外的接口")
+    terms = [arg for item in PRIVATE_MARKERS for arg in ("-e", item)]
+    private = subprocess.run(["git", "grep", "-aqiF", *terms, tree, "--"], cwd=ROOT)
+    require(private.returncode == 1 and not any(term.lower() in path.lower() for term in PRIVATE_MARKERS
+                                                for path in paths), "请移除查询以外的选课逻辑")
     scan = subprocess.run(["git", "grep", "-IlE", "-e", "-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----", tree, "--"], cwd=ROOT)
     require(scan.returncode == 1, "请检查暂存内容中的私钥")
     print(f"v{version} 版本及公开文件检查通过", flush=True)

@@ -55,7 +55,8 @@ test("示例模式可写信和回复，已发送内容不离开浏览器", async
   await button(page, "发送").click();
   await button(page, "已发送").click();
   await page.getByRole("button", { name: /campus@example.invalid.*Re: 示例邮件/ }).click();
-  await expect(page.getByRole("article")).toHaveText("谢谢！");
+  await expect(page.getByRole("article").locator(".message-text")).toHaveText("谢谢！");
+  await expect(page.getByRole("article").locator(".mail-quote-author")).toContainText("校园服务 写道：");
   await page.reload();
   await button(page, "已发送").click();
   await expect(page.getByText("暂无已发送邮件")).toBeVisible();

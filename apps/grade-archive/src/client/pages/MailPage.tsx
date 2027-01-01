@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { ExternalLink, Mail, MailOpen, MessagesSquare, RefreshCw, SquarePen } from "lucide-react";
-import { appendMailPage, withReadMessage, type Inbox, type MailOverview } from "../../domain/campus";
+import { appendMailPage, refreshMailPage, withReadMessage, type Inbox, type MailOverview } from "../../domain/campus";
 import { snapshots, getMailOverview, openMailbox } from "../api";
 import { Action, Button, IconButton, IconTile, SegmentedControl, Select, useToast } from "../components/ui";
 import { CampusPanel, campusError } from "../components/CampusPanel";
+import { rowKey } from "../mail/letterReader";
 import { InboxList } from "../mail/InboxList";
 import type { Rename } from "../mail/ContactName";
 import type { ReadHandler } from "../mail/Message";
@@ -19,6 +20,8 @@ function preferChat() {
 
 type MailboxesProps = {
   data: MailOverview;
+  revision: number;
+  refreshing: boolean;
   onRead: ReadHandler;
   onMore: (mailbox: string, page: Inbox, start: number) => void;
   onRename: Rename;
@@ -27,7 +30,7 @@ type MailboxesProps = {
   modeSwitch: ReactNode;
   showMail: () => void;
 };
-function Mailboxes({ data, onRead, onMore, onRename, chat, selected, modeSwitch, showMail }: MailboxesProps) {
+function Mailboxes({ data, revision, refreshing, onRead, onMore, onRename, chat, selected, modeSwitch, showMail }: MailboxesProps) {
   const composer = useComposer();
   const [opening, setOpening] = useState<string | null>(null);
   const { begin, notify } = useToast();
@@ -91,22 +94,28 @@ function Mailboxes({ data, onRead, onMore, onRename, chat, selected, modeSwitch,
       chat={chat} visible={!chat || box.id === selected} modeSwitch={index === 0 && modeSwitch} showMail={showMail}
       onRename={onRename}
       onMore={(page, start) => onMore(box.id, page, start)}
-      write={draft => composer.write(box, draft)} refresh={data.checkedAt} review={composer.review.get(box.id) ?? 0}
+      write={draft => composer.write(box, draft)} refresh={revision} refreshing={refreshing} review={composer.review.get(box.id) ?? 0}
       revision={composer.revision.get(box.id) ?? 0} key={box.id} />)}
     {composer.sheet}
   </>;
 }
 
 function reconcileMail(previous: MailOverview, incoming: MailOverview): MailOverview {
-  let partial = false;
+  let changed = false;
   const mailboxes = incoming.mailboxes.map(box => {
-    if (box.inbox || !box.notice) return box;
     const inbox = previous.mailboxes.find(item => item.id === box.id && item.address === box.address)?.inbox;
     if (!inbox) return box;
-    partial = true;
+    if (box.inbox) {
+      const merged = refreshMailPage(inbox, box.inbox);
+      if (merged === box.inbox) return box;
+      changed = true;
+      return { ...box, inbox: merged };
+    }
+    if (!box.notice) return box;
+    changed = true;
     return { ...box, inbox };
   });
-  return partial ? { ...incoming, mailboxes } : incoming;
+  return changed ? { ...incoming, mailboxes } : incoming;
 }
 
 const mailIssue = (data: MailOverview) => data.mailboxes.find(box => box.notice)?.notice;
@@ -119,19 +128,21 @@ export function MailPage() {
   const [selected, setSelected] = useState("");
   const currentBox = (data: MailOverview) =>
     data.mailboxes.find(box => box.id === selected)?.id ?? data.mailboxes[0]?.id ?? "";
-  function changeView(next: boolean) {
+  function changeView(next: boolean, revalidate?: () => void) {
+    if (next === chat) return;
     setChat(next);
+    if (next) revalidate?.();
     try { clientStorage().setItem(viewKey, next ? "chat" : "mail"); }
     catch { /* Private browsing can disable storage. */ }
   }
-  const modeSwitch = <SegmentedControl className="mail-view" aria-label="邮箱视图">
+  const modeSwitch = (revalidate?: () => void) => <SegmentedControl className="mail-view" aria-label="邮箱视图">
     <Action aria-pressed={!chat} onClick={() => changeView(false)}><Mail size={15} aria-hidden="true" />邮件</Action>
-    <Action aria-pressed={chat} onClick={() => changeView(true)}><MessagesSquare size={15} aria-hidden="true" />会话</Action>
+    <Action aria-pressed={chat} onClick={() => changeView(true, revalidate)}><MessagesSquare size={15} aria-hidden="true" />会话</Action>
   </SegmentedControl>;
   return (
-    <CampusPanel<MailOverview> source="Mail" issue={mailIssue} cache={snapshots.mail} reconcile={reconcileMail} title="我的邮箱"
+    <CampusPanel<MailOverview> source="Mail" forceInitial={chat} issue={mailIssue} cache={snapshots.mail} reconcile={reconcileMail} title="我的邮箱"
       {...chat && { toolbar: (data, refresh, busy) => <div className="mail-toolbar">
-        {modeSwitch}
+        {modeSwitch()}
         {data && data.mailboxes.length > 1 && <Select aria-label="选择邮箱" value={currentBox(data)} onChange={setSelected}
           options={data.mailboxes.map(box => ({ value: box.id, label: box.address }))} />}
         <IconButton aria-label="刷新邮箱" data-tip="刷新邮箱" disabled={busy} onClick={refresh}>
@@ -143,8 +154,9 @@ export function MailPage() {
       <div className="campus-items" />
     </div>} refreshLabel="刷新邮箱" load={getMailOverview}
       portal={{ href: "https://my.bjut.edu.cn/", label: "MY 门户" }}>
-      {(data, update) => <Mailboxes key={JSON.stringify(data.mailboxes.map(box => [box.id, box.address]))} data={data}
-        chat={chat} selected={currentBox(data)} modeSwitch={modeSwitch} showMail={() => setChat(false)}
+      {(data, update, query) => <Mailboxes revision={query.revision} refreshing={query.busy}
+        key={JSON.stringify(data.mailboxes.map(box => [box.id, box.address]))} data={data}
+        chat={chat} selected={currentBox(data)} modeSwitch={modeSwitch(query.revalidate)} showMail={() => setChat(false)}
         onRename={(scope, contact, name) => update(current => {
           if (generation !== snapshots.mail.generation()) return current;
           return { ...current, mailboxes: current.mailboxes.map(box => {
@@ -155,8 +167,11 @@ export function MailPage() {
             return { ...box, contactBook: { scope, names } };
           }) };
         })}
-        onRead={(box, id) => update(current => generation === snapshots.mail.generation()
-          ? withReadMessage(current, box, id) : current)}
+        onRead={(box, message) => update(current => {
+          if (generation !== snapshots.mail.generation()) return current;
+          const row = current.mailboxes.find(item => item.id === box)?.inbox?.messages.find(item => item.id === message.id);
+          return row && rowKey(row, false) === rowKey(message, false) ? withReadMessage(current, box, message.id) : current;
+        })}
         onMore={(id, page, start) => update(current =>
           generation !== snapshots.mail.generation() || current.checkedAt !== data.checkedAt ? current : {
             ...current, mailboxes: current.mailboxes.map(box => box.id === id && box.inbox

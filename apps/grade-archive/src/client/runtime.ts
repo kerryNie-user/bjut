@@ -1,6 +1,10 @@
 // A dedicated URL keeps the example isolated, including direct entry and reloads.
 export const example = typeof window !== "undefined" && /^\/example(?:\/|$)/.test(window.location.pathname);
 
+// A tour frame always runs the normal example client with its own in-memory storage.
+export const tourPreview = example && window.parent !== window &&
+  new URLSearchParams(window.location.search).get("preview") === "guide";
+
 class ExampleStorage implements Storage {
   #values = new Map<string, string>();
   get length() {

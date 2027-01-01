@@ -1,10 +1,9 @@
 import { Action, Anchor, Button, DataTable, Dialog, Panel } from "./ui";
 import { ArrowUpRight, ChevronRight, Link2 } from "lucide-react";
 import { useState } from "react";
-import { z } from "zod";
 import type { Exam } from "../../domain/exams";
-import { clockLabel, type ExamEvent } from "../../domain/agenda";
-import { useStoredValue } from "../hooks/useStoredValue";
+import { clockLabel, examMarkLabel, type ExamEvent } from "../../domain/agenda";
+import { useExamMarks } from "../hooks/useExamMarks";
 import { taskHref } from "../agenda-links";
 
 function ExamTime({ value }: { value: string }) {
@@ -36,19 +35,15 @@ function ExamSeat({ value = "" }: { value?: string }) {
 export function ExamTimeline({
   events,
   official,
-  scope,
+  termCode,
   focus,
 }: {
   events: ExamEvent[];
   official: Exam[];
-  scope: string;
+  termCode: string | null | undefined;
   focus: string | null;
 }) {
-  const [marked, setMarked] = useStoredValue(
-    "bjut:duplicate-exams:" + scope,
-    z.record(z.string(), z.string()),
-    {},
-  );
+  const [marked, setMarked] = useExamMarks(termCode);
   const [choice, setChoice] = useState<ExamEvent | null>(null);
   const showSeat = events.some((e) => e.source === "教务" && e.exam.seat.trim());
   return (
@@ -141,7 +136,7 @@ export function ExamTimeline({
               className="sheet-row"
               key={i}
               onClick={() => {
-                setMarked({ ...marked, [choice.key]: [exam.name, exam.time].filter(Boolean).join(" ") });
+                setMarked({ ...marked, [choice.key]: examMarkLabel(exam) });
                 setChoice(null);
               }}
             >

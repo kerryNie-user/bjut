@@ -1,0 +1,55 @@
+.mail-quote-tree {
+  min-width: 0;
+  margin-top: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.mail-quote-tree blockquote {
+  margin: 0;
+  padding: 0 0 0 12px;
+  border-left: 3px solid currentColor;
+}
+.mail-quote-tree blockquote blockquote { margin-top: 16px; }
+.mail-quote-tree .quote-compact { border-left-width: 1px; padding-left: 2px; }
+.mail-quote-author { margin-bottom: 8px; font-weight: 500; }
+.mail-quote-text { white-space: pre-wrap; tab-size: 4; }
+.chat-quote .mail-quote-tree { margin-top: 0; font-size: 13px; }
+.reply-history { min-width: 0; }
+.reply-history-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.reply-history-toggle {
+  --frame-shadow: none;
+  --press-scale: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 4px;
+}
+.reply-history-toggle:hover { color: var(--accent-dark); }
+.reply-history-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.reply-history-toggle svg { color: var(--accent-dark); }
+.reply-history-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.reply-history-note { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.reply-history .mail-quote-tree {
+  margin-top: 6px;
+  padding: 15px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: #fbfdff;
+}
+.compose-mail:has(.reply-history) textarea { height: clamp(116px, 17dvh, 180px); }
+@media (max-width: 480px) {
+  .mail-quote-tree blockquote:not(.quote-compact) { padding-left: 8px; border-left-width: 2px; }
+  .reply-history .mail-quote-tree { padding: 12px 10px; }
+  .reply-history-tools .settings-check { gap: 6px; }
+}

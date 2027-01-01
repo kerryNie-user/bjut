@@ -1,0 +1,54 @@
+[package]
+name = "bjut-sdk"
+version = "0.1.0"
+description = "Independent Rust clients for BJUT campus services"
+edition = "2024"
+publish = false
+repository = "https://github.com/kerryNie-user/bjut"
+license-file = "../../LICENSE"
+
+[features]
+default = []
+webvpn = []
+test-support = []
+
+[dependencies]
+encoding_rs = "0.8"
+flate2 = "1"
+sm2 = { version = "0.14", default-features = false, features = ["pke", "alloc", "getrandom"] }
+urlencoding = "2"
+parking_lot = "0.12"
+sha2 = { version = "0.10", features = ["oid"] }
+hex = "0.4"
+rsa = "0.9"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["macros","rt-multi-thread","net","io-util","time","process","sync"] }
+tower-http = { version = "0.6", features = ["decompression-br", "decompression-deflate", "decompression-gzip"] }
+tower = { version = "0.5", features = ["util"] }
+socket2 = { version = "0.6", features = ["all"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+hyper-tls = "0.6"
+native-tls = "0.2"
+http-body-util = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order","float_roundtrip"] }
+reqwest = { version = "0.13.6", default-features = false, features = ["native-tls","form","query","charset","cookies","json","multipart","gzip","deflate","brotli","stream","system-proxy"] }
+rand = "0.8"
+scraper = "0.24"
+regex = "1"
+url = "2"
+futures-util = "0.3"
+dns-parser = "0.8"
+zeroize = "1"
+http = "1"
+
+[dev-dependencies]
+rpassword = "8"
+hyper = { version = "1", features = ["server", "http1"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }

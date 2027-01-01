@@ -32,7 +32,7 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 - **查课表和考试。** 总览按时间列出当天的课和考试。周课表里可以查看考试，点「考试安排」查看教务考试和学习通测验。课表可导出为整学期的白底黑字图片。
 - **查作业和下载学习通资料。** 可切换本学期和全部课程，按提交状态筛选作业。每门课的文件分存到「资料」「作业」「章节」。课程名和子目录名可在本机修改，旧文件默认留在原处。
 - **看成绩和专业排名。** 在培养方案中查看各类课程的学分完成情况。同图比较学期加权、累计加权和专业排名。排名包含通识课，开学时公布的名次显示在上一学期。
-- **收发 MY 邮件。** 在「会话」里先选联系人，再按主题查看往来邮件。点击来信旁的「回复」可以回复指定邮件，联系人备注只保存在本机。切回「邮件」可以写信、全部回复、转发正文，也能添加附件、抄送和密送。
+- **收发 MY 邮件。** 在「会话」里先选联系人，再按主题查看往来邮件。点击气泡下方的「回复」可以回复指定来信，联系人备注只保存在本机。切回「邮件」可以写信、全部回复、转发正文，也能添加附件、抄送和密送。
 - **连校园网。** 在教学区和宿舍之间切换时按需认证，可查看流量与余额、更改套餐或断开在线设备。在校外可以通过「网络」页登录学校 WebVPN。
 
 在「设置 → 首页显示」分别打开或关闭成绩总览、今日安排和近期考试。关掉浏览器再打开，先看到上次成功同步的结果。后台刷新成功后再替换，教务系统暂时连不上时也能看课表和成绩。
@@ -53,12 +53,12 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 
 ## 下载安装
 
-下表可直接下载 [v0.10.0](https://github.com/kerryNie-user/bjut/releases/tag/v0.10.0) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
+下表可直接下载 [v0.11.0](https://github.com/kerryNie-user/bjut/releases/tag/v0.11.0) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
 
 | 系统 | 安装包 |
 | --- | --- |
-| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.10.0/BJUT-0.10.0-macOS-arm64.dmg) |
-| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.10.0/BJUT-0.10.0-Windows-x64.exe) |
+| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.11.0/BJUT-0.11.0-macOS-arm64.dmg) |
+| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.11.0/BJUT-0.11.0-Windows-x64.exe) |
 
 Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。
 
@@ -90,7 +90,23 @@ Mac 和 Windows 客户端会优先通过物理网卡访问校内服务，使用�
 
 客户端不会修改系统代理、路由表或切换 TUN。若 VPN 强制接管流量或禁止局域网访问，直连仍可能受限。
 
+## 使用 Rust SDK 和命令行
+
+[教务、MY 邮箱和校园网络](crates/bjut-sdk/README.md)与[学习通](crates/chaoxing-sdk/README.md)可以分别作为 Rust 路径依赖使用。[命令行客户端](apps/cli/README.md)直接调用这两个库。使用它们只需 Rust 构建环境，无需安装桌面应用、启动网页服务或创建 BJUT 数据库。
+
+在仓库根目录执行以下命令。前两条以合成响应运行示例，第三条列出命令行选项。终端查询优先使用桌面端已选择的对应服务账号。用 `bjut account --service my --json` 可以离线检查是否配置了 MY 账号。需要临时使用其他账号时加 `--manual`。
+
+```bash
+cargo run --locked -p bjut-sdk --example grades --features test-support
+cargo run --locked -p chaoxing-sdk --example courses --features test-support
+cargo run --locked -p bjut-cli -- --help
+```
+
+[模块职责与验证方法](docs/sdk-architecture.md)说明如何在仓库外运行示例，以及桌面服务如何处理缓存、下载和账号切换。
+
 ## 从源码运行
+
+[设计规范与测试入口](docs/README.md)按功能列出界面、账号、同步、网络和安装约定。首次连接教务或选择「稍后设置」后，可跟着示例设置账号、使用 WebVPN、切换邮箱视图、查找和下载学习通资料、提交意见反馈。随时点「跳过」，以后可在「设置」页标题旁点「重看使用引导」。只想预览时，用本机服务打开 `/example/?guide=1`。
 
 开发环境需要稳定版 Rust（支持 2024 版）、Node.js 24 及以上和 pnpm。克隆仓库后，在根目录执行以下命令。
 
@@ -110,11 +126,11 @@ pnpm grades:dev
 
 | 命令 | 用途 |
 | --- | --- |
+| `pnpm sdk:test` | 测试教务及网络直连、可选 WebVPN、学习通和 CLI |
+| `pnpm sdk:verify` | 在仓库外分别构建两个示例，检查生产依赖和 README 中的 Rust 代码 |
 | `pnpm check` | 检查类型，运行 Rust、前端、接口兼容性和网络测试，构建生产版本 |
 | `pnpm --dir apps/grade-archive test:e2e` | 使用 Playwright 在隔离环境测试各页面 |
-| `pnpm release:plan 0.9.1 --summary "本版的主要变化"` | 离线预览公开范围，版本号和简介按实际情况填写 |
-| `pnpm release:build 0.9.1 --summary "本版的主要变化"` | 只推送公开构建分支，打印自动测试地址后退出 |
-| `pnpm release:publish 0.9.1 --summary "本版的主要变化"` | 正式发布。等待云端测试和打包，在本机核验、签名、上传 |
+| [发布流程](apps/grade-archive/README.md#发布步骤) | 区分本机预览、公开构建与正式发布，核对签名和回退条件 |
 | `pnpm release:verify 运行编号` | 下载并核对当前提交对应的两个构建包 |
 | `pnpm release:mac` | 用 Xcode Command Line Tools 为 Apple 芯片 Mac 构建 DMG |
 | `pnpm release:private` | 在装有 7-Zip 的 Mac 上核验已签名的发布清单，将 Mac 和 Windows 的安装包分别加密到 `outputs/private`，每个包使用独立口令 |

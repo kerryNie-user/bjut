@@ -1,0 +1,111 @@
+.tour {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  overflow: clip;
+  overscroll-behavior: none;
+}
+.tour::backdrop { background: rgb(18 32 62 / 43%); backdrop-filter: blur(6px); }
+.tour-preview {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: max(100% + 215px, 680px);
+  border: 0;
+  pointer-events: none;
+}
+/* Only the example document gets this marker. Blur siblings along the path, never the target itself. */
+[data-tour-preview] :has([data-guide-current]) > :not([data-guide-current], :has([data-guide-current])) {
+  filter: blur(4px);
+}
+.view-layer:has([data-guide-current]) { scrollbar-width: none; }
+.view-layer:has([data-guide-current])::after { content: ""; display: block; height: 74vh; }
+[data-tour-preview] * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+[data-tour-compact] .settings-accounts > summary { padding-block: 7px; }
+[data-tour-compact] .account-form[data-guide-current] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+[data-tour-compact] .account-form[data-guide-current] label { gap: 4px; }
+[data-tour-compact] .account-form[data-guide-current] button { grid-column: 1 / -1; min-height: 30px; }
+[data-tour-compact] .account-form[data-guide-current] input { height: 30px; }
+@media (min-width: 580px) {
+  [data-tour-compact] .account-form[data-guide-current] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 88px; }
+  [data-tour-compact] .account-form[data-guide-current] button { grid-column: auto; }
+}
+.tour-arrow, .tour-card, .tour-ring { position: absolute; }
+.tour-arrow { inset: 0; }
+.tour-ring {
+  border: 2px solid white;
+  border-radius: 15px;
+  box-shadow: 0 0 0 4px #acbfff4a, 0 5px 28px #25377a47, 0 0 0 150vmax rgb(18 32 62 / 43%);
+  pointer-events: none;
+}
+.tour-arrow {
+  pointer-events: none;
+  fill: none;
+  stroke: white;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tour-card {
+  width: min(392px, 100% - 28px);
+  left: 50%;
+  top: min(56%, 100% - 185px);
+  height: fit-content;
+  padding: 12px 23px 20px;
+  background: var(--surface);
+  border: 1px solid #ffffffd9;
+  border-radius: var(--panel-radius);
+  box-shadow: 0 14px 42px #17264930, 0 3px 10px #1726490c;
+}
+.tour-card:not([style]) { transform: translateX(-50%); }
+.tour-row, .tour-progress, .tour-link { display: flex; align-items: center; }
+.tour-row { justify-content: space-between; }
+.tour-row strong { font-size: 14px; color: var(--accent-dark); }
+.tour-progress { gap: 5px; }
+.tour-row > .tour-progress:first-child { margin-left: calc((100% - 110px) / 2); }
+.tour-progress i { width: 6px; height: 6px; border-radius: 4px; background: #b2c0d8; }
+.tour-progress i[aria-current] { width: 18px; background: var(--accent); }
+.tour-card p { font-size: 16px; line-height: 1.55; font-weight: 550; margin: 5px 0 20px; text-wrap: pretty; }
+.tour-sr { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden; }
+.tour-link {
+  --frame-shadow: none;
+  color: var(--muted);
+  min-height: 36px;
+  gap: 6px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+.tour-row:first-child .tour-link { padding-inline: 9px; margin-right: -9px; }
+.tour-link:hover { color: var(--accent-dark); }
+.tour-card .primary-button { min-width: 96px; }
+.tour-progress:first-child + .primary-button { margin-left: auto; }
+.tour-card button:focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .tour-progress i { transition: width .18s ease, background-color .18s ease; }
+  .tour-card { animation: tour-appear .18s ease-out; }
+  @keyframes tour-appear { from { opacity: 0; } }
+}
+@media (max-width: 400px), (max-height: 460px) {
+  .tour-card { padding: 5px 16px 13px; }
+  .tour-card p { font-size: 14px; margin: 2px 0 14px; }
+  .tour-row strong { font-size: 13px; }
+  .tour-progress { gap: 3px; }
+  .tour-progress i { width: 5px; height: 5px; }
+  .tour-progress i[aria-current] { width: 12px; }
+  .tour-card .primary-button { min-width: 78px; padding-inline: 12px; }
+}
+@media (max-width: 319px), (max-height: 390px) {
+  .tour-card { padding-block: 1px 8px; }
+  .tour-card p { margin: 0 0 6px; font-size: 13px; }
+  .tour-progress { position: absolute; clip-path: inset(50%); }
+  .tour-row:first-child .tour-link { min-height: 24px; }
+  .tour-card .tour-link, .tour-card .primary-button { min-height: 30px; font-size: 12px; }
+}

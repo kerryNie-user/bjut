@@ -1,0 +1,18 @@
+{
+  "courseReads": [
+    "zzxkyzb_cxZzxkYzbIndex.html",
+    "zzxkyzb_cxZzxkYzbDisplay.html",
+    "zzxkyzb_cxZzxkYzbPartDisplay.html",
+    "zzxkyzbjk_cxJxbWithKchZzxkYzb.html",
+    "zzxkyzb_cxZzxkYzbChoosedDisplay.html"
+  ],
+  "courseRoutes": ["events", "search", "more", "timetable"],
+  "excluded": [
+    ["抢", "课"],
+    ["enrollment_", "drafts"],
+    ["enrollment_", "jobs"],
+    ["enrollment_", "targets"],
+    ["Enrollment", "Draft"],
+    ["Enrollment", "Worker"]
+  ]
+}

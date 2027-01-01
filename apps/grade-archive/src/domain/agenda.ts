@@ -156,6 +156,17 @@ export function examTimeline(exams: Exam[], tasks: LearningTask[], termCode?: st
   }
   return events.sort(byExamTime);
 }
+export function examMarkLabel(exam: Exam) {
+  return [exam.name, exam.time].filter(Boolean).join(" ");
+}
+
+// Apply explicit matches before splitting today's cards or limiting the list.
+// A stale mark must not hide a quiz if its official exam is no longer present.
+export function homeExams(events: ExamEvent[], marks: Readonly<Record<string, string>>) {
+  const official = new Set(events.flatMap(event => event.source === "教务" ? [examMarkLabel(event.exam)] : []));
+  return events.filter(event => event.source === "教务" || !official.has(marks[event.key] ?? ""));
+}
+
 export function byExamTime(a: ExamEvent, b: ExamEvent) {
   return (
     (a.date ?? "9999-12-31").localeCompare(b.date ?? "9999-12-31") || (a.start ?? Infinity) - (b.start ?? Infinity)

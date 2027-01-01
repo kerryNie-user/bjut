@@ -95,3 +95,32 @@ it("全部回复只引用当前信件，转发需明确处置已有草稿", asyn
   expect(sendMail).not.toHaveBeenCalled();
   expect(button("写信")).toBeEnabled();
 });
+
+it("全部回复保留收件人和抄送，草稿记住不随信发送历史的选择，引用本身不能当作新正文", async () => {
+  vi.mocked(getMailOverview).mockResolvedValue(overview);
+  vi.mocked(getMailMessage).mockResolvedValue({ text: "原信内容\n\n> 历史一\n> 历史二" });
+  vi.mocked(sendMail).mockResolvedValue({ sent: true });
+  render(<MailPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /来信人.*来信/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "全部回复" }));
+  expect(screen.getByLabelText("收件人")).toHaveValue("reply@test.invalid");
+  expect(screen.getByLabelText("抄送")).toHaveValue("other@test.invalid");
+  expect(screen.getByLabelText("正文")).toHaveValue("");
+  expect(screen.getByRole("region", { name: "历史引用" })).toHaveTextContent("历史二");
+  click("发送");
+  await within(screen.getByRole("dialog")).findByText("请填写正文或添加附件");
+  expect(sendMail).not.toHaveBeenCalled();
+  type("正文", "这次只发送这一句话");
+  fireEvent.click(screen.getByLabelText("随信发送"));
+  click("关闭");
+  click("继续写信");
+  expect(screen.getByLabelText("随信发送")).not.toBeChecked();
+  expect(screen.getByLabelText("正文")).toHaveValue("这次只发送这一句话");
+  expect(screen.getByText("本次不发送历史引用")).toBeVisible();
+  click("发送");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const payload = vi.mocked(sendMail).mock.calls[0]![0];
+  expect(payload).toMatchObject({ text: "这次只发送这一句话", replyToId: "m", to: ["reply@test.invalid"], cc: ["other@test.invalid"] });
+  expect(payload).not.toHaveProperty("history");
+  expect(JSON.stringify([localStorage, sessionStorage, payload])).not.toMatch(/原信内容|历史一|历史二/);
+});

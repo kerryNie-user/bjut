@@ -1,7 +1,8 @@
 import { ArrowRight, CalendarDays, ClipboardList } from "lucide-react";
-import { activeExams, clockLabel, dayLabel, periodRange, type Appointment } from "../../domain/agenda";
+import { activeExams, clockLabel, dayLabel, homeExams, periodRange, type Appointment } from "../../domain/agenda";
 import { shanghaiDate } from "../../domain/timetable";
 import { useClassAgenda, useExamPreview } from "../hooks/useAgenda";
+import { useExamMarks } from "../hooks/useExamMarks";
 import { useClock } from "../hooks/useCachedResource";
 import { ExamLink } from "./ExamLink";
 import { PageLink, Panel, PanelHeading } from "./ui";
@@ -26,7 +27,9 @@ export function HomeAgenda({ courses, exams }: { courses: boolean; exams: boolea
   const now = useClock();
   const date = shanghaiDate(now);
   const { today, next, term, hasLessons } = useClassAgenda(courses, now);
-  const events = activeExams(useExamPreview(exams, term), now);
+  const active = activeExams(useExamPreview(exams, term), now);
+  const [marks] = useExamMarks(active.find(event => event.source === "教务")?.termCode);
+  const events = homeExams(active, marks);
   const showClasses = courses && (hasLessons || !exams);
   const rows = today.map(item => ({
     start: item.start,

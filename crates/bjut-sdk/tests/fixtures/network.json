@@ -1,0 +1,62 @@
+{
+  "ssid": [
+    [
+      " BJUT_wifi ",
+      "campus"
+    ],
+    [
+      "bjut-sushe-a",
+      "dorm"
+    ],
+    [
+      "bjut_wifi_guest",
+      "unknown"
+    ],
+    [
+      "",
+      "unknown"
+    ],
+    [
+      null,
+      "unknown"
+    ]
+  ],
+  "jsonp": [
+    [
+      " cb_1({\"result\":1});",
+      {
+        "result": 1
+      }
+    ],
+    [
+      "obj.fn( \n{\"result\":0}\n)",
+      {
+        "result": 0
+      }
+    ],
+    [
+      "cb(1);alert(true)",
+      null
+    ],
+    [
+      "cb(not-json)",
+      null
+    ],
+    [
+      "<html>ok</html>",
+      null
+    ]
+  ],
+  "landing": {
+    "url": "http://10.21.221.98/a79.htm?ip=192.0.2.2&ssid=demo&mac=02-00-00-00-00-01&extra=excluded",
+    "html": "v46ip=\"192.0.2.5\"; authloginport=801; vlanid=\"13\"",
+    "expected": {
+      "clientIp": "192.0.2.2",
+      "mac": "020000000001",
+      "landingUrl": "http://10.21.221.98/a79.htm",
+      "ssid": "demo",
+      "vlan": "13",
+      "eportalBase": "http://10.21.221.98:801"
+    }
+  }
+}

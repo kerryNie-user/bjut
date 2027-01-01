@@ -22,7 +22,9 @@ interface PanelProps<T> {
   placeholder?: ReactNode;
   footer?: ReactNode | ((refresh: () => void, busy: boolean) => ReactNode);
   autoRefresh?: boolean;
-  children: (data: T, update: (apply: (current: T) => T) => void) => ReactNode;
+  forceInitial?: boolean;
+  children: (data: T, update: (apply: (current: T) => T) => void,
+    query: { revision: number; revalidate: () => void; busy: boolean }) => ReactNode;
 }
 
 const checkedTime = new Intl.DateTimeFormat("zh-CN", {
@@ -37,13 +39,13 @@ export function campusError(error: unknown, fallback: string) {
   return error instanceof ApiError && error.code !== "INVALID_RESPONSE" ? error.message : fallback;
 }
 
-export function CampusPanel<T extends { checkedAt: string; notice?: string | undefined }>({ title, source, issue, cache, reconcile, refreshLabel, portal, load, children, placeholder, toolbar, footer, autoRefresh }: PanelProps<T>) {
+export function CampusPanel<T extends { checkedAt: string; notice?: string | undefined }>({ title, source, issue, cache, reconcile, refreshLabel, portal, load, children, placeholder, toolbar, footer, autoRefresh, forceInitial = false }: PanelProps<T>) {
   const { begin } = useToast();
   const campusLink = useCampusLink();
   const [data, setData] = useState<T | null>(() => cache.read());
   const currentData = useRef(data);
   const duringRefresh = useRef<Array<(value: T) => T>>([]);
-  const [attempt, setAttempt] = useState({ force: false, manual: false });
+  const [attempt, setAttempt] = useState({ force: forceInitial, manual: false, revision: 0 });
   const [busy, setBusy] = useState(true);
   usePageLoading(busy && !data);
   const refreshing = useRef(true);
@@ -68,7 +70,7 @@ export function CampusPanel<T extends { checkedAt: string; notice?: string | und
         const warning = issue?.(fetched) || fetched.notice;
         setStale(!!warning && result !== fetched);
         if (warning) finish({ kind: "error", message: warning });
-        else if (result !== fetched) finish({ kind: "info", message: title + "部分数据未更新" });
+        else if (result !== fetched && !issue) finish({ kind: "info", message: title + "部分数据未更新" });
         else finish(attempt.manual ? title + "已更新" : undefined);
       } catch (error) {
         if (!active || generation !== cache.generation()) return;
@@ -95,14 +97,14 @@ export function CampusPanel<T extends { checkedAt: string; notice?: string | und
   const queryAgain = useCallback((manual: boolean) => {
     refreshing.current = true;
     setBusy(true);
-    setAttempt({ force: true, manual });
+    setAttempt(last => ({ force: true, manual, revision: last.revision + 1 }));
   }, []);
   const refresh = useCallback(() => queryAgain(true), [queryAgain]);
 
   useEffect(() => source && onRefresh(source, () => {
     refreshing.current = true;
     setBusy(true);
-    setAttempt({ force: false, manual: false });
+    setAttempt(last => ({ force: false, manual: false, revision: last.revision + 1 }));
   }, true), [source]);
 
   useEffect(() => {
@@ -133,7 +135,7 @@ export function CampusPanel<T extends { checkedAt: string; notice?: string | und
       cache.write(updated);
       setData(updated);
     }
-  }) : placeholder;
+  }, { revision: attempt.revision, revalidate: () => queryAgain(false), busy }) : placeholder;
   return (
     <Panel className="campus-panel" aria-label={title} aria-busy={busy} data-placeholder={busy && !data || undefined}>
       {toolbar ? toolbar(data, refresh, busy) : refreshLabel && <PanelHeading>

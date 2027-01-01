@@ -6,7 +6,6 @@ use crate::{
 };
 use axum::{Form, extract::OriginalUri};
 use parking_lot::Mutex;
-use portal::Index;
 use std::{collections::BTreeMap, time::Duration};
 use tokio::task::JoinHandle;
 
@@ -208,19 +207,16 @@ async fn site() -> Site {
         .await
         .unwrap();
     let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-    let http = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap();
     let handle = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    *app.academics.enrollment.access.lock().await = Access::for_test(
-        "demo",
-        Session {
-            base,
-            http: http.into(),
-        },
-    );
+    *app.academics.enrollment.access.lock().await = Reader {
+        scope: super::super::connection_scope(&app).unwrap(),
+        handle: Some(
+            Session::loopback(base, "demo")
+                .unwrap()
+                .enrollment()
+                .unwrap(),
+        ),
+    };
     Site {
         _tmp: root,
         app,
@@ -247,22 +243,22 @@ impl Site {
 }
 #[test]
 fn unknown_window_is_not_permission_and_identity_must_match() {
-    assert!(Index::parse(&index(0), "demo").unwrap().is_none());
+    assert!(Index::test_parse(&index(0), "demo").unwrap().is_none());
     assert!(
-        Index::parse("<div class='nodata'>当前时间不可选课</div>", "demo")
+        Index::test_parse("<div class='nodata'>当前时间不可选课</div>", "demo")
             .unwrap()
             .is_none()
     );
-    assert!(Index::parse(&index(1), "other").is_err());
-    assert!(Index::parse("<p>maintenance</p>", "demo").is_err());
+    assert!(Index::test_parse(&index(1), "other").is_err());
+    assert!(Index::test_parse("<p>maintenance</p>", "demo").is_err());
     assert!(
-        Index::parse("<p>不在选课时间范围内</p>", "demo")
+        Index::test_parse("<p>不在选课时间范围内</p>", "demo")
             .unwrap()
             .is_none()
     );
-    assert!(Index::parse("<script>alert('当前时间不可选课')</script>", "demo").is_err());
-    assert!(Index::parse(&index(1).replace("queryCourse(", "malformed("), "demo").is_err());
-    assert!(Index::parse("<p>请输入验证码</p>", "demo").is_err());
+    assert!(Index::test_parse("<script>alert('当前时间不可选课')</script>", "demo").is_err());
+    assert!(Index::test_parse(&index(1).replace("queryCourse(", "malformed("), "demo").is_err());
+    assert!(Index::test_parse("<p>请输入验证码</p>", "demo").is_err());
 }
 
 #[test]
@@ -320,59 +316,6 @@ async fn main_tab_filters_required_classes_and_other_tabs_keep_their_own_categor
             assert_eq!(result["search"]["rows"][0]["category"], category);
         }
     }
-}
-
-#[tokio::test]
-async fn a_late_original_read_survives_an_incomplete_retry() {
-    for err in [Error::remote(), Error::parse()] {
-        let (send, receive) = tokio::sync::oneshot::channel();
-        let original = async {
-            receive.await.unwrap();
-            Ok("original")
-        };
-        let retry = async {
-            send.send(()).unwrap();
-            Err(err)
-        };
-        let result = portal::read_pair(original, retry, Duration::from_millis(3)).await;
-        assert_eq!(result.unwrap(), "original");
-    }
-}
-
-#[tokio::test]
-async fn both_read_attempts_share_one_result_and_access_denial_stops_immediately() {
-    let never = std::future::pending::<Result<i32>>();
-    let shortly = Duration::from_millis(3);
-    assert_eq!(
-        portal::read_pair(never, async { Ok(2) }, shortly)
-            .await
-            .unwrap(),
-        2
-    );
-    let start = tokio::time::Instant::now();
-    assert_eq!(
-        portal::read_pair(async { Err(Error::remote()) }, async { Ok(3) }, shortly)
-            .await
-            .unwrap(),
-        3
-    );
-    assert!(start.elapsed() >= shortly);
-    for code in [401, 403, 429] {
-        let result = portal::read_pair(
-            async { super::super::session::check_access(code) },
-            async { panic!("replayed blocked request") },
-            shortly,
-        )
-        .await;
-        assert!(!portal::transient(&result.unwrap_err()));
-    }
-    let result = portal::read_pair(
-        std::future::pending::<Result<()>>(),
-        async { super::super::session::check_access(429) },
-        shortly,
-    )
-    .await;
-    assert_eq!(result.unwrap_err().code, "JWGL_RATE_LIMITED");
 }
 
 #[tokio::test]
@@ -618,13 +561,13 @@ fn webvpn_tabs_accept_only_one_known_handler_for_the_same_student() {
             "')\">",
             "') }).toString().slice(14, -2), 1));return vpn_return;\">",
         );
-    assert!(Index::parse(&page, "demo").unwrap().is_some());
-    assert!(Index::parse(&page, "other").is_err());
+    assert!(Index::test_parse(&page, "demo").unwrap().is_some());
+    assert!(Index::test_parse(&page, "other").is_err());
     for invalid in [
         "other(",
         "other();queryCourse(",
         "queryCourse('x');queryCourse(",
     ] {
-        assert!(Index::parse(&page.replace("queryCourse(", invalid), "demo").is_err());
+        assert!(Index::test_parse(&page.replace("queryCourse(", invalid), "demo").is_err());
     }
 }

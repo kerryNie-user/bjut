@@ -5,8 +5,10 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { project, serverBinary } from "../scripts/build-server.mjs";
+import { assertPublic, checkFile } from "../../../tools/check-payload.mjs";
 import { site } from "./native-site.mjs";
 
+checkFile(serverBinary());
 // Inspect the actual release executable so a build-profile change cannot silently ship debug data.
 if (process.platform === "darwin") {
   const symbols = execFileSync("nm", ["-jU", serverBinary()], { encoding: "utf8" });
@@ -30,6 +32,9 @@ try {
   assert.equal(verify(), 0);
   const files = ["ui.bjut", "index.html", "LICENSE.txt", "LICENSE.network.txt", "THIRD-PARTY.txt"];
   assert.deepEqual(readdirSync(copy).sort(), files.sort());
+  const notices = readFileSync(join(copy, "THIRD-PARTY.txt"), "utf8");
+  for (const name of ["octocrab", "ring", "untrusted"])
+    assert.match(notices, new RegExp("^## " + name + " [0-9]+\\.", "m"));
   for (const name of files) {
     const file = join(copy, name);
     const bytes = readFileSync(file);
@@ -61,6 +66,7 @@ try {
     assert.equal((await fetch(app.url + path)).status, 404, path);
   }
   const html = await (await fetch(app.url)).text();
+  assertPublic(html);
   const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => m[1]);
   assert.ok(assets.length >= 2);
   for (const path of assets) {
@@ -68,7 +74,9 @@ try {
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type"), path.endsWith(".css") ? /text\/css/ : /javascript/);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.ok((await response.text()).length > 0);
+    const text = await response.text();
+    assert.ok(text.length > 0);
+    assertPublic(text);
   }
   console.log("发布资源、篡改拒绝、许可文本及隔离服务校验通过");
 } finally {

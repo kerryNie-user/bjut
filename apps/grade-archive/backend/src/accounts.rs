@@ -31,8 +31,8 @@ impl Service {
     }
     fn key(self) -> &'static str {
         match self {
-            Self::My => "my_username",
-            Self::Network => "network_username",
+            Self::My => bjut_profile::MY_USER,
+            Self::Network => bjut_profile::NETWORK_USER,
         }
     }
     fn revision(self) -> &'static str {

@@ -1,7 +1,5 @@
 pub mod notifications;
 pub mod wifi;
-pub use wifi::interfaces;
-mod vault;
 use crate::{Error, Result, platform};
 use std::path::{Path, PathBuf};
 pub fn file_dialog() -> tokio::process::Command {
@@ -26,13 +24,10 @@ pub async fn reveal(path: &Path) -> Result<String> {
 }
 mod installer;
 mod monitor;
-use super::{command, home, run};
+use super::{command, run};
 pub use installer::{install, install_update};
 pub use monitor::watch;
 use std::process::Stdio;
-pub fn data_dir(name: &str) -> PathBuf {
-    home().join("Library/Application Support").join(name)
-}
 pub fn desktop_path() -> Option<PathBuf> {
     None
 }

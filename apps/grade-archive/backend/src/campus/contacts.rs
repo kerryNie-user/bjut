@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 // Portal mailbox IDs can change on login. Bind local names to the MY user
 // and mailbox address, never to a session, display name or subject.
-fn owner(user: &str, address: &str) -> String {
+pub(super) fn owner(user: &str, address: &str) -> String {
     digest(format!(
         "mail-contact\0{user}\0{}",
         address.to_ascii_lowercase()

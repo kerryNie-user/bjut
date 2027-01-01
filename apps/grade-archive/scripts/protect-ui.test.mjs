@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { assertPublic } from "../../../tools/check-payload.mjs";
 import { collectAssets, seal } from "./protect-ui.mjs";
 
 function open({ pack, binding }, version) {
@@ -48,4 +49,17 @@ test("缺失脚本、源映射或未知文件均会阻止打包", t => {
     assert.throws(() => collectAssets(root), /禁止发布/);
     rmSync(extra);
   }
+});
+
+test("封装前按公开接口清单检查网页和原生程序", () => {
+  assert.doesNotThrow(() => assertPublic("/api/enrollment/search"));
+  const adjacent = ["/api/enrollment", "/api/enrollment/search", "/api/enrollment/more", "next"].join("");
+  assert.doesNotThrow(() => assertPublic(Buffer.from(adjacent)));
+  assert.throws(() => assertPublic(Buffer.from(adjacent + "/api/enrollment/" + "unexpected")));
+  const marker = ["Enrollment", "Worker"].join("");
+  for (const item of ["/api/enrollment/" + "unexpected", "/xsxk/" + "new.html", marker, marker.toLowerCase()]) {
+    assert.throws(() => assertPublic(item), /停止打包/);
+    assert.throws(() => assertPublic(Buffer.from(item)), /停止打包/);
+  }
+  assert.throws(() => assertPublic(Buffer.from(marker, "utf16le")), /停止打包/);
 });

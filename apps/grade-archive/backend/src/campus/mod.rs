@@ -1,9 +1,10 @@
-mod billing;
+mod attachments;
 mod contacts;
 mod devices;
+#[cfg(test)]
 mod message;
 mod outgoing;
-mod portal;
+mod plans;
 use crate::{App, Error, Result, Value, accounts::Service, error::Input, json, now};
 use axum::{
     Json, Router,
@@ -13,7 +14,8 @@ use axum::{
     routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use portal::Portal;
+use bjut_sdk::my::MySession as Portal;
+use bjut_sdk::my::mail;
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -47,6 +49,7 @@ pub fn routes() -> Router<App> {
         .route("/api/mail", post(mail))
         .route("/api/mail/contact-name", post(contacts::save))
         .route("/api/mail/message", post(read))
+        .route("/api/mail/attachment", post(attachments::download))
         .route("/api/mail/sent", post(sent))
         .route("/api/mail/history", post(history))
         .route(
@@ -58,8 +61,8 @@ pub fn routes() -> Router<App> {
         .route("/api/network/billing", post(bill))
         .route("/api/network/devices", post(devices::view))
         .route("/api/network/devices/disconnect", post(devices::disconnect))
-        .route("/api/network/plans", post(billing::plans::view))
-        .route("/api/network/plans/change", post(billing::plans::change))
+        .route("/api/network/plans", post(plans::view))
+        .route("/api/network/plans/change", post(plans::change))
 }
 #[derive(Default)]
 pub struct Campus(parking_lot::Mutex<HashMap<Service, Arc<Account>>>);
@@ -67,22 +70,26 @@ type Cache<T> = Mutex<Option<(Instant, T)>>;
 struct Account {
     network_revision: u64,
     service: Service,
-    binding: String,
+    scope: bjut_sdk::network::AccountScope,
     servicing: Mutex<()>,
     name: String,
     portal: Cache<Portal>,
     inbox: Cache<Value>,
     bill: Cache<Value>,
     devices: Cache<Value>,
-    self_service: Cache<Result<crate::webvpn::Client>>,
+    self_service: Cache<Result<bjut_sdk::network::NetworkSession>>,
     links: parking_lot::Mutex<HashMap<String, (Instant, url::Url)>>,
 }
 impl Campus {
     pub fn clear(&self) {
-        self.0.lock().clear();
+        for (_, account) in self.0.lock().drain() {
+            account.scope.revoke();
+        }
     }
     pub fn invalidate(&self, service: Service) {
-        self.0.lock().remove(&service);
+        if let Some(account) = self.0.lock().remove(&service) {
+            account.scope.revoke();
+        }
     }
     fn account(&self, app: &App, service: Service) -> Result<Arc<Account>> {
         let name = service.username(app)?;
@@ -99,7 +106,7 @@ impl Campus {
         }
         let next = Arc::new(Account {
             network_revision,
-            binding: uuid::Uuid::new_v4().to_string(),
+            scope: Default::default(),
             service,
             name,
             servicing: Mutex::default(),
@@ -110,7 +117,9 @@ impl Campus {
             self_service: Mutex::default(),
             links: Default::default(),
         });
-        slots.insert(service, next.clone());
+        if let Some(old) = slots.insert(service, next.clone()) {
+            old.scope.revoke();
+        }
         Ok(next)
     }
 }
@@ -125,7 +134,7 @@ enum Item {
 impl Account {
     fn check(self: &Arc<Self>, app: &App) -> Result<()> {
         if self.network_revision != app.network.revision() {
-            return Err(crate::transport::campus::changed());
+            return Err(crate::transport::campus::changed().into());
         }
         if self.service.username(app)? != self.name
             || !app
@@ -182,7 +191,13 @@ impl Account {
             .await
             .map_err(|_| Service::My.missing())?;
         self.check(s)?;
-        let p = Portal::login(s, &self.name, &pw).await.map_err(report)?;
+        let owner = s.db.username()?;
+        let client = crate::webvpn::sdk(s, &owner, crate::transport::campus::SCHOOL)?;
+        let p = client
+            .my()
+            .login(bjut_sdk::Credentials::new(&self.name, &pw))
+            .await
+            .map_err(|e| report(e.into()))?;
         self.check(s)?;
         let at = Instant::now();
         *entry = Some((at, p.clone()));
@@ -199,13 +214,27 @@ impl Account {
             return Ok(v.clone());
         }
         let p = self.portal(s).await?;
-        let value = match p.mail(s).await {
-            Ok(v) => v,
+        let boxes = match p.inbox().await {
+            Ok(boxes) => boxes,
             Err(e) => {
                 self.portal.lock().await.take();
-                return Err(report(e));
+                return Err(report(e.into()));
             }
         };
+        let mut total = 0usize;
+        let mut rows = Vec::new();
+        for entry in boxes {
+            total = total
+                .checked_add(entry.info.unread)
+                .ok_or_else(unavailable)?;
+            let mut row = json!(entry.info);
+            match entry.inbox {
+                Ok(page) => row["inbox"] = json!(page),
+                Err(_) => row["notice"] = "暂时无法读取最近来信，可进入邮箱查看。".into(),
+            }
+            rows.push(row);
+        }
+        let value = json!({"checkedAt":now(),"unread":total,"mailboxes":rows});
         self.check(s)?;
         let at = Instant::now();
         *entry = Some((at, value.clone()));
@@ -222,8 +251,11 @@ impl Account {
             return Ok(v.clone());
         }
         let primary = async {
-            let (client, dashboard) = self.login_self_service(s, true).await?;
-            billing::fetch(client, dashboard).await
+            let session = self.login_self_service(s, true).await?;
+            let mut data = json!(session.billing().await?);
+            data["source"] = "jfself".into();
+            data["checkedAt"] = now().into();
+            Ok::<_, Error>(data)
         }
         .await;
         self.check(s)?;
@@ -250,7 +282,7 @@ impl Account {
                 if balance.is_err() {
                     my.portal.lock().await.take();
                 }
-                balance
+                balance.map(Value::Number).map_err(Into::into)
             }
             .await;
             if let Ok(balance) = fallback {
@@ -294,26 +326,30 @@ fn item<'a>(v: &'a Value, key: &str, max: usize) -> Result<&'a str> {
         .ok_or_else(invalid)
 }
 async fn mail(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
-    let force = refresh(&v)?;
+    load_mail(s, refresh(&v)?).await.map(Json)
+}
+async fn load_mail(s: App, force: bool) -> Result<Value> {
     let a = s.campus.account(&s, Service::My)?;
     let mut result = a.overview(&s, force).await?;
     contacts::attach(&s, &a.name, &mut result)?;
     a.check(&s)?;
-    Ok(Json(result))
+    Ok(result)
 }
 async fn bill(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
-    let force = refresh(&v)?;
+    load_bill(s, refresh(&v)?).await.map(Json)
+}
+async fn load_bill(s: App, force: bool) -> Result<Value> {
     let a = s.campus.account(&s, Service::Network)?;
     let _guard = a.servicing.lock().await;
     let result = a.billing(&s, force).await?;
     a.check(&s)?;
-    Ok(Json(result))
+    Ok(result)
 }
 pub async fn refresh_account(app: App, task: crate::scheduler::Task) -> Result<()> {
     use crate::scheduler::Task::*;
     match task {
         Mail => {
-            let Json(value) = mail(State(app), Input(json!({"refresh":true}))).await?;
+            let value = load_mail(app, true).await?;
             if value["mailboxes"]
                 .as_array()
                 .is_none_or(|rows| rows.iter().any(|m| m["inbox"].is_null()))
@@ -322,7 +358,7 @@ pub async fn refresh_account(app: App, task: crate::scheduler::Task) -> Result<(
             }
         }
         Billing => {
-            let Json(value) = bill(State(app), Input(json!({"refresh":true}))).await?;
+            let value = load_bill(app, true).await?;
             if value["subscriptions"].is_null()
                 || value["balance"].is_null()
                 || !value["notice"].is_null()
@@ -331,7 +367,7 @@ pub async fn refresh_account(app: App, task: crate::scheduler::Task) -> Result<(
             }
         }
         Devices => {
-            let _ = devices::view(State(app), Input(json!({"refresh":true}))).await?;
+            devices::load(&app, true).await?;
         }
         _ => return Err(Error::internal()),
     }
@@ -365,14 +401,14 @@ async fn sent(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     if v.as_object().is_none_or(|o| o.len() != 1) {
         return Err(invalid());
     }
-    folder_page(&s, mailbox, true, 0, None).await
+    folder_page(&s, mailbox, true, 0, None).await.map(Json)
 }
 
 fn page_start(value: &Value) -> Result<u32> {
     value
         .as_u64()
         .and_then(|n| u32::try_from(n).ok())
-        .filter(|&n| message::valid_offset(n))
+        .filter(|&n| mail::valid_offset(n))
         .ok_or_else(invalid)
 }
 
@@ -387,7 +423,7 @@ async fn history(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     if v.as_object().is_none_or(|o| o.len() != 3) {
         return Err(invalid());
     }
-    folder_page(&s, mailbox, sent, start, None).await
+    folder_page(&s, mailbox, sent, start, None).await.map(Json)
 }
 
 // A page offset is only a hint. Check membership in this account and folder
@@ -406,26 +442,28 @@ async fn folder_page(
     sent: bool,
     start: u32,
     id: Option<&str>,
-) -> Result<Json<Value>> {
+) -> Result<Value> {
     let a = s.campus.account(s, Service::My)?;
     let portal = a.portal(s).await.map_err(report)?;
-    let link = portal.link(mailbox).await.map_err(report)?;
-    let client = portal.mail_client(s).await.map_err(report)?;
+    let mailbox = portal.mail(mailbox).await.map_err(|e| report(e.into()))?;
     a.check(s)?;
-    let mut data = message::folder(&link, &client, sent, start)
-        .await
-        .map_err(report)?;
+    let page = if sent {
+        mailbox.sent(start).await
+    } else {
+        mailbox.inbox(start).await
+    }
+    .map_err(|e| report(e.into()))?;
+    let mut data = json!(page);
     if let Some(id) = id {
-        let unread = listed_unread(&data, id)?;
         a.check(s)?;
-        data = message::read(&link, id, !sent && unread, client).await?;
+        data = json!(mailbox.read(&page, id, true).await?);
         if data["readSynced"] == true {
             // The first page only knows the mailbox-wide unread total.
             a.inbox.lock().await.take();
         }
     }
     a.check(s)?;
-    Ok(Json(data))
+    Ok(data)
 }
 async fn read(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let mailbox = item(&v, "mailboxId", 128)?;
@@ -441,10 +479,14 @@ async fn read(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
         if folder != "sent" {
             return Err(invalid());
         }
-        return folder_page(&s, mailbox, true, start, Some(id)).await;
+        return folder_page(&s, mailbox, true, start, Some(id))
+            .await
+            .map(Json);
     }
     if start > 0 {
-        return folder_page(&s, mailbox, false, start, Some(id)).await;
+        return folder_page(&s, mailbox, false, start, Some(id))
+            .await
+            .map(Json);
     }
     let a = s.campus.account(&s, Service::My)?;
     let overview = a.overview(&s, false).await?;
@@ -455,9 +497,11 @@ async fn read(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let unread = listed_unread(&inbox["inbox"], id)?;
     let result = async {
         let portal = a.portal(&s).await?;
-        let link = portal.link(mailbox).await?;
+        let mailbox = portal.mail(mailbox).await?;
         a.check(&s)?;
-        message::read(&link, id, unread, portal.mail_client(&s).await?).await
+        let page = mailbox.inbox(0).await?;
+        a.check(&s)?;
+        Ok::<_, Error>(json!(mailbox.read(&page, id, unread).await?))
     }
     .await;
     a.check(&s)?;
@@ -481,11 +525,17 @@ async fn open(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
         return Err(invalid());
     }
     let a = s.campus.account(&s, Service::My)?;
-    let target = match a.portal(&s).await?.browser_link(&s, id).await {
+    let target = match a
+        .portal(&s)
+        .await?
+        .mail(id)
+        .await
+        .and_then(mail::Mailbox::into_browser_url)
+    {
         Ok(t) => t,
         Err(e) => {
             a.portal.lock().await.take();
-            return Err(report(e));
+            return Err(report(e.into()));
         }
     };
     a.check(&s)?;
@@ -523,6 +573,36 @@ async fn launch(State(s): State<App>, Path(key): Path<String>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn scheduled_and_http_device_queries_share_account_and_cache_rules() {
+        use crate::scheduler::Task;
+        let (_dir, app) = crate::tests::fixture();
+        let uri = "/api/network/devices";
+        let job = || refresh_account(app.clone(), Task::Devices);
+        let error = job().await.unwrap_err();
+        assert_eq!(error.code, "MISSING_CREDENTIALS");
+        let (status, data) = crate::tests::call(&app, uri, "POST", json!({})).await;
+        assert_eq!(status, error.status.as_u16());
+        assert_eq!(data["code"], error.code);
+
+        app.db.set("network_username", "demo").unwrap();
+        let account = app.campus.account(&app, Service::Network).unwrap();
+        let data = json!({"devices":[], "checkedAt":"synthetic"});
+        *account.devices.lock().await = Some((Instant::now(), data.clone()));
+        *account.self_service.lock().await = Some((Instant::now(), Err(unavailable())));
+        assert_eq!(devices::load(&app, false).await.unwrap(), data);
+        assert_eq!(
+            crate::tests::call(&app, uri, "POST", json!({})).await,
+            (200, data)
+        );
+        // Scheduled reads bypass the page cache, just like an explicit refresh.
+        let err = job().await.unwrap_err();
+        let (code, body) = crate::tests::call(&app, uri, "POST", json!({"refresh":true})).await;
+        assert_eq!(err.code, "CAMPUS_UNAVAILABLE");
+        assert_eq!(code, err.status.as_u16());
+        assert_eq!(body["code"], err.code);
+    }
+
     #[tokio::test]
     async fn history_is_bound_to_one_folder_and_rejects_invalid_page_hints() {
         let (_dir, app) = crate::tests::fixture();
@@ -590,12 +670,13 @@ mod tests {
         app.db.set("network_username", "demo").unwrap();
         let my = app.campus.account(&app, Service::My).unwrap();
         let net = app.campus.account(&app, Service::Network).unwrap();
-        assert_ne!(my.binding, net.binding);
+        assert!(!Arc::ptr_eq(&my, &net));
         app.campus.invalidate(Service::My);
         assert!(my.check(&app).is_err());
         net.check(&app).unwrap();
         let next = app.campus.account(&app, Service::My).unwrap();
-        assert_ne!(my.binding, next.binding);
+        assert!(my.scope.is_revoked());
+        assert!(!net.scope.is_revoked() && !next.scope.is_revoked());
         app.campus.invalidate(Service::Network);
         assert!(net.check(&app).is_err());
         next.check(&app).unwrap();
@@ -617,12 +698,7 @@ mod tests {
         app.db.set("my_username", "demo").unwrap();
         let account = app.campus.account(&app, Service::My).unwrap();
         let address =
-            portal::trusted_link("https://mail.bjut.edu.cn/coremail/main.jsp?sid=test").unwrap();
-        assert!(portal::trusted_link("https://other.invalid/coremail/main.jsp?sid=x").is_err());
-        assert!(
-            portal::trusted_link("https://mail.bjut.edu.cn/coremail/main.jsp?sid=x&extra=1")
-                .is_err()
-        );
+            url::Url::parse("https://mail.bjut.edu.cn/coremail/main.jsp?sid=test").unwrap();
         account
             .links
             .lock()

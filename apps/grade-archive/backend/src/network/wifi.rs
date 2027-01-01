@@ -8,14 +8,7 @@ pub struct Wifi {
     pub wifi_connected: Option<bool>,
 }
 pub fn environment(ssid: Option<&str>) -> &'static str {
-    let s = ssid.unwrap_or_default().trim().to_ascii_lowercase();
-    if s == "bjut_wifi" {
-        "campus"
-    } else if s.starts_with("bjut-sushe-") {
-        "dorm"
-    } else {
-        "unknown"
-    }
+    bjut_sdk::network::Environment::from_ssid(ssid).as_str()
 }
 pub(crate) fn info(name: &str, active: Option<bool>) -> Wifi {
     let name = name.trim();

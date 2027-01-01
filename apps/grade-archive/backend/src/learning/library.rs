@@ -1,16 +1,16 @@
 use super::{
+    Course,
     control::Control,
-    scan::{Course, Materials},
     store::{Inspection, Store},
 };
 use crate::{App, Error, Result, Value, db::Db, digest, json, now};
+use chaoxing_sdk::{File as Resource, Materials, ScanSink};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, HashMap},
     path::Path,
 };
-use url::Url;
 use uuid::Uuid;
 
 fn hash(parts: &[&str]) -> String {
@@ -28,7 +28,7 @@ pub struct Item {
     pub folders: Vec<String>,
     // Signed links and extracted text are only valid for the current job.
     #[serde(skip)]
-    pub url: Option<Url>,
+    pub remote: Option<Resource>,
     #[serde(skip)]
     pub text: Option<String>,
 }
@@ -39,7 +39,7 @@ impl Item {
         id: impl Into<String>,
         name: String,
         version: impl Into<String>,
-        url: Option<Url>,
+        remote: Option<Resource>,
     ) -> Self {
         Self {
             id: id.into(),
@@ -48,7 +48,7 @@ impl Item {
             name,
             version: version.into(),
             folders: path.to_vec(),
-            url,
+            remote,
             text: None,
         }
     }
@@ -225,18 +225,23 @@ impl<'a> Directory<'a> {
             });
         }
     }
-    pub async fn add(&mut self, page: Materials) -> Result<()> {
+    pub async fn add_files(
+        &mut self,
+        path: Vec<String>,
+        excluded: Vec<String>,
+        items: Vec<Item>,
+    ) -> Result<()> {
         self.control.checkpoint().await?;
-        let unavailable = page.unavailable.len();
-        for name in page.unavailable {
+        let unavailable = excluded.len();
+        for name in excluded {
             let i = self.snapshot.files.len().to_string();
-            let mut parts: Vec<_> = page.path.iter().map(String::as_str).collect();
+            let mut parts: Vec<_> = path.iter().map(String::as_str).collect();
             parts.extend([&*name, &*i]);
             let key = format!("unavailable-{}", hash(&parts));
             self.snapshot.files.push(File {
                 key,
                 name,
-                folders: page.path.clone(),
+                folders: path.clone(),
                 state: "unavailable".into(),
                 local_name: None,
                 pending_reason: None,
@@ -244,7 +249,7 @@ impl<'a> Directory<'a> {
         }
         let mut missing = 0;
         let mut downloaded = 0;
-        for item in page.items {
+        for item in items {
             let key = item.key();
             if self.snapshot.sources.contains_key(&key) {
                 continue;
@@ -268,7 +273,7 @@ impl<'a> Directory<'a> {
             self.snapshot.sources.insert(
                 key,
                 Item {
-                    url: None,
+                    remote: None,
                     text: None,
                     ..item.clone()
                 },
@@ -550,4 +555,28 @@ pub fn kinds(scope: &str) -> Option<&'static [&'static str]> {
         "all" => &["materials", "homework", "chapters"],
         _ => return None,
     })
+}
+
+impl ScanSink for Directory<'_> {
+    type Error = Error;
+    async fn add(&mut self, page: Materials) -> Result<()> {
+        let items = page
+            .items
+            .into_iter()
+            .map(|file| Item {
+                id: file.id.clone(),
+                course_id: file.course_id.clone(),
+                course_name: file.course_name.clone(),
+                name: file.name.clone(),
+                version: file.version.clone(),
+                folders: file.folders.clone(),
+                remote: Some(file),
+                text: None,
+            })
+            .collect();
+        self.add_files(page.path, page.unavailable, items).await
+    }
+    fn reading(&mut self, section: String, folders: Vec<String>, body: String) {
+        Directory::reading(self, section, folders, body);
+    }
 }

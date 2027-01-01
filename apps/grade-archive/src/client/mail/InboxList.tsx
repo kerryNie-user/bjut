@@ -3,6 +3,7 @@ import { History } from "lucide-react";
 import type { Inbox } from "../../domain/campus";
 import { useMailFolders } from "./useMailFolders";
 import { Action, Button, SegmentedControl } from "../components/ui";
+import { createLetterReader, rowKey } from "./letterReader";
 import { ConversationView } from "./ConversationView";
 import type { Rename } from "./ContactName";
 import type { Box, Draft, Header } from "./draft";
@@ -19,14 +20,16 @@ type Props = {
   onRead: ReadHandler;
   onMore: (page: Inbox, start: number) => void;
   write: (draft: Draft) => void;
-  refresh: string;
+  refresh: number;
+  refreshing: boolean;
   revision: number;
   review: number;
 };
 
 type Filter = "全部" | "未读" | "已发送";
-export function InboxList({ box, multiple, onRead, onMore, write, refresh, revision, review,
+export function InboxList({ box, multiple, onRead, onMore, write, refresh, refreshing, revision, review,
   chat, visible, modeSwitch, showMail, onRename }: Props) {
+  const [reader] = useState(() => createLetterReader(box.id));
   const [filter, setFilter] = useState<Filter>("全部");
   const [reading, setReading] = useState(new Set<string>());
   const outgoing = filter === "已发送";
@@ -48,6 +51,9 @@ export function InboxList({ box, multiple, onRead, onMore, write, refresh, revis
   }
 
   useEffect(() => { if (review) showSent(); }, [review]);
+  useEffect(() => {
+    if (chat) setReading(previous => previous.size ? new Set() : previous);
+  }, [chat]);
 
   function toggle(message: Header, open: boolean) {
     // Keep a newly read message visible until closed, even in the unread view.
@@ -61,7 +67,7 @@ export function InboxList({ box, multiple, onRead, onMore, write, refresh, revis
   }
 
   const history = more && <div className="mail-history-more">
-    <Button onClick={() => void loadMore()} disabled={loadingMore || !!(needSent && sent.loading)}>
+    <Button onClick={() => void loadMore()} disabled={loadingMore || refreshing || !!(needSent && sent.loading)}>
       <History size={15} aria-hidden="true" />{loadingMore ? "正在加载…" : "加载更早邮件"}
     </Button>
   </div>;
@@ -84,13 +90,13 @@ export function InboxList({ box, multiple, onRead, onMore, write, refresh, revis
     {needSent && sent.error && !sent.loading && <div className="message-failure">
       <span>已发送未更新 · {sent.error}</span><Button onClick={reloadSent}>重试</Button>
     </div>}
-    <ConversationView active={chat && visible} box={box} refresh={refresh} sent={sent.data} onRead={onRead} write={write}
+    <ConversationView reader={reader} refreshing={refreshing} active={chat && visible} box={box} refresh={refresh} sent={sent.data} onRead={onRead} write={write}
       onRename={onRename} history={history}
-      fetching={!sent.error && !sent.data}
+      fetching={refreshing || (!sent.error && !sent.data)}
       onSent={reloadSent} showSent={showSent} />
     {!chat && (outgoing && !sent.data ? !sent.error && <p role="status">正在查询已发送…</p>
       : shown.length ? <ul>{shown.map(message =>
-        <Message key={folder + message.id} box={box} message={message} outgoing={outgoing} onRead={onRead}
+        <Message reader={reader} key={rowKey(message, outgoing)} box={box} message={message} outgoing={outgoing} onRead={onRead}
           onToggle={open => toggle(message, open)} write={write} />)}</ul>
       : outgoing ? <p role="status">暂无已发送邮件</p>
       : inbox?.total === 0 ? <p role="status">收件箱暂无邮件</p>
