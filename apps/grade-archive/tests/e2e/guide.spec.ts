@@ -121,10 +121,17 @@ test("切换横竖屏和窗口大小后，箭头仍对准当前操作", async ({
 test("重看时只展开示例账号，不丢失当前设置页的输入和位置", async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem("bjut:academic-auto-blocked", "1"));
   const writes: string[] = [];
+  let initialPoll = false;
   await page.route("**/api/**", route => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     if (req.frame() === page.mainFrame()) {
+      // ChangeMonitor polls once after startup. Finish that host request before replay
+      // so even a slow settings page cannot mix it with activity from the example.
+      if (!initialPoll && path === "/api/changes/take" && req.method() === "POST" && req.postData() === "{}") {
+        initialPoll = true;
+        return route.fulfill({ json: { busy: false, items: [] } });
+      }
       // Settings reads the campus route and VPN status by POST, even before the tour opens.
       if (path === "/api/webvpn/status") return route.fulfill({ json: { state: "idle" } });
       if (path === "/api/webvpn/links") return route.fulfill({ json: {} });
@@ -139,6 +146,7 @@ test("重看时只展开示例账号，不丢失当前设置页的输入和位�
   });
   await page.goto("/settings#account-my");
   const draft = page.getByLabel("MY 账号", { exact: true });
+  await expect.poll(() => initialPoll, { timeout: 10_000 }).toBe(true);
   await draft.fill("unsaved-draft");
   const replay = button(page, "重看使用引导");
   await replay.click();
