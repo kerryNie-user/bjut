@@ -242,6 +242,22 @@ it("结果未知先核对已发送，草稿锁随模式切换保留，确认后�
   expect(sendMail).toHaveBeenCalledOnce();
 });
 
+it("正文已返回但界面尚未更新时，再次检查可见邮件不重复读取", async () => {
+  let finish!: (body: { text: string; readSynced: boolean }) => void;
+  const response = new Promise<{ text: string; readSynced: boolean }>(resolve => { finish = resolve; });
+  vi.mocked(getMailMessage).mockReturnValueOnce(response);
+  await open();
+  click(/^考试安排/);
+  await waitFor(() => expect(getMailMessage).toHaveBeenCalledOnce());
+  await act(async () => {
+    finish({ text: "考试时间已确认", readSynced: true });
+    await response;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(getMailMessage).toHaveBeenCalledOnce();
+  expect(screen.getByText("考试时间已确认")).toBeVisible();
+});
+
 it("一侧文件夹失败时仍可查看来信，正文失败不误消未读，支持分别重试", async () => {
   vi.mocked(getSentMail).mockRejectedValueOnce(new Error("private"));
   vi.mocked(getMailMessage).mockRejectedValueOnce(new Error("private"));

@@ -11,6 +11,7 @@ type Result = { body: MailMessage } | { error: string };
 export function useVisibleMail(mailbox: string, topic: Topic, onRead: ReadHandler) {
   const list = useRef<HTMLUListElement>(null);
   const pending = useRef(new Set<string>());
+  const requested = useRef(new Set<string>());
   const [results, setResults] = useState(new Map<string, Result>());
   const [retrying, setRetrying] = useState(new Set<string>());
   const atBottom = useRef(true);
@@ -61,7 +62,11 @@ export function useVisibleMail(mailbox: string, topic: Topic, onRead: ReadHandle
       if (!active || document.hidden) return;
       for (let index = elements.length - 1; index >= 0 && pending.current.size < 2; index--) {
         const letter = topic.letters[index]!;
-        if (visible.has(elements[index]!) && !results.has(letter.key)) void load(letter);
+        if (!visible.has(elements[index]!) || requested.current.has(letter.key)) continue;
+        // An observer may run after a response but before React commits it.
+        // Only an explicit retry should request the same letter again.
+        requested.current.add(letter.key);
+        void load(letter);
       }
     }
     const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
