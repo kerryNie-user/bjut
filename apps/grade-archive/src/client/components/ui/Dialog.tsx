@@ -7,11 +7,15 @@ export function Dialog({
   title,
   close,
   children,
+  footer,
+  busy = false,
   wide = false,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
+  footer?: ReactNode;
+  busy?: boolean;
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -31,29 +35,29 @@ export function Dialog({
       ref={ref}
       onCancel={(event) => {
         event.preventDefault();
-        close();
+        if (!busy) close();
       }}
       onClick={(event) => {
-        if (event.target !== event.currentTarget) return;
+        if (busy || event.target !== event.currentTarget) return;
         const rect = event.currentTarget.getBoundingClientRect();
         if (
           event.clientX < rect.left ||
           event.clientX > rect.right ||
           event.clientY < rect.top ||
           event.clientY > rect.bottom
-        )
-          close();
+        ) close();
       }}
     >
       <div className="sheet-title">
         <h3 id={label} tabIndex={-1}>
           {title}
         </h3>
-        <button type="button" aria-label="关闭" onClick={close}>
+        <button type="button" disabled={busy} aria-label="关闭" onClick={close}>
           <X size={17} />
         </button>
       </div>
       <div className="sheet-content">{children}</div>
+      {footer && <div className="sheet-footer">{footer}</div>}
     </dialog>,
     document.body,
   );

@@ -34,17 +34,62 @@ async fn post(client: &Client, link: &Url, func: &str, body: Value) -> Result<Va
     }
     Ok(value)
 }
+// Copy only the recipient fields used by reply / reply-all. Never return
+// the raw message headers, Bcc, authentication URLs or session data.
+fn recipients(target: &mut Value, raw: &Value) {
+    for (field, aliases) in [
+        ("to", &["to", "To"][..]),
+        ("cc", &["cc", "Cc"][..]),
+        (
+            "replyTo",
+            &["replyTo", "reply-to", "Reply-To", "replyto"][..],
+        ),
+    ] {
+        let values = [raw, &raw["headers"], &raw["header"], &raw["attrs"]]
+            .into_iter()
+            .flat_map(|source| aliases.iter().map(move |key| &source[*key]))
+            .find_map(|list| {
+                let addresses = list
+                    .as_array()
+                    .map_or(std::slice::from_ref(list), Vec::as_slice)
+                    .iter()
+                    .filter_map(|v| {
+                        v.as_str()
+                            .or_else(|| v["address"].as_str())
+                            .or_else(|| v["email"].as_str())
+                    })
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && s.len() <= 8192 && !s.contains(['\r', '\n', '\0']))
+                    .take(128)
+                    .collect::<Vec<_>>();
+                (!addresses.is_empty()).then_some(addresses)
+            });
+        if let Some(values) = values {
+            target[field] = json!(values)
+        }
+    }
+}
 pub async fn inbox(login: &Url, client: Client) -> Result<Value> {
+    folder(login, &client, false).await
+}
+pub async fn sent(login: &Url, client: &Client) -> Result<Value> {
+    folder(login, client, true).await
+}
+async fn folder(login: &Url, client: &Client, sent: bool) -> Result<Value> {
     let options = json!({
-        "fid": 1, "start": 0, "limit": 20,
+        "fid": if sent {3} else {1}, "start": 0, "limit": 20,
         "order": "receivedDate", "desc": true,
         "returnTotal": true, "returnTag": false, "summaryWindowSize": 20
     });
-    let data = post(&client, login, "mbox:listMessages", options).await?;
+    let data = post(client, login, "mbox:listMessages", options).await?;
     let mut messages = Vec::new();
     for m in data["var"].as_array().ok_or_else(unavailable)? {
         let id = string(&m["id"]);
-        let date = string(&m["receivedDate"]);
+        let date = if sent && m["sentDate"].is_string() {
+            string(&m["sentDate"])
+        } else {
+            string(&m["receivedDate"])
+        };
         if id.is_empty()
             || id.len() > 256
             || chrono::NaiveDateTime::parse_from_str(&date, "%Y-%m-%d %H:%M:%S").is_err()
@@ -58,7 +103,8 @@ pub async fn inbox(login: &Url, client: Client) -> Result<Value> {
             .unwrap_or_else(|| "未知发件人".into());
         let subject = string(&m["subject"]);
         let mut item = json!({"id":id,"from":from,"subject":if subject.is_empty(){"（无主题）"}else{&subject},
-            "receivedAt":date.replace(' ',"T")+"+08:00","unread":m["flags"]["read"]!=true});
+            "receivedAt":date.replace(' ',"T")+"+08:00","unread":!sent && m["flags"]["read"]!=true});
+        recipients(&mut item, m);
         let summary = string(&m["summary"]);
         if !summary.is_empty() {
             item["summary"] = summary.chars().take(300).collect::<String>().into()
@@ -241,7 +287,7 @@ fn clean_lines(text: &str, detect_spacing: bool) -> String {
     result
 }
 
-async fn body(client: &Client, link: &Url, id: &str) -> Result<String> {
+async fn body(client: &Client, link: &Url, id: &str, info: &mut Value) -> Result<String> {
     let meta = post(
         client,
         link,
@@ -250,6 +296,7 @@ async fn body(client: &Client, link: &Url, id: &str) -> Result<String> {
     )
     .await?;
     let parts = &meta["var"];
+    recipients(info, parts);
     let mut found = false;
     for (key, mime) in [("text", "text/plain"), ("html", "text/html")] {
         let p = &parts[key];
@@ -310,11 +357,12 @@ pub async fn read(link: &Url, id: &str, unread: bool, client: Client) -> Result<
             "暂时无法读取完整正文，请重试或进入邮箱查看。",
         )
     };
-    let text = tokio::time::timeout(Duration::from_secs(16), body(&client, link, id))
+    let mut info = json!({});
+    let text = tokio::time::timeout(Duration::from_secs(16), body(&client, link, id, &mut info))
         .await
         .map_err(|_| failure())?
         .map_err(|_| failure())?;
-    let mut info = json!({"text":text});
+    info["text"] = Value::String(text);
     if unread {
         let ok = post(
             &client,
@@ -400,6 +448,43 @@ mod tests {
         );
         assert_eq!(plain_text(&nested), "正文结束");
     }
+    #[tokio::test]
+    async fn sent_folder_only_returns_public_recipient_headers() {
+        let router=Router::new().route("/coremail/s/json",handle_post(|Json(v):Json<Value>|async move{
+            assert_eq!(v["fid"],3);
+            assert_eq!(v["limit"],20);
+            Json(json!({"code":"S_OK","total":1,"var":[{"id":"one","sentDate":"2026-12-01 12:05:10",
+                "flags":{"read":false},"subject":"sent","to":"a@test.invalid",
+                "cc":[{"email":"b@test.invalid"}],"header":{"Reply-To":"c@test.invalid","Bcc":"private"},
+                "bcc":["private"],"sid":"private"}]}))
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!(
+            "http://{}/coremail/main.jsp?sid=test",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let data = sent(
+            &url,
+            &reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap()
+                .into(),
+        )
+        .await
+        .unwrap();
+        server.abort();
+        let msg = &data["messages"][0];
+        assert_eq!(msg["to"], json!(["a@test.invalid"]));
+        assert_eq!(msg["cc"], json!(["b@test.invalid"]));
+        assert_eq!(msg["replyTo"], json!(["c@test.invalid"]));
+        assert_eq!(msg["unread"], false);
+        assert_eq!(msg["receivedAt"], "2026-12-01T12:05:10+08:00");
+        assert!(!data.to_string().contains("private"));
+    }
+
     async fn mock_read(
         unread: bool,
         good_body: bool,

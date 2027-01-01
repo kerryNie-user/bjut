@@ -10,6 +10,9 @@ export function Input(
 export function TextArea(props: ComponentPropsWithRef<"textarea">) {
   return <textarea {...props} />;
 }
+export function FileInput(props: InputProps) {
+  return <input {...props} type="file" />;
+}
 export function Checkbox(props: InputProps) {
   return <input {...props} type="checkbox" />;
 }

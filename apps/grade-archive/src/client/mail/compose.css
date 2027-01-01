@@ -1,0 +1,62 @@
+.compose-mail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+  color: var(--text);
+}
+.compose-from, .compose-actions, .compose-files li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.compose-from {
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+}
+.compose-from span, .compose-files span { min-width: 0; overflow-wrap: anywhere; }
+.compose-from button { flex: none; white-space: nowrap; color: var(--accent-dark); }
+.compose-from button svg { transition: transform 160ms ease; }
+.compose-from button[aria-expanded=true] svg { transform: rotate(180deg); }
+.compose-line { display: grid; align-items: center; grid-template-columns: 3.4em minmax(0, 1fr); gap: 9px; }
+.compose-line span { font-size: 13px; font-weight: 550; }
+.compose-mail input:not([type=file]), .compose-mail textarea {
+  width: 100%;
+  min-height: var(--control-height);
+  box-shadow: var(--inset-sm);
+  background: var(--surface);
+  border-radius: var(--control-radius);
+  padding: 9px 14px;
+  line-height: 1.55;
+}
+.compose-mail textarea {
+  height: clamp(142px, 29dvh, 320px);
+  resize: vertical;
+  min-height: 112px;
+  padding: 16px;
+  line-height: 1.8;
+}
+.compose-mail textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.compose-files { display: grid; padding: 0; gap: 8px; list-style: none; margin: 0; }
+.compose-files li { min-width: 0; font-size: 13px; }
+.compose-files small { color: var(--muted); flex: none; }
+.compose-files button { flex: none; margin-left: auto; }
+.compose-actions { flex-wrap: wrap; justify-content: flex-end; padding-top: 5px; }
+.compose-actions > :first-child { margin-right: auto; }
+.compose-actions button[aria-busy=true] svg { animation: compose-progress 1s linear infinite; }
+@keyframes compose-progress { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .compose-actions button[aria-busy=true] svg { animation: none; }
+}
+.compose-error, .compose-delete { color: var(--danger); font-size: 13px; }
+@media (max-width: 480px) {
+  .compose-actions { gap: 10px; }
+  .compose-actions button:not(.icon-button) { padding-inline: 12px; }
+  .compose-from { flex-wrap: wrap; gap: 10px; }
+  .compose-from button { margin-inline-start: auto; }
+  .compose-line { grid-template-columns: 3em minmax(0, 1fr); gap: 6px; }
+  .compose-mail textarea { height: clamp(130px, 24dvh, 240px); }
+}
+
+.compose-error { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.compose-from button[aria-expanded=true]:enabled { color: var(--text); }

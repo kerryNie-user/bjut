@@ -177,14 +177,18 @@ impl Portal {
         }
         Ok(items)
     }
-    pub async fn link(&self, id: &str) -> Result<Url> {
+    pub(super) async fn mailbox(&self, id: &str) -> Result<(String, Url)> {
         let row = self
             .mailboxes()
             .await?
             .into_iter()
             .find(|r| r["id"] == id)
             .ok_or_else(unavailable)?;
-        trusted_link(&self.my.normalize(string(&row["loginurl"])))
+        let url = trusted_link(&self.my.normalize(string(&row["loginurl"])))?;
+        Ok((string(&row["address"]), url))
+    }
+    pub async fn link(&self, id: &str) -> Result<Url> {
+        Ok(self.mailbox(id).await?.1)
     }
     pub(super) async fn browser_link(&self, app: &crate::App, id: &str) -> Result<Url> {
         let link = self.link(id).await?;

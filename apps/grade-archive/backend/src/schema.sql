@@ -126,3 +126,10 @@ CREATE TABLE IF NOT EXISTS github_wishes (
   delivered_at INTEGER
 ) STRICT;
 CREATE INDEX IF NOT EXISTS github_outbox ON github_wishes(owner,github_id,retry_at) WHERE issue IS NULL;
+
+CREATE TABLE IF NOT EXISTS mail_receipts (
+    key TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending', 'sent', 'rejected')),
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);

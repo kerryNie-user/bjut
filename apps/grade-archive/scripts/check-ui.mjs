@@ -52,7 +52,19 @@ export function inspectUiSource(name, source) {
     const shared = text.split(/\s+/).find((token) => sharedClasses.has(token));
     if (shared) report(value, "请使用组件库中的对应控件，避免直接套用 " + shared);
   }
+  // Simple text controls need Button's inset, rounded corners and hit area.
+  // Rows and segmented choices inherit their own layout.
+  function checkAction(node) {
+    const tag = node.openingElement;
+    if (tag.tagName.getText() !== "Action") return;
+    if (!node.children.some((child) => ts.isJsxText(child) && child.text.trim())) return;
+    if (tag.attributes.properties.some((p) => ts.isJsxSpreadAttribute(p) || p.name.getText() === "className")) return;
+    if (ts.findAncestor(node, (p) => ts.isJsxElement(p) &&
+      ["SegmentedControl", "ErrorState"].includes(p.openingElement.tagName.getText()))) return;
+    report(tag, "独立文字按钮请使用 Button，以保留内边距与圆角");
+  }
   function visit(node) {
+    if (ts.isJsxElement(node)) checkAction(node);
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))
       checkTag(node, node.tagName.getText());
     if (ts.isJsxAttribute(node) && node.name.getText() === "className" && node.initializer) {

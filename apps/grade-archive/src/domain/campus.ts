@@ -1,6 +1,24 @@
 import { z } from "zod";
 
-export const mailMessageSchema = z.object({ text: z.string(), readSynced: z.boolean().optional() });
+const recipients = {
+  to: z.array(z.string()).optional(),
+  cc: z.array(z.string()).optional(),
+  replyTo: z.array(z.string()).optional(),
+};
+export const mailMessageSchema = z.object({ ...recipients, text: z.string(), readSynced: z.boolean().optional() });
+
+export type OutgoingMail = {
+  requestId: string;
+  mailboxId: string;
+  sender: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  text: string;
+  replyToId?: string;
+  attachments: Array<{ name: string; data: string }>;
+};
 
 export const inboxSchema = z.object({
   total: z.number().int().nonnegative(),
@@ -11,6 +29,7 @@ export const inboxSchema = z.object({
     receivedAt: z.iso.datetime({ offset: true }),
     unread: z.boolean(),
     summary: z.string().optional(),
+    ...recipients,
   })),
 });
 

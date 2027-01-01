@@ -10,6 +10,7 @@ export {
   DataTable,
   Disclosure,
   DisclosureTitle,
+  FileInput,
   Form,
   Input,
   ProgressMeter,

@@ -220,6 +220,8 @@ const settings = {
 };
 let draft: unknown = { plans: [], scores: {} };
 let unread = true;
+const demoSent: Array<{ id: string; receivedAt: string; from: string; subject: string; text: string;
+  to: string[]; cc: string[]; unread: false }> = [];
 const examplePlans = [
   { id: "basic", name: "示例基础套餐", description: "10 元 / 月 · 30 GB" },
   { id: "plus", name: "示例畅享套餐", description: "20 元 / 月 · 60 GB" },
@@ -476,6 +478,8 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
                   id: "m",
                   subject: "示例邮件",
                   from: "校园服务",
+                  replyTo: ["campus@example.invalid"],
+                  to: ["example@example.invalid"],
                   receivedAt: checkedAt,
                   unread,
                   summary: "本周提醒",
@@ -485,7 +489,19 @@ export function exampleResponse(path: string, init?: RequestInit): Response | Pr
           },
         ],
       });
+    case "/api/mail/send":
+      if (!demoSent.some(m => m.id === body.requestId)) {
+        demoSent.unshift({ id: body.requestId, receivedAt: new Date().toISOString(), unread: false,
+          subject: body.subject || "（无主题）", to: body.to, cc: body.cc, from: body.sender, text: body.text });
+      }
+      return response({ sent: true });
+    case "/api/mail/sent":
+      return response({ total: demoSent.length, messages: demoSent.slice(0, 20).map(({ text: _, ...m }) => m) });
     case "/api/mail/message":
+      if (body.folder === "sent") {
+        const item = demoSent.find(m => m.id === body.messageId);
+        return item ? response({ text: item.text }) : disabled();
+      }
       unread = false;
       return response({ readSynced: true, text: "这是示例邮件，退出示例后自动清除。" });
     case "/api/updates/automatic":

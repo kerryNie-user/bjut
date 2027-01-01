@@ -32,7 +32,7 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 - **查课表和考试。** 总览按时间列出当天的课和考试。周课表里可以查看考试，点「考试安排」查看教务考试和学习通测验。课表可导出为整学期的白底黑字图片。
 - **查作业和下载学习通资料。** 可切换本学期和全部课程，按提交状态筛选作业。每门课的文件分存到「资料」「作业」「章节」。课程名和子目录名可在本机修改，旧文件默认留在原处。
 - **看成绩和专业排名。** 在培养方案中查看各类课程的学分完成情况。同图比较学期加权、累计加权和专业排名。排名包含通识课，开学时公布的名次显示在上一学期。
-- **读 MY 邮件。** 正文加载成功后，已读状态会同步回 MY 邮箱。同步失败可在邮件里重试。
+- **收发 MY 邮件。** 可以写信、回复、全部回复和转发正文，也能添加附件、抄送和密送。读完邮件后，已读状态会同步回 MY 邮箱。
 - **连校园网。** 在教学区和宿舍之间切换时按需认证，可查看流量与余额、更改套餐或断开在线设备。在校外可以通过「网络」页登录学校 WebVPN。
 
 在「设置 → 首页显示」分别打开或关闭成绩总览、今日安排和近期考试。关掉浏览器再打开，先看到上次成功同步的结果。后台刷新成功后再替换，教务系统暂时连不上时也能看课表和成绩。
@@ -53,13 +53,13 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 
 ## 下载安装
 
-下表可直接下载 [v0.8.0](https://github.com/kerryNie-user/bjut/releases/tag/v0.8.0) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
+下表可直接下载 [v0.9.0](https://github.com/kerryNie-user/bjut/releases/tag/v0.9.0) 安装包。日常使用无需安装 Rust、Node.js 或其他开发工具。
 
 | 系统 | 安装包 |
 | --- | --- |
-| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-macOS-arm64.dmg) |
-| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-Windows-x64.exe) |
-| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.8.0/BJUT-0.8.0-Ubuntu-arm64.deb) |
+| macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.9.0/BJUT-0.9.0-macOS-arm64.dmg) |
+| Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.9.0/BJUT-0.9.0-Windows-x64.exe) |
+| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.9.0/BJUT-0.9.0-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.9.0/BJUT-0.9.0-Ubuntu-arm64.deb) |
 
 Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubuntu 用户用软件安装程序打开 DEB，或在下载目录运行 `sudo apt install ./文件名.deb`。
 

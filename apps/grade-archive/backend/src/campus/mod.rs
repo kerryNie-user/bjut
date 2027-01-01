@@ -1,6 +1,7 @@
 mod billing;
 mod devices;
 mod message;
+mod outgoing;
 mod portal;
 use crate::{App, Error, Result, Value, accounts::Service, error::Input, json, now};
 use axum::{
@@ -44,6 +45,11 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/api/mail", post(mail))
         .route("/api/mail/message", post(read))
+        .route("/api/mail/sent", post(sent))
+        .route(
+            "/api/mail/send",
+            post(outgoing::send).layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
         .route("/api/mail/open", post(open))
         .route("/api/mail/launch/{key}", get(launch))
         .route("/api/network/billing", post(bill))
@@ -350,9 +356,43 @@ fn acknowledge(v: &mut Value, mailbox: &str, id: &str) {
         .sum::<u64>()
         .into();
 }
+async fn sent(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
+    let mailbox = item(&v, "mailboxId", 128)?;
+    if v.as_object().is_none_or(|o| o.len() != 1) {
+        return Err(invalid());
+    }
+    sent_mail(&s, mailbox, None).await
+}
+
+async fn sent_mail(s: &App, mailbox: &str, id: Option<&str>) -> Result<Json<Value>> {
+    let a = s.campus.account(s, Service::My)?;
+    let portal = a.portal(s).await.map_err(report)?;
+    let link = portal.link(mailbox).await.map_err(report)?;
+    let client = portal.mail_client(s).await.map_err(report)?;
+    a.check(s)?;
+    let mut data = message::sent(&link, &client).await.map_err(report)?;
+    if let Some(id) = id {
+        if data["messages"]
+            .as_array()
+            .is_none_or(|ms| !ms.iter().any(|m| m["id"] == id))
+        {
+            return Err(Error::invalid("邮件列表已变化，请刷新邮箱后重试。"));
+        }
+        a.check(s)?;
+        data = message::read(&link, id, false, client).await?;
+    }
+    a.check(s)?;
+    Ok(Json(data))
+}
 async fn read(State(s): State<App>, Input(v): Input) -> Result<Json<Value>> {
     let mailbox = item(&v, "mailboxId", 128)?;
     let id = item(&v, "messageId", 256)?;
+    if let Some(folder) = v.get("folder") {
+        if folder != "sent" || v.as_object().is_none_or(|o| o.len() != 3) {
+            return Err(invalid());
+        }
+        return sent_mail(&s, mailbox, Some(id)).await;
+    }
     if v.as_object().is_none_or(|o| o.len() != 2) {
         return Err(invalid());
     }

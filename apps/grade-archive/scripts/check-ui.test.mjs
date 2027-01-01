@@ -30,3 +30,20 @@ test("允许组件库内部实现、测试和使用公开入口的页面", () =>
     [],
   );
 });
+
+test("独立文字按钮保留标准外观，列表行和分段选择可自定义布局", () => {
+  const inspect = (code) => inspectUiSource("pages/Example.tsx", code);
+  for (const code of [
+    "<Action onClick={retry}>重试</Action>",
+    "<Action aria-expanded={open}>抄送 / 密送 <ChevronDown /></Action>",
+  ]) {
+    assert.match(inspect(code)[0], /Button/);
+  }
+  for (const code of [
+    "<Button aria-expanded={open}>抄送 / 密送 <ChevronDown /></Button>",
+    '<Action className="message-row">主题</Action>',
+    "<SegmentedControl><Action>全部</Action></SegmentedControl>",
+  ]) {
+    assert.deepEqual(inspect(code), []);
+  }
+});

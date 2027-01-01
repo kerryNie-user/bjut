@@ -5,7 +5,7 @@ import { SYNC_EVENT } from "./startup";
 import { clearPageCache, pageCache } from "./page-cache";
 import { trialDraftSchema, type TrialDraft } from "../domain/grade-trial";
 import { rankingHistorySchema } from "../domain/grade-rankings";
-import { inboxSchema, mailMessageSchema, mailOverviewSchema, networkBillingSchema } from "../domain/campus.js";
+import { type OutgoingMail, inboxSchema, mailMessageSchema, mailOverviewSchema, networkBillingSchema } from "../domain/campus.js";
 import { z } from "zod";
 import { beginAutomaticAcademicSync, finishAutomaticAcademicSync, forgetAutomaticAttempt, pauseAutomaticAcademicSync, resetAutomaticAcademicSync, resumeAutomaticAcademicSync } from "./academic-sync-policy";
 import { timetableViewSchema } from '../domain/timetable.js';
@@ -131,7 +131,7 @@ const trialSchema = z.object({ owner: z.string(), courses: z.array(courseSchema)
 // Cache only the mailbox index. Even previews may contain private message text.
 const mailIndex = mailOverviewSchema.extend({
   mailboxes: z.array(mailOverviewSchema.shape.mailboxes.element.extend({
-    inbox: inboxSchema.extend({ messages: z.array(inboxSchema.shape.messages.element.omit({ summary: true })) }).optional(),
+    inbox: inboxSchema.extend({ messages: z.array(inboxSchema.shape.messages.element.omit({ summary: true, to: true, cc: true, replyTo: true })) }).optional(),
   })),
 });
 
@@ -388,8 +388,10 @@ export async function queryEnrollment(command: EnrollmentAction) {
 }
 
 export const getMailOverview = (refresh = false) => campusRequest("/api/mail", { refresh }, mailOverviewSchema);
-export const getMailMessage = (mailboxId: string, messageId: string) =>
-  campusRequest("/api/mail/message", { mailboxId, messageId }, mailMessageSchema);
+export const getMailMessage = (mailboxId: string, messageId: string, folder?: "sent") =>
+  campusRequest("/api/mail/message", { mailboxId, messageId, folder }, mailMessageSchema);
+export const getSentMail = (mailboxId: string) => campusRequest("/api/mail/sent", { mailboxId }, inboxSchema);
+export const sendMail = (mail: OutgoingMail) => campusRequest("/api/mail/send", mail, z.object({ sent: z.literal(true) }));
 export const getNetworkBilling = (refresh = false) => campusRequest("/api/network/billing", { refresh }, networkBillingSchema);
 
 export async function openMailbox(id: string) {

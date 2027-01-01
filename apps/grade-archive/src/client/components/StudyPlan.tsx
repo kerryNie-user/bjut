@@ -1,4 +1,4 @@
-import { Action, Dialog, IconButton } from "./ui";
+import { Action, Button, Dialog, IconButton } from "./ui";
 import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
@@ -51,7 +51,7 @@ function Records({ id }: { id: string }) {
       {records.error && (
         <div className="study-error">
           {records.data ? "上次查询结果" : records.error}
-          <Action onClick={records.reload}>重试</Action>
+          <Button onClick={records.reload}>重试</Button>
         </div>
       )}
       {!records.data && records.loading && <p>正在读取修读记录…</p>}
