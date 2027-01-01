@@ -1,6 +1,6 @@
 use super::*;
 use crate::tests::{call, fixture};
-use manifest::{Asset, target};
+use manifest::{Asset, target_for};
 use std::io::Write;
 
 #[test]
@@ -17,7 +17,20 @@ fn compares_versions_as_numbers_and_rejects_paths() {
     ] {
         assert!(version(name).is_err());
     }
-    assert!(target().is_ok());
+}
+
+#[test]
+fn only_supported_desktops_receive_native_updates() {
+    assert_eq!(target_for("macos", "aarch64").unwrap(), "macOS-arm64.dmg");
+    assert_eq!(target_for("windows", "x86_64").unwrap(), "Windows-x64.exe");
+    for (os, arch) in [
+        ("linux", "x86_64"),
+        ("linux", "aarch64"),
+        ("macos", "x86_64"),
+        ("windows", "aarch64"),
+    ] {
+        assert!(target_for(os, arch).is_err());
+    }
 }
 
 #[test]
@@ -28,7 +41,7 @@ fn only_atomically_replaces_a_verified_download() {
         version: "2.1.0".into(),
         summary: String::new(),
         asset: Asset {
-            name: format!("BJUT-2.1.0-{}", target().unwrap()),
+            name: "BJUT-2.1.0-macOS-arm64.dmg".into(),
             size: data.len() as u64,
             sha256: crate::digest(data),
         },

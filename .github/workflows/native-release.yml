@@ -18,7 +18,7 @@ concurrency:
 jobs:
   source:
     name: Public source
-    runs-on: ubuntu-24.04
+    runs-on: windows-2025
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -31,34 +31,7 @@ jobs:
         name: Audit the Git tree and select platforms
         env:
           GH_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
-        run: python3 -B tools/ci.py
-
-  checks:
-    name: Web and tools
-    needs: source
-    if: needs.source.outputs.reuse != 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/dependencies
-      - name: Release tooling
-        run: pnpm test:release
-      - name: Types, UI components and unit tests
-        working-directory: apps/grade-archive
-        run: |
-          pnpm typecheck
-          pnpm exec vitest run --exclude tests/reference/credentials/windows.test.ts
-      - name: Packaging and network tests
-        run: |
-          if ! command -v 7zz && ! command -v 7z; then
-            sudo apt-get -o Acquire::Retries=3 update -q
-            sudo apt-get install -y 7zip
-          fi
-          pnpm --dir apps/grade-archive test:scripts
-          pnpm network:test
+        run: python -X utf8 -B tools/ci.py
 
   native:
     name: Native (${{ matrix.os }})
@@ -77,6 +50,12 @@ jobs:
       - uses: ./.github/actions/native
         with:
           os: ${{ matrix.os }}
+      - name: Release tooling, types, UI components and unit tests
+        if: runner.os == 'macOS'
+        run: |
+          pnpm test:release
+          pnpm --dir apps/grade-archive typecheck
+          pnpm --dir apps/grade-archive exec vitest run --exclude tests/reference/credentials/windows.test.ts
       - name: Install Windows packaging tools
         if: runner.os == 'Windows'
         shell: pwsh
@@ -99,16 +78,19 @@ jobs:
         run: pnpm release:${{ matrix.target }}
       - name: Verify protected resources and license files
         run: pnpm --dir apps/grade-archive test:protected
+      - name: Packaging and network tests
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v 7zz && ! command -v 7z; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install sevenzip
+          fi
+          command -v 7zz || command -v 7z
+          pnpm --dir apps/grade-archive test:scripts
+          pnpm network:test
       - name: Test the mounted macOS package and disposable keychain
         if: runner.os == 'macOS'
         working-directory: apps/grade-archive
-        run: |
-          node --test scripts/runtime-identity.test.mjs
-          node --test --test-name-pattern='macOS Apache' scripts/install-local-domain.test.mjs
-          bash scripts/macos/smoke.sh
-      - name: Test Ubuntu installation, keyring, domain and removal
-        if: runner.os == 'Linux'
-        run: bash apps/grade-archive/scripts/ubuntu/smoke.sh
+        run: bash scripts/macos/smoke.sh
       - name: Test Windows installation, domain, upgrade and removal
         if: runner.os == 'Windows'
         shell: pwsh
@@ -120,10 +102,9 @@ jobs:
           SUFFIX: ${{ matrix.suffix }}
         run: bash tools/check-download.sh previous
       - name: Compare APIs against the reference server
-        if: matrix.os == 'ubuntu-24.04'
+        if: runner.os == 'macOS'
         run: pnpm --dir apps/grade-archive test:compat
       - name: Test the built server in ${{ join(matrix.browsers, ', ') }}
-        if: matrix.browsers[0] != ''
         working-directory: apps/grade-archive
         shell: bash
         env:
@@ -131,14 +112,13 @@ jobs:
           BROWSERS: ${{ join(matrix.browsers, ' ') }}
         run: |
           read -ra browsers <<< "$BROWSERS"
-          pnpm exec playwright install --with-deps "${browsers[@]}"
+          pnpm exec playwright install "${browsers[@]}"
           result=0
           for browser in "${browsers[@]}"; do
             args=(--workers=3)
             if [[ "$browser" == webkit ]]; then args=(--workers=2); fi
-            # WebKit 2311 crashes on window.open in macOS 15 VMs. The full WebKit suite
-            # includes this case on Ubuntu. Exercise the same popup on Mac in Chromium.
-            if [[ "$RUNNER_OS" == macOS ]]; then args+=(--grep-invert @mail-popup); fi
+            # Hosted Mac WebKit crashes on window.open. Cover this popup in Windows WebKit.
+            if [[ "$RUNNER_OS" == macOS && "$browser" == webkit ]]; then args+=(--grep-invert @mail-popup); fi
             pnpm exec playwright test --browser="$browser" "${args[@]}" --forbid-only --reporter=line || result=1
           done
           exit "$result"
@@ -150,6 +130,15 @@ jobs:
         run: |
           pnpm exec playwright install --only-shell chromium
           pnpm exec playwright test --browser=chromium --workers=1 --grep @mail-popup --forbid-only --reporter=line
+      - name: Test a separate mail window in WebKit on Windows
+        if: runner.os == 'Windows'
+        working-directory: apps/grade-archive
+        shell: bash
+        env:
+          BJUT_PREBUILT: '1'
+        run: |
+          pnpm exec playwright install webkit
+          pnpm exec playwright test --browser=webkit --workers=1 --grep @mail-popup --forbid-only --reporter=line
       - name: Upload verified installer
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

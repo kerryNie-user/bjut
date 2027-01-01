@@ -1,6 +1,6 @@
 # BJUT · 北京工业大学校园助手
 
-查课表和考试、试算加权成绩、看专业排名、找空教室、下载学习通资料。BJUT 在你的电脑上运行，支持 macOS、Windows 和 Ubuntu。
+查课表和考试、试算加权成绩、看专业排名、找空教室、下载学习通资料。BJUT 在你的电脑上运行，支持 Apple 芯片的 Mac 和 Windows x64 电脑。
 
 **[下载最新版本](https://github.com/kerryNie-user/bjut/releases/latest)** · [选择安装包](#下载安装) · [反馈问题](https://github.com/kerryNie-user/bjut/issues)
 
@@ -59,9 +59,8 @@ Personal, noncommercial use only. AI-assisted copying, rewriting and redistribut
 | --- | --- |
 | macOS 13.5 及以上 | [Apple 芯片](https://github.com/kerryNie-user/bjut/releases/download/v0.9.0/BJUT-0.9.0-macOS-arm64.dmg) |
 | Windows 10 / 11 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.9.0/BJUT-0.9.0-Windows-x64.exe) |
-| Ubuntu 24.04 桌面版 | [Intel 或 AMD 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.9.0/BJUT-0.9.0-Ubuntu-amd64.deb) · [ARM 64 位](https://github.com/kerryNie-user/bjut/releases/download/v0.9.0/BJUT-0.9.0-Ubuntu-arm64.deb) |
 
-Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubuntu 用户用软件安装程序打开 DEB，或在下载目录运行 `sudo apt install ./文件名.deb`。
+Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。
 
 1. 安装器会配置登录自启动，并尝试将这台电脑上的 `bjut.com` 指向本机。首次打开 BJUT 时，按引导填写教务管理系统的用户名和密码，也可以点「体验示例」，先用模拟数据试用。
 2. 要下载学习通资料，在「设置」中展开「账号与密码」，单独登录学习通。第一次查询时，先选课程，再勾选需要的内容。
@@ -69,7 +68,7 @@ Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubu
 
 ## 账号与更新
 
-成绩、课表和设置保存在本机。教务系统、MY 门户、校园网和学习通分别保存账号和密码。macOS 使用钥匙串，Windows 使用 DPAPI，Ubuntu 使用桌面密钥环。
+成绩、课表和设置保存在本机。教务系统、MY 门户、校园网和学习通分别保存账号和密码。macOS 使用钥匙串，Windows 使用 DPAPI。
 
 **从 v0.6.0 或更早版本升级时**，BJUT 会把原来保存的教务账号和密码各复制一份给 MY 和校园网。已单独配置的账号会保留。三处以后可以分别修改，移除后也不会自动补回。如果你的密码本来就不同，请在「设置」中更新对应的一项。
 
@@ -85,7 +84,7 @@ Mac 用户打开 DMG 后运行「安装 BJUT」。Windows 用户运行 EXE。Ubu
 
 ## 校园网与校外访问
 
-当前源码版的 macOS、Windows 和 Ubuntu 客户端会优先通过物理网卡访问校内服务，使用该网卡的 IPv4 地址和 DNS 服务器。教学区和宿舍认证只通过当前 Wi-Fi 进行。教务查询、MY 门户、校园邮箱和网络自助服务可以使用有线网络或 Wi-Fi。
+Mac 和 Windows 客户端会优先通过物理网卡访问校内服务，使用该网卡的 IPv4 地址和 DNS 服务器。教学区和宿舍认证只通过当前 Wi-Fi 进行。教务查询、MY 门户、校园邮箱和网络自助服务可以使用有线网络或 Wi-Fi。
 
 在「网络」页登录学校 WebVPN，开启「校外自动使用 WebVPN」。客户端分别检查各项校内服务，只有直连不可用的服务才会尝试已登录的 WebVPN。客户端不会因请求超时而换一条线路重复提交。学习通、GitHub 和软件更新仍使用原来的网络设置。
 
@@ -113,15 +112,14 @@ pnpm grades:dev
 | --- | --- |
 | `pnpm check` | 检查类型，运行 Rust、前端、接口兼容性和网络测试，构建生产版本 |
 | `pnpm --dir apps/grade-archive test:e2e` | 使用 Playwright 在隔离环境测试各页面 |
-| `pnpm release:plan 0.8.1 --summary "本版的主要变化"` | 离线预览公开范围，版本号和简介按实际情况填写 |
-| `pnpm release:build 0.8.1 --summary "本版的主要变化"` | 只推送公开构建分支，打印自动测试地址后退出 |
-| `pnpm release:publish 0.8.1 --summary "本版的主要变化"` | 正式发布。等待云端测试和打包，在本机核验、签名、上传 |
-| `pnpm release:verify 运行编号` | 下载并核对当前提交对应的四个构建包 |
+| `pnpm release:plan 0.9.1 --summary "本版的主要变化"` | 离线预览公开范围，版本号和简介按实际情况填写 |
+| `pnpm release:build 0.9.1 --summary "本版的主要变化"` | 只推送公开构建分支，打印自动测试地址后退出 |
+| `pnpm release:publish 0.9.1 --summary "本版的主要变化"` | 正式发布。等待云端测试和打包，在本机核验、签名、上传 |
+| `pnpm release:verify 运行编号` | 下载并核对当前提交对应的两个构建包 |
 | `pnpm release:mac` | 用 Xcode Command Line Tools 为 Apple 芯片 Mac 构建 DMG |
-| `pnpm release:private` | 在装有 7-Zip 的 Mac 上核验已签名的发布清单，将四个平台的安装包分别加密到 `outputs/private`，每个包使用独立口令 |
+| `pnpm release:private` | 在装有 7-Zip 的 Mac 上核验已签名的发布清单，将 Mac 和 Windows 的安装包分别加密到 `outputs/private`，每个包使用独立口令 |
 | `pnpm release:mac:private` | 在 `outputs/private` 生成加密 DMG，独立口令保存在 `~/Library/Application Support/BJUT Build Keys/`，请分开保管和传递 |
 | `pnpm release:windows` | 用 Inno Setup 6 构建 Windows x64 安装包 |
-| `pnpm release:ubuntu` | 在 Ubuntu 24.04 上为当前架构构建 DEB |
 | `pnpm --dir apps/grade-archive build` 与 `pnpm agents:install` | 依次执行，构建应用并注册登录启动项 |
 | `pnpm --dir apps/grade-archive uninstall-agent` | 卸载源码安装的启动项和域名组件，保留个人数据 |
 

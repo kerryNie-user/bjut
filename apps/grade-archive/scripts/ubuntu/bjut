@@ -1,2 +1,0 @@
-#!/bin/sh
-exec /usr/lib/bjut/bjut-server --open

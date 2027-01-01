@@ -26,7 +26,6 @@
     "network:install-agent": "node packages/network/bin/bjut-network.mjs install-agent",
     "agents:install": "node apps/grade-archive/scripts/install-all-agents.mjs",
     "check": "pnpm run grades:check && pnpm run network:test",
-    "release:ubuntu": "pnpm --dir apps/grade-archive release:ubuntu",
     "release:windows": "pnpm --dir apps/grade-archive release:windows"
   }
 }

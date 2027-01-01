@@ -205,10 +205,21 @@ def check_run(build, head, branch):
             and build.get("event") in ("push", "workflow_dispatch"), "构建来源与当前提交不符")
 
 
+# The shared tests run once on the Mac that also builds the installer.
+SHARED_CHECKS = {
+    "Release tooling, types, UI components and unit tests",
+    "Packaging and network tests",
+    "Compare APIs against the reference server",
+}
+
+
 def check_jobs(jobs):
-    names = {"Public source", "Web and tools"} | {f"Native ({os})" for os in PLATFORMS}
+    names = {"Public source"} | {f"Native ({os})" for os in PLATFORMS}
     require(len(jobs) == len(names) and {job["name"] for job in jobs} == names
             and all(job["conclusion"] == "success" for job in jobs), "构建任务缺失、跳过或未通过")
+    mac = next(job for job in jobs if job["name"].startswith("Native (macos-"))
+    passed = {s["name"] for s in mac.get("steps", []) if s.get("conclusion") == "success"}
+    require(SHARED_CHECKS <= passed, "网页、工具、网络或接口检查缺失或未通过")
 
 
 def verified_build(build, head, branch):
@@ -333,6 +344,19 @@ def verify_artifacts(run_id):
     print(f"已验证 {len(files)} 个安装包，未签名、未发布", dest)
 
 
+def check_candidate(main, head, branch, version):
+    if main == head or output("git", "show", "-s", "--format=%P", head) == main:
+        return
+    # A failed build may need a follow-up commit. Only accept a linear series
+    # already pushed to this exact version branch, checking each public tree.
+    require(remote("heads/" + branch) == head, "请先核对并推送本版构建分支的修复")
+    require(output("git", "merge-base", main, head) == main
+            and not output("git", "rev-list", "--merges", main + ".." + head),
+            "本版构建分支须从当前 main 直接延续，不能混入合并提交")
+    for prior in output("git", "rev-list", main + ".." + head + "^").splitlines():
+        require(audit(prior) == version, "构建分支包含其他版本")
+
+
 def ship(args, *, publish_now=False):
     staged = output("git", "write-tree")
     version = audit(staged)
@@ -354,7 +378,7 @@ def ship(args, *, publish_now=False):
         run("git", "commit", "-m", args.commit)
     head = output("git", "rev-parse", "HEAD")
     require(staged == output("git", "rev-parse", "HEAD^{tree}"), "暂存区与实际提交不同")
-    require(main == head or output("git", "show", "-s", "--format=%P", head) == main, "请核对远端 main 和本次提交")
+    check_candidate(main, head, branch, version)
     require(remote("tags/" + tag) in ("", head), "同名标签指向其他提交")
     release = release_for(tag)
     if release and not release["draft"]:

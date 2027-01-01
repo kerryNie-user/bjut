@@ -20,7 +20,7 @@ function installers(dir) {
   const release = JSON.parse(bytes);
   const expected = targets.map(entry => entry.suffix);
   if (release.version !== version || release.assets.length !== expected.length)
-    throw new Error("需要当前版本的四个安装包");
+    throw new Error(`需要当前版本的 ${expected.length} 个安装包`);
   return expected.map(suffix => {
     const name = "BJUT-" + version + "-" + suffix;
     const asset = release.assets.find(item => item.name === name);

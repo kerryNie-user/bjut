@@ -21,14 +21,18 @@ def completed(head, branch):
 
 
 def jobs():
-    return [{"name": name, "conclusion": "success"} for name in
-            ["Public source", "Web and tools", *(f"Native ({label})" for label in r.PLATFORMS)]]
+    result = [{"name": "Public source", "conclusion": "success"}]
+    for label in r.PLATFORMS:
+        steps = [{"name": name, "conclusion": "success"} for name in r.SHARED_CHECKS] if label.startswith("macos-") else []
+        result.append({"name": f"Native ({label})", "conclusion": "success", "steps": steps})
+    return result
 
 
 class GateTests(unittest.TestCase):
     def test_source_and_full_matrix_are_required(self):
-        self.assertEqual(len(set(r.PLATFORMS.values())), 4)
-        self.assertEqual(len(r.TARGETS), 4)
+        self.assertEqual(len(r.TARGETS), 2)
+        self.assertEqual({t["target"]: t["suffix"] for t in r.TARGETS},
+                         {"mac": "macOS-arm64.dmg", "windows": "Windows-x64.exe"})
         head, branch = "a" * 40, "build/bjut-1.0.0"
         build = completed(head, branch)
         for override in ({"event": "pull_request"}, {"head_branch": "main"}, {"head_sha": "other"},
@@ -36,6 +40,10 @@ class GateTests(unittest.TestCase):
                          {"status": "in_progress"}, {"conclusion": "failure"}):
             with self.subTest(override=override), self.assertRaises(ValueError):
                 r.verified_build(dict(build, **override), head, branch)
+        incomplete = jobs()
+        next(job for job in incomplete if job.get("steps"))["steps"][0]["conclusion"] = "skipped"
+        with self.assertRaisesRegex(ValueError, "网页"):
+            r.check_jobs(incomplete)
         matrix = jobs()
         for wrong in (matrix[:-1], matrix + [matrix[0]], matrix[:-1] + [matrix[0]],
                       [dict(matrix[0], conclusion="skipped"), *matrix[1:]],
@@ -160,7 +168,7 @@ class PublishTests(unittest.TestCase):
             self.draft["assets"].append(dict(name=path.name, state="uploaded", size=path.stat().st_size,
                                              digest="sha256:" + r.sha(path.read_bytes())))
         elif args[1:3] == ("release", "edit"):
-            self.assertEqual(len(self.draft["assets"]), 9)
+            self.assertEqual(len(self.draft["assets"]), 5)
             self.assertEqual(self.draft["target_commitish"], r.remote("tags/" + self.tag))
             self.draft["draft"] = False
         else:
@@ -224,7 +232,7 @@ class PublishTests(unittest.TestCase):
         self.assertIn("reviewed.txt", paths)
         self.assertNotIn("local.txt", paths)
         self.assertEqual((r.ROOT / "local.txt").read_text(), "not selected")
-        self.assertEqual(len(self.uploads), 9)
+        self.assertEqual(len(self.uploads), 5)
         self.assertIn(r.MANIFEST, self.uploads)
         self.assertFalse(self.draft["draft"])
 
@@ -253,7 +261,32 @@ class PublishTests(unittest.TestCase):
             publish.publish(self.version, "两步演练", None, interactive=True)
         self.assertEqual(r.remote("heads/main"), head)
         self.assertEqual(r.remote("tags/" + self.tag), head)
-        self.assertEqual(len(self.uploads), 9)
+        self.assertEqual(len(self.uploads), 5)
+
+    def test_repaired_candidate_needs_the_exact_pushed_tip_and_a_fresh_success(self):
+        publish.publish(self.version, "修复后继续", None, build_only=True)
+        original = self.git("rev-parse", "HEAD")
+        (r.ROOT / "fix.txt").write_text("fix")
+        self.git("add", "fix.txt")
+        self.git("commit", "-qm", "Fix")
+        fixed = self.git("rev-parse", "HEAD")
+        with self.assertRaisesRegex(ValueError, "推送"):
+            publish.publish(self.version, "修复后继续", None)
+        self.assertEqual(r.remote("heads/" + self.branch), original)
+        self.git("push", "-q", "origin", "HEAD:refs/heads/" + self.branch)
+        with self.assertRaisesRegex(ValueError, "其他版本"):
+            r.check_candidate(self.initial, fixed, self.branch, "0.0.1")
+        self.job_list = jobs()[:-1]
+        with self.assertRaisesRegex(ValueError, "构建任务"):
+            publish.publish(self.version, "修复后继续", None)
+        self.assertIsNone(self.draft)
+        self.assertEqual(r.remote("heads/main"), self.initial)
+        self.job_list = jobs()
+        publish.publish(self.version, "修复后继续", None)
+        self.assertEqual(r.remote("tags/" + self.tag), fixed)
+        self.assertEqual(r.remote("heads/main"), fixed)
+        self.assertEqual(set(self.uploads), {r.MANIFEST, *r.package_names(self.version),
+                         *(name + ".sha256" for name in r.package_names(self.version))})
 
     def test_edits_during_confirmation_do_not_enter_the_commit(self):
         def edit(_):

@@ -263,7 +263,6 @@ test("暂停和提醒独立保存，诊断复制不带网络标识，失败时�
     trafficMonitor: { threshold: 0, unavailable: false },
   };
   let issue: string | null = null;
-  let devices = 0;
   const requests: string[] = [];
   await page.route("**/api/network**", (r) => {
     const path = new URL(r.request().url()).pathname;
@@ -278,7 +277,6 @@ test("暂停和提醒独立保存，诊断复制不带网络标识，失败时�
         },
       });
     if (path === "/api/network/devices") {
-      if (++devices > 1) return r.fulfill({ status: 502, json: { code: "UNAVAILABLE", message: "服务暂不可用" } });
       return r.fulfill({
         json: {
           checkedAt: new Date().toISOString(),
@@ -324,9 +322,21 @@ test("暂停和提醒独立保存，诊断复制不带网络标识，失败时�
   expect(requests).not.toContain("/api/network/devices");
   await button(page, "已登录设备").click();
   await expect(page.getByRole("dialog")).toContainText("••:••:••:••:01:23");
+  // Resolve before React can paint an intermediate loading state, then retry normally.
+  await page.evaluate(() => {
+    const read = globalThis.fetch.bind(globalThis);
+    globalThis.fetch = (url, init) => {
+      if (url !== "/api/network/devices") return read(url, init);
+      globalThis.fetch = read;
+      return Promise.resolve(Response.json({ code: "UNAVAILABLE", message: "服务暂不可用" }, { status: 502 }));
+    };
+  });
   await button(page, "刷新设备").click();
   await expect(page.locator(".toast.error").filter({ hasText: "显示上次查询结果" })).toBeVisible();
   await expect(page.getByRole("dialog")).toContainText("120.0 MB");
+  await button(page, "刷新设备").click();
+  await expect(page.locator(".toast.success").filter({ hasText: "已更新设备列表" })).toBeVisible();
+  await expect(page.locator(".toast.error").filter({ hasText: "显示上次查询结果" })).toHaveCount(0);
   await button(page, "关闭").click();
   for (const [code, title] of [
     ["dns_failed", "校园域名解析失败"],

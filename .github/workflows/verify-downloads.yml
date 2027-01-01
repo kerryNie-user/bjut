@@ -10,7 +10,7 @@ permissions:
 jobs:
   targets:
     if: github.repository == 'kerryNie-user/bjut' && !github.event.release.prerelease
-    runs-on: ubuntu-24.04
+    runs-on: windows-2025
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -19,7 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - id: plan
-        run: python3 -B tools/ci.py
+        run: python -X utf8 -B tools/ci.py
   native:
     needs: targets
     name: Download (${{ matrix.os }})

@@ -10,10 +10,13 @@ export function useCachedResource<T>(
   key: string,
   load: (force: boolean, synced: boolean) => Promise<T>,
   enabled = true,
-  label?: string,
+  notice?: string | { label: string; success: string; staleError: string },
   item?: SyncItem,
 ) {
   const toast = useOptionalToast();
+  const label = typeof notice === "string" ? notice : notice?.label;
+  const success = typeof notice === "string" ? notice + "已更新" : notice?.success;
+  const staleError = typeof notice === "object" ? notice.staleError : undefined;
   const loadRef = useRef(load);
   loadRef.current = load;
   type Trigger = "initial" | "manual" | "background" | "sync";
@@ -30,22 +33,21 @@ export function useCachedResource<T>(
     const trigger = version.key === key ? version.trigger : "initial";
     const manual = trigger === "manual";
     const finish = label && toast ? toast.begin("query:" + label + ":" + key, "正在查询" + label, manual) : undefined;
-    setState((prev) => ({ key, data: prev.key === key ? prev.data : cache.read(key), loading: true, error: "" }));
+    const snapshot = state.key === key ? state.data : cache.read(key);
+    setState({ key, data: snapshot, loading: true, error: "" });
     const run = async () => {
       try {
         const next = await loadRef.current(manual || trigger === "background", trigger === "sync");
         if (!active || generation !== cache.generation()) return;
-        finish?.(manual ? label + "已更新" : undefined);
+        finish?.(manual ? success : undefined);
         cache.write(next, key);
         setState({ key, data: next, loading: false, error: "" });
       } catch (cause) {
-        if (active) finish?.({ kind: "error", message: cause instanceof Error ? cause.message : label + "查询失败" });
-        if (active)
-          setState((prev) => ({
-            ...prev,
-            loading: false,
-            error: cause instanceof Error ? cause.message : "读取失败，请重试",
-          }));
+        if (!active || generation !== cache.generation()) return;
+        const error = cause instanceof Error ? cause.message : "读取失败，请重试";
+        // A fast request can finish before React paints the loading state.
+        finish?.({ kind: "error", message: snapshot != null && staleError ? staleError : error });
+        setState({ key, data: snapshot, loading: false, error });
       }
     };
     void Promise.resolve().then(() => {
@@ -55,7 +57,7 @@ export function useCachedResource<T>(
       active = false;
       finish?.();
     };
-  }, [cache, key, enabled, version, toast, label]);
+  }, [cache, key, enabled, version, toast, label, success, staleError]);
   return { ...(state.key === key ? state : { key, data: cache.read(key), loading: enabled, error: "" }), reload, refresh };
 }
 

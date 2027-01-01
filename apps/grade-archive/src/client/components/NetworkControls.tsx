@@ -8,7 +8,6 @@ import {
   Form,
   IconButton,
   Input,
-  useQueryNotice,
   useToast,
 } from "./ui";
 import { PlanDialog } from "./PlanDialog";
@@ -185,14 +184,13 @@ const devicesCache = pageCache<z.infer<typeof devicesSchema>>(
 
 function Devices({ close }: { close: () => void }) {
   const { data, loading, error, reload } = useCachedResource(devicesCache, "", (force) =>
-    campusRequest("/api/network/devices", force ? { refresh: true } : {}, devicesSchema), true, undefined, "Devices",
+    campusRequest("/api/network/devices", force ? { refresh: true } : {}, devicesSchema),
+    true, { label: "已登录设备", success: "已更新设备列表", staleError: "刷新失败，显示上次查询结果" }, "Devices",
   );
   const { begin } = useToast();
   const [chosen, select] = useState<string>();
   const [busy, setBusy] = useState(false);
   const current = data?.devices.find(d => chosen && d.key === chosen);
-  const refresh = useQueryNotice("devices", loading, "正在查询已登录设备",
-    error && data ? "刷新失败，显示上次查询结果" : error);
   async function disconnect(key: string) {
     if (busy || loading || error) return;
     setBusy(true);
@@ -223,7 +221,7 @@ function Devices({ close }: { close: () => void }) {
     <Dialog title="已登录设备" close={close}>
       <div className="devices-heading">
         <span>校园网自助服务{data && " · " + localTime.format(new Date(data.checkedAt))}</span>
-        <IconButton aria-label="刷新设备" disabled={loading} onClick={() => refresh(reload, "已更新设备列表")}>
+        <IconButton aria-label="刷新设备" disabled={loading} onClick={reload}>
           <RefreshCw size={15} className={loading ? "spin" : ""} />
         </IconButton>
       </div>

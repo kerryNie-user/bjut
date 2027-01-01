@@ -12,7 +12,7 @@
 
 ### 先练习一次
 
-想了解页面布局时，可以在 [Native packages](https://github.com/kerryNie-user/bjut/actions/workflows/native-release.yml) 打开最近一次成功的运行。要重新构建远端已有的代码，选「Run workflow」，分支选 `main`。手动按钮不会读取本机尚未推送的内容。点开这次运行，先看 `Public source`，再看 `Web and tools` 和四个 `Native`。六项都通过后，页面底部的 Artifacts 会保留四个压缩包 7 天。这个操作不会发版或推送更新。
+想了解页面布局时，可以在 [Native packages](https://github.com/kerryNie-user/bjut/actions/workflows/native-release.yml) 打开最近一次成功的运行。要重新构建远端已有的代码，选「Run workflow」，分支选 `main`。手动按钮不会读取本机尚未推送的内容。点开这次运行，依次查看 `Public source`、`Native (macos-15)` 和 `Native (windows-2025)`。三项都通过后，页面底部的 Artifacts 会保留两个压缩包 7 天。这个操作不会发版或推送更新。
 
 浏览器地址最后的数字是运行编号。要在本机核对安装包，先确认 `git rev-parse HEAD` 与运行页面的提交一致，然后在仓库根目录执行 `pnpm release:verify 运行编号`。工具会核对任务来源、压缩包摘要、文件名和安装包内容。文件保存到 `outputs/builds/运行编号/verified`，不会安装。
 
@@ -22,15 +22,15 @@
 
 1. 从最新的 `main` 开始。在独立的公开工作区执行 `git status --short`，只用 `git add -- 文件路径` 选入要发布的改动，用 `git diff --cached` 逐项确认。若改动已合入 `main`，暂存区留空即可。公开版保留已选课表和查课，选课操作在教务系统办理。
 2. 在 Mac 上双击 `tools/发布.command`，填写新版本号和一句更新简介。核对预览。直接回车即可退出，版本和文件都保持原样。
-3. 第一次建议输入 `build`。这会提交代码，推送公开构建分支，打印检查地址后退出。此时源码公开，用户尚未收到更新。等六项通过后，再双击同一个文件，输入同一版号，工具会读回原简介。输入带 v 的版本号确认发布。
+3. 第一次建议输入 `build`。这会提交代码，推送公开构建分支，打印检查地址后退出。此时源码公开，用户尚未收到更新。等三项通过后，再双击同一个文件，输入同一版号，工具会读回原简介。输入带 v 的版本号确认发布。
 4. 熟悉后，可在第一次预览时直接输入带 v 的版本号。工具会等构建通过再签名、上传和发布。签名和上传期间请保持电脑联网，等终端显示发布地址。
-5. 打开 [Releases](https://github.com/kerryNie-user/bjut/releases) 核对版本和简介，再看 [Verify published downloads](https://github.com/kerryNie-user/bjut/actions/workflows/verify-downloads.yml) 的四个平台是否都通过。这个流程用普通用户的下载地址，验证文件、清单签名和客户端能否接受更新。它在正式发布后运行，失败时需查看相应平台的日志。
+5. 打开 [Releases](https://github.com/kerryNie-user/bjut/releases) 核对版本和简介，再看 [Verify published downloads](https://github.com/kerryNie-user/bjut/actions/workflows/verify-downloads.yml) 的两项下载检查是否都通过。这个流程用普通用户的下载地址，验证文件、清单签名和客户端能否接受更新。它在正式发布后运行，失败时需查看相应平台的日志。
 
 也可以在仓库根目录用一条命令发布。下例的版本号和简介需要换成本次内容。第一行只预览，可省略。第二行会直接公开发布。想先单独构建时，先把第二行的 `release:publish` 换成 `release:build`，通过后再执行原来的第二行。给正式发布命令追加 `--notes 文件路径` 可以单独写 GitHub 发行说明。
 
 ```bash
-pnpm release:plan 0.8.1 --summary "修复课表切换时的显示问题"
-pnpm release:publish 0.8.1 --summary "修复课表切换时的显示问题"
+pnpm release:plan 0.9.1 --summary "修复课表切换时的显示问题"
+pnpm release:publish 0.9.1 --summary "修复课表切换时的显示问题"
 ```
 
 ### 构建和签名怎样配合
@@ -38,15 +38,13 @@ pnpm release:publish 0.8.1 --summary "修复课表切换时的显示问题"
 - **本机选择内容。** 暂存区决定哪些改动进入提交。工具检查公开范围和版本，自动更新应用版本、Rust 清单和锁文件、下载链接、更新简介。每个提交有唯一编号，临时分支 `build/bjut-版本号` 指向本次提交。
 - **GitHub 并行验证。** 合并请求、推送到 `main` 或构建分支、手动运行都会触发检查。网页和工具测试运行一次，各系统分别运行 Rust 测试、临时账号存取、原生打包、安装包检查与旧版回退验证。浏览器测试直接启动本次构建的服务。需要校园内网、本人账号或实体无线网卡的检查仍在现场完成。
 - **缓存节省编译时间。** pnpm 复用下载的依赖，Cargo 复用与平台、工具链和依赖匹配的编译结果。缓存丢失时会重新编译。缓存不代表测试通过。发布成功后，`main` 只有在同一提交已通过该版本构建分支的全部任务时才省略重复构建。
-- **本机确认来源并签名。** 工具核对仓库、提交、工作流、任务和四个安装包。SHA-256 用来判断文件是否变化。发布机用私钥签署包含版本、简介、文件名、大小和摘要的清单，客户端用内置公钥核验签名。私钥留在本机。
-- **公开更新。** 工具先核对草稿里的四个安装包、四份校验文件和一份签名清单，再一起推送 `main` 和版本标签。标签固定本版提交，Release 提供下载和说明。草稿转为正式版后，用户才能通过自动更新获取它。
+- **本机确认来源并签名。** 工具核对仓库、提交、工作流、任务和两个安装包。SHA-256 用来判断文件是否变化。发布机用私钥签署包含版本、简介、文件名、大小和摘要的清单，客户端用内置公钥核验签名。私钥留在本机。
+- **公开更新。** 工具先核对草稿里的两个安装包、两份校验文件和一份签名清单，再一起推送 `main` 和版本标签。标签固定本版提交，Release 提供下载和说明。草稿转为正式版后，用户才能通过自动更新获取它。
 
 | 运行环境 | 额外检查 |
 | --- | --- |
-| macOS，Apple 芯片 | 挂载 DMG、检查应用签名和钥匙串、Clippy、WebKit 页面测试和 Chromium 邮箱弹窗测试 |
-| Windows x64 | 系统凭据、安装、升级和卸载 |
-| Ubuntu 24.04 amd64 | 安装和卸载、接口对照、Chromium 和 WebKit 全套页面测试（含邮箱弹窗） |
-| Ubuntu 24.04 arm64 | 安装和卸载、Firefox |
+| macOS，Apple 芯片 | 网页和发布工具测试、网络测试、接口对照、挂载 DMG、检查应用签名和钥匙串、Clippy、WebKit 页面测试和 Chromium 邮箱弹窗测试 |
+| Windows x64 | 系统凭据、安装、升级和卸载、Chromium 和 Firefox 页面测试、WebKit 邮箱弹窗测试 |
 
 ### 中途出错怎么办
 
@@ -55,7 +53,7 @@ pnpm release:publish 0.8.1 --summary "修复课表切换时的显示问题"
 | 还没启动构建就报错 | 用 `git status --short` 查看改动，检查版本号、登录权限和签名密钥。不要把整个开发目录加入暂存区。 |
 | GitHub 有红色任务 | 打开失败步骤或执行 `gh run view 运行编号 --log-failed`。若是临时断网，选「Re-run failed jobs」或执行 `gh run rerun 运行编号 --failed`，再用原命令继续。 |
 | 断网、关闭终端或上传中断 | 在原工作区用同一版本号、简介和发行说明继续。工具会复用相同提交的构建，检查草稿并补传缺失文件。已发布的版本不会重发。 |
-| 测试发现代码错误、同名文件内容不同或分支指向其他提交 | 先停止发布，核对提交和差异。改过代码的候选版本需要重新构建，不要覆盖标签或跳过检查。 |
+| 测试发现代码错误、同名文件内容不同或分支指向其他提交 | 先停止发布，核对提交和差异。若已有构建分支且尚未创建草稿和标签，可在该分支追加同版本修复，核对后正常推送。等新提交的三项检查通过，再从该提交继续发布。不要强推或覆盖标签。 |
 
 需要先人工验收草稿时，仍可按顺序使用 `pnpm release:prepare`、`pnpm release:check`、`pnpm release:ship --commit "提交信息" --draft 说明文件` 和 `pnpm release:ship --publish 说明文件`。使用这条流程时须自行暂存版本文件。运行 `pnpm release:ship --help` 查看参数。
 
@@ -86,11 +84,10 @@ pnpm build
 pnpm install-agent
 ```
 
-手动运行已构建的版本可使用 `pnpm start`。发布包由仓库根目录的 `pnpm release:mac`、`pnpm release:windows` 和 `pnpm release:ubuntu` 分别生成，输出到 `outputs/release`。构建机需要本平台的工具链。Windows 使用 Inno Setup 6，Ubuntu 使用 `dpkg-deb`、`libssl-dev` 与 `pkg-config`。
+手动运行已构建的版本可使用 `pnpm start`。发布包由仓库根目录的 `pnpm release:mac` 和 `pnpm release:windows` 分别生成，输出到 `outputs/release`。构建机需要本平台的工具链。Windows 使用 Inno Setup 6。
 
 - macOS 的启动项直接运行 `~/Library/Application Support/GradeArchive/app/bjut-server`。安装器会检查旧服务的任务状态，升级失败时尝试恢复旧版程序。
 - Windows 安装包将应用置于 `Program Files\BJUT`，登录后在后台运行。源码安装仍使用用户目录中的启动脚本，需保留构建目录。发布包可从系统“已安装的应用”中卸载。
-- Ubuntu 的 `bjut.service` 是用户服务，`bjut-http.socket` 仅监听回环地址的 80 端口并将请求转给 4319 端口。使用 `systemctl --user status bjut.service` 检查服务，`journalctl --user -u bjut.service` 查看日志。通过 `sudo apt remove bjut` 卸载。
 
 安装后从 [bjut.com](http://bjut.com/) 进入。单独修复域名组件可用 `pnpm install-domain`。源码安装可用 `pnpm uninstall-agent` 卸载启动项和域名组件。个人数据与安装文件分开存放。
 
@@ -112,12 +109,10 @@ pnpm install-agent
 | --- | --- |
 | macOS 数据目录 | `~/Library/Application Support/GradeArchive/` |
 | Windows 数据目录 | `%LOCALAPPDATA%\GradeArchive\` |
-| Linux 数据目录 | `$XDG_DATA_HOME/GradeArchive/`，默认使用 `~/.local/share/GradeArchive/` |
 | 成绩、课表、已选课程与查班记录、考试和设置 | 数据目录中的 `grades.sqlite` |
 | macOS 运行日志和错误日志 | 数据目录中的 `server.log` 和 `server-error.log` |
 | macOS 教务密码 | 钥匙串项目 `cn.local.grade-archive` |
 | Windows 教务密码 | 数据目录中的 `credentials.json`，用当前用户的 DPAPI 加密 |
-| Ubuntu 教务密码 | 通过 Secret Service 保存到桌面密钥环 |
 
 在「成绩明细 → 测试成绩」中，已出分课程预填原成绩，也可以按学期添加课程和学分。修改分数后，页面会显示新的累计加权平均分和变化值。留空的课程不计入总分和学分，填 0 分则计入学分。测试记录单独保存在本机，重置分数会恢复原成绩并清空新增课程的测试分。
 
@@ -127,7 +122,7 @@ pnpm install-agent
 
 从旧版升级后，服务第一次启动时会把原来保存的教务账号和密码分别复制给 MY 和校园网。若系统凭据库被锁，解锁后重启即可重试。已单独配置或移除的账号不再复制。
 
-MY 和校园网账号在 macOS 和 Ubuntu 分别使用 `cn.local.grade-archive.my` 和 `cn.local.grade-archive.network`。Windows 分别使用 DPAPI 加密后的 `my-protected.json` 和 `network-protected.json`。
+MY 和校园网账号在 macOS 钥匙串里分别使用 `cn.local.grade-archive.my` 和 `cn.local.grade-archive.network`。Windows 分别使用 DPAPI 加密后的 `my-protected.json` 和 `network-protected.json`。
 
 真实教务同步需要先在设置页保存账号密码。解析器已按北工大当前正方登录页和标准成绩接口实现。学校页面字段变化时，同步会明确失败并保留已有历史数据。
 
@@ -141,7 +136,7 @@ MY 和校园网账号在 macOS 和 Ubuntu 分别使用 `cn.local.grade-archive.m
 
 默认下载目录为 `Desktop/BJUT/课程名称`。资料保留原目录结构，作业按名称分目录保存题目文本、题图和允许下载的附件。限时或未开放的作业会标为不可下载。章节插图和允许下载的附件直接保存在对应章节下。目录会略过空文件夹，分页内容按原顺序合并。点击「查看正文」可展开阅读，点击「保存为文本」可将文字另存到浏览器的下载目录。正文不计入待下载文件。视频和互动任务仍需在学习通中完成。同名文件另存，已有文件保留。
 
-学习通手机号和密码与教务凭据分开保存。macOS 钥匙串和 Ubuntu 桌面密钥环使用独立的服务名 `cn.local.grade-archive.chaoxing`。Windows 使用当前用户的 DPAPI 加密，密文放在数据目录中的 `learning-protected.json`。
+学习通手机号和密码与教务凭据分开保存。macOS 钥匙串使用独立的服务名 `cn.local.grade-archive.chaoxing`。Windows 使用当前用户的 DPAPI 加密，密文放在数据目录中的 `learning-protected.json`。
 
 首次读取旧版 `learning/credentials.json` 时，服务先将凭据写入系统存储并读回比对。校验通过后，原文件只保留随机标识。迁移失败会保留旧文件，此时凭据仍是明文，请按「设置 → 学习通账号」的提示重试。迁移后如果换回 v0.4.0，需要重新登录学习通。
 
@@ -151,7 +146,7 @@ MY 和校园网账号在 macOS 和 Ubuntu 分别使用 `cn.local.grade-archive.m
 
 服务启动时验证资源包、首页和许可文本，只从内存提供校验过的页面。开发时使用 `pnpm dev`。发布版使用全程序链接优化并剥离符号。离线服务包含解密所需的材料，浏览器也能读取运行中的脚本。请勿把账号、口令或发布签名私钥写入前端。
 
-公开安装包可直接安装，升级时由客户端验证签名清单。需要用口令单独保管安装包时，将四个原包和签名清单放在仓库的 `outputs/release` 目录，在装有 7-Zip 的 Mac 上运行 `pnpm release:private`。脚本逐个核对签名清单中的摘要，再加密生成四个 7z 文件，验证解压结果后写入 `outputs/private` 下的独立目录。各包口令存放在 `~/Library/Application Support/BJUT Build Keys/` 下与该目录同名的文本文件里。请分开保管。
+公开安装包可直接安装，升级时由客户端验证签名清单。需要用口令单独保管安装包时，将两个原包和签名清单放在仓库的 `outputs/release` 目录，在装有 7-Zip 的 Mac 上运行 `pnpm release:private`。脚本逐个核对签名清单中的摘要，再加密生成两个 7z 文件，验证解压结果后写入 `outputs/private` 下的独立目录。各包口令存放在 `~/Library/Application Support/BJUT Build Keys/` 下与该目录同名的文本文件里。请分开保管。
 
 ## 校园与宿舍网络
 

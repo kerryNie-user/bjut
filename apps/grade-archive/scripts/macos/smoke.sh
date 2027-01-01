@@ -28,7 +28,6 @@ test "$("$server" --version)" = "BJUT $version"
 "$server" --verify-bundle "$bundle/Contents/Resources"
 cmp "$mount/LICENSE.txt" dist/LICENSE.txt
 test "$(lipo -archs ../../packages/network/bin/keychain-helper)" = arm64
-(cd ../../packages/network && node --test test/smoke.test.mjs)
 
 pass=$(openssl rand -hex 24)
 security create-keychain -p "$pass" "$keychain"

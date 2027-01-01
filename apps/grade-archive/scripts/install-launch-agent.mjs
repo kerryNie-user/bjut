@@ -8,9 +8,6 @@ switch (process.platform) {
     (await import("./windows/install-windows-service.mjs")).installWindowsService(project);
     (await import("./windows/domain.mjs")).installWindowsLocalDomain(project);
     break;
-  case "linux":
-    (await import("./ubuntu/service.mjs")).install();
-    break;
   default:
     throw new Error("不支持当前系统");
 }

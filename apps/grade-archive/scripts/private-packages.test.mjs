@@ -11,7 +11,7 @@ const available = ["7zz", "7z"].some(bin => spawnSync(bin, ["i"], { stdio: "igno
 test("加密安装包需要口令，解压后与原件一致", { skip: !available }, () => {
   const dir = mkdtempSync(join(tmpdir(), "bjut-private-test-"));
   try {
-    const name = "installer test.deb";
+    const name = "installer test.exe";
     const body = randomBytes(256);
     const secret = randomBytes(24).toString("base64url");
     const sha256 = createHash("sha256").update(body).digest("hex");

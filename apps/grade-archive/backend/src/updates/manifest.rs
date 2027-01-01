@@ -57,11 +57,13 @@ pub fn version(value: &str) -> Result<[u32; 3]> {
 }
 
 pub fn target() -> Result<&'static str> {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
+    target_for(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+pub(super) fn target_for(os: &str, arch: &str) -> Result<&'static str> {
+    match (os, arch) {
         ("macos", "aarch64") => Ok("macOS-arm64.dmg"),
         ("windows", "x86_64") => Ok("Windows-x64.exe"),
-        ("linux", "x86_64") => Ok("Ubuntu-amd64.deb"),
-        ("linux", "aarch64") => Ok("Ubuntu-arm64.deb"),
         _ => Err(unsupported()),
     }
 }
