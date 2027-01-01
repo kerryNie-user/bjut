@@ -242,7 +242,12 @@ test("长会话只将可见来信标为已读，滚动补读，重载只记住�
   expect(queried).not.toContain("1");
   expect(queried.length).toBeLessThan(10);
   await history.hover();
-  await page.mouse.wheel(0, -3000);
+  // Firefox limits each wheel gesture to roughly one viewport.
+  await expect.poll(async () => {
+    const top = await history.evaluate(list => (list as { scrollTop: number }).scrollTop);
+    if (top > 0) await page.mouse.wheel(0, -3000);
+    return top;
+  }, { intervals: [50, 100, 150] }).toBe(0);
   await expect(history.getByText(/第 1 次交流/)).toBeInViewport();
   expect(new Set(queried).size).toBe(queried.length);
   await page.getByLabel("会话正文").fill("未发出的实验说明");

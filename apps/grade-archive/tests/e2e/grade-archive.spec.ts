@@ -47,6 +47,24 @@ test("首次连接先展示引导，失败可重试，完成后重开跳过引�
   expect(attempts).toBe(2);
 });
 
+test("首次读取账号缓慢时不提前启动后台请求，可手动进入首页", async ({ page }) => {
+  const paths: string[] = [];
+  page.on("request", request => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/api/")) paths.push(pathname);
+  });
+  // Keep the first request pending until the user cancels it in the page.
+  await page.route("**/api/settings", () => {}, { times: 1 });
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/");
+  const skip = page.getByRole("button", { name: "先进入首页" });
+  await expect(skip).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  expect(paths).toEqual(["/api/settings"]);
+  await skip.click();
+  await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
+});
+
 test("views grade history and exposes local workflows", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();

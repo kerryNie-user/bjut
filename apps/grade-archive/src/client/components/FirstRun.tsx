@@ -72,6 +72,7 @@ export function FirstRun({ children }: { children: ReactNode }) {
   const landing = useRef(window.location.pathname === "/");
   const { pathname } = useLocation();
   const [waiting, setWaiting] = useState(() => landing.current && !snapshots.settings.read()?.hasPassword && !snapshots.dashboard.read());
+  const [slowRequest, setSlowRequest] = useState<AbortController | null>(null);
   const [setup, setSetup] = useState<SettingsDto | null>(null);
   useEffect(() => {
     if (!landing.current) return;
@@ -82,17 +83,29 @@ export function FirstRun({ children }: { children: ReactNode }) {
     }
     const controller = new AbortController();
     let active = true;
-    // A slow password store must not hold the whole application on its logo.
-    const reveal = window.setTimeout(() => setWaiting(false), 350);
+    // On a cold start, let the user bypass a slow password store without
+    // starting background requests before we know whether setup is needed.
+    const reveal = window.setTimeout(() => setSlowRequest(controller), 350);
     void getSettings(controller.signal).then(settings => {
-      if (!active || window.location.pathname !== "/") return;
+      if (!active || controller.signal.aborted || window.location.pathname !== "/") return;
       snapshots.settings.write(settings);
       if (!settings.username || !settings.hasPassword) setSetup(settings);
     }).catch(() => { /* 本地服务暂不可用时，仍可查看缓存。 */ })
-      .finally(() => { window.clearTimeout(reveal); if (active) setWaiting(false); });
+      .finally(() => {
+        window.clearTimeout(reveal);
+        if (active) { setSlowRequest(null); setWaiting(false); }
+      });
     return () => { active = false; controller.abort(); window.clearTimeout(reveal); };
   }, [pathname]);
 
-  if (waiting) return <main className="welcome" aria-busy="true"><span className="brand-mark"><BookOpen /></span></main>;
+  if (waiting) return <main className="welcome" aria-busy={!slowRequest}>
+    <div className="welcome-loading">
+      <span className="brand-mark"><BookOpen /></span>
+      {slowRequest && <>
+        <span role="status">正在读取本机账号…</span>
+        <Action className="welcome-later" onClick={() => slowRequest.abort()}>先进入首页</Action>
+      </>}
+    </div>
+  </main>;
   return setup ? <Welcome settings={setup} finish={() => setSetup(null)} /> : children;
 }
